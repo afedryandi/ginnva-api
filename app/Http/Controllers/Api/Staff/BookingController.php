@@ -322,6 +322,71 @@ class BookingController extends Controller
     }
 
     /**
+     * GET /api/staff/bookings/{id}/materials
+     * "Bahan terpakai" satu booking (Fase 2 rombakan alur, 2026-11-28): memo barang (bahan baku dan barang habis pakai) dan pemakaian roll PPF/WF
+     * ditampilkan di satu tempat. Keduanya tetap dua jalur terpisah; ini hanya tampilan gabungan, terikat ke booking (memo lewat booking atau
+     * SPK-nya, roll lewat SPK atau booking).
+     */
+    public function materials(Request $request, int $id)
+    {
+        $user = $request->user('api');
+
+        abort_if($user->hasRole('partner'), 403, 'Partner tidak punya akses ke booking toko.');
+        abort_unless($user->hasBookingAccess(), 403, 'Akun ini tidak punya akses menu Booking.');
+
+        $booking = Booking::with(['installers:id', 'spk:id,booking_id'])->findOrFail($id);
+
+        if ($user->hasRole('installer')) {
+            abort_unless($booking->installers->contains('id', $user->id), 403, 'Booking ini tidak ditugaskan ke akun ini.');
+        } elseif (! $user->isFullAccess()) {
+            abort_unless($booking->store_id === $user->store_id, 403, 'Akun ini tidak punya akses ke booking toko lain.');
+        }
+
+        $spkId = $booking->spk?->id;
+
+        $memos = \App\Models\MaterialMemo::withoutGlobalScopes()
+            ->where(fn ($q) => $q->where('booking_id', $booking->id)->when($spkId, fn ($inner) => $inner->orWhere('spk_id', $spkId)))
+            ->with('items')
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($memo) => [
+                'id' => $memo->id,
+                'memo_number' => $memo->memo_number,
+                'status' => $memo->flow === \App\Models\MaterialMemo::FLOW_REQUEST
+                    ? (\App\Models\MaterialMemo::REQUEST_STATUS_LABELS[$memo->request_status] ?? $memo->request_status)
+                    : 'Langsung',
+                'items' => $memo->items->map(fn ($item) => [
+                    'name' => $item->item_name,
+                    'unit' => $item->unit,
+                    'qty_taken' => (float) $item->qty_taken,
+                    'qty_used' => $item->qty_used === null ? null : (float) $item->qty_used,
+                    'meters_used' => $item->meters_used === null ? null : (float) $item->meters_used,
+                    'car_part' => $item->car_part,
+                ])->values()->all(),
+            ])->values()->all();
+
+        $usages = \App\Models\ScrollCodeUsage::query()
+            ->where(fn ($q) => $q->where('booking_id', $booking->id)->when($spkId, fn ($inner) => $inner->orWhere('spk_id', $spkId)))
+            ->with(['scrollCode:id,code,film_product_id', 'scrollCode.filmProduct:id,sku,name', 'user:id,name'])
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($usage) => [
+                'id' => $usage->id,
+                'roll_code' => $usage->scrollCode?->code,
+                'product' => $usage->scrollCode?->filmProduct ? "{$usage->scrollCode->filmProduct->sku} — {$usage->scrollCode->filmProduct->name}" : null,
+                'meters' => (float) $usage->meters,
+                'note' => $usage->note,
+                'by' => $usage->user?->name,
+            ])->values()->all();
+
+        return response()->json(['success' => true, 'data' => [
+            'memos' => $memos,
+            'roll_usages' => $usages,
+            'roll_meters_total' => round(collect($usages)->sum('meters'), 2),
+        ]]);
+    }
+
+    /**
      * GET /api/staff/bookings/{id}/capacity-preview?duration_days=3
      *
      * Daftar tanggal (TERMASUK hari libur, ditandai closed=true) untuk
@@ -650,6 +715,11 @@ class BookingController extends Controller
 
             if ($locked->status !== 'pending') {
                 abort(422, "Booking ini sudah berstatus \"{$locked->status}\", tidak bisa dikonfirmasi lagi.");
+            }
+
+            // Pengajuan jadwal ulang dari pelanggan harus diputuskan dulu: konfirmasi mengunci tanggal di kalender toko, jadi harus memakai tanggal final.
+            if ($locked->rescheduleRequests()->where('status', 'pending')->exists()) {
+                abort(422, Booking::PENDING_RESCHEDULE_BLOCKS_CONFIRM);
             }
 
             // Tanggal yang sudah lewat tidak boleh dikonfirmasi (diperbaiki

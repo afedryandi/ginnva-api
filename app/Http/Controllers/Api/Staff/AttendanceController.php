@@ -121,7 +121,8 @@ class AttendanceController extends Controller
                 (float) $request->latitude,
                 (float) $request->longitude,
                 $request->has('is_mocked') ? $request->boolean('is_mocked') : null,
-                $photoPath
+                $photoPath,
+                $request->header('X-App-Platform')
             );
         } catch (\InvalidArgumentException $e) {
             \App\Support\SensitiveFiles::delete($photoPath);
@@ -203,7 +204,8 @@ class AttendanceController extends Controller
                 (float) $request->latitude,
                 (float) $request->longitude,
                 $request->has('is_mocked') ? $request->boolean('is_mocked') : null,
-                $photoPath
+                $photoPath,
+                $request->header('X-App-Platform')
             );
         } catch (\InvalidArgumentException $e) {
             \App\Support\SensitiveFiles::delete($photoPath);
@@ -409,7 +411,46 @@ class AttendanceController extends Controller
             // pagination di atas (query agregat terpisah).
             'cuti_quota' => LeaveRequest::annualQuotaFor($user, $year),
             'cuti_used' => LeaveRequest::usedCutiDaysFor($user, $year),
+            // Hari toko tutup tidak memotong jatah cuti (2026-11-30): aplikasi memakai ini untuk menampilkan pratinjau potongan yang sama
+            // dengan hitungan server (LeaveRequest::chargeableDaysBetween).
+            'store_closed' => $this->storeClosedDays($user),
         ]);
+    }
+
+    /**
+     * Hari tutup toko karyawan: nomor hari libur mingguan (0 = Minggu ... 6 = Sabtu, seperti Date.getDay() di aplikasi) dan Tanggal Tidak
+     * Tersedia dari sekitar setahun lalu sampai setahun ke depan.
+     *
+     * @return array{weekdays: list<int>, dates: list<string>}
+     */
+    private function storeClosedDays(\App\Models\User $user): array
+    {
+        $store = $user->store;
+
+        if (! $store) {
+            return ['weekdays' => [], 'dates' => []];
+        }
+
+        $numbers = ['sun' => 0, 'mon' => 1, 'tue' => 2, 'wed' => 3, 'thu' => 4, 'fri' => 5, 'sat' => 6];
+
+        $weekdays = collect($store->opening_hours ?? [])
+            ->filter(fn ($row) => ! empty($row['closed']))
+            ->flatMap(fn ($row) => $row['days'] ?? [])
+            ->map(fn ($code) => $numbers[$code] ?? null)
+            ->filter(fn ($n) => $n !== null)
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $dates = $store->blockedDates()
+            ->whereBetween('date', [today()->subYear()->toDateString(), today()->addYear()->toDateString()])
+            ->pluck('date')
+            ->map(fn ($d) => Carbon::parse($d)->toDateString())
+            ->values()
+            ->all();
+
+        return ['weekdays' => $weekdays, 'dates' => $dates];
     }
 
     /**
@@ -445,8 +486,8 @@ class AttendanceController extends Controller
             'leave_type_id' => 'nullable|integer|exists:leave_types,id',
             'type'       => 'required_without:leave_type_id|nullable|in:izin,sakit,cuti',
             // Tanggal lampau dulu bisa lolos lewat panggilan API langsung (app cuma mencegah lewat UI, bukan validasi
-            // sungguhan; audit Izin & Cuti 2026-08-27). Sekarang dicek di bawah, setelah jenisnya diketahui: hanya
-            // SAKIT yang boleh diajukan susulan (LeaveRequest::SICK_BACKDATE_DAYS hari ke belakang), keputusan 2026-11-13.
+            // sungguhan; audit Izin & Cuti 2026-08-27). Sekarang dicek di LeaveSubmissionService setelah jenisnya
+            // diketahui: izin dan cuti boleh susulan tanpa batas (2026-11-30), sakit hanya LeaveRequest::SICK_BACKDATE_DAYS hari ke belakang.
             'start_date' => 'required|date',
             'end_date'   => 'required|date|after_or_equal:start_date',
             'reason'     => 'required|string|max:1000',

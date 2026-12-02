@@ -607,7 +607,7 @@ class ItemsRelationManager extends RelationManager
                         return $memo->isRequestFlow() && $record->item_type === 'inventory_item' && $record->meters_used === null
                             && in_array($memo->request_status, [\App\Models\MaterialMemo::REQ_APPROVED, \App\Models\MaterialMemo::REQ_FULFILLED], true)
                             && $user !== null
-                            && ($user->isFullAccess() || ((int) $memo->created_by !== (int) $user->id && app(\App\Services\MaterialMemoRequestService::class)->hasStockAccess($user, 'inventory_item')));
+                            && ($user->isFullAccess() || ((int) $memo->created_by !== (int) $user->id && ($user->isMemoHandoverOffice() || app(\App\Services\MaterialMemoRequestService::class)->hasStockAccess($user, 'inventory_item'))));
                     })
                     ->form([
                         Forms\Components\TextInput::make('meters')->label('Meter Dipakai')->numeric()->minValue(0.01)->required()->suffix('meter'),

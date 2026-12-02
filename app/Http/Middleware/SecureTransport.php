@@ -35,8 +35,8 @@ class SecureTransport
         ];
 
         if ($production && $request->isSecure()) {
-            // Mulai konservatif (1 minggu); naikkan ke 1 tahun setelah beberapa minggu tanpa masalah HTTPS.
-            $headers['Strict-Transport-Security'] = 'max-age=604800';
+            // Awalnya 1 minggu (2026-10-12); dinaikkan ke 1 tahun pada 2026-11-30 setelah HTTPS berjalan tanpa masalah. Tetap tanpa includeSubDomains/preload.
+            $headers['Strict-Transport-Security'] = 'max-age=31536000';
         }
 
         foreach ($headers as $name => $value) {

@@ -146,6 +146,14 @@ class EditBooking extends EditRecord
 
         $this->existingWatcherIds = $this->record->watchers()->pluck('users.id')->all();
 
+        // Pengajuan jadwal ulang pelanggan harus diputuskan dulu sebelum booking dikonfirmasi (konfirmasi mengunci tanggal di kalender toko).
+        if (($data['status'] ?? null) === 'confirmed' && $this->record->status === 'pending'
+            && $this->record->rescheduleRequests()->where('status', 'pending')->exists()) {
+            Notification::make()->title('Ada pengajuan jadwal ulang')->body(Booking::PENDING_RESCHEDULE_BLOCKS_CONFIRM)->danger()->persistent()->send();
+
+            throw new Halt();
+        }
+
         // Layanan ringan (Fase 2): cek slot jam, bukan kapasitas harian berat. Penanda produk diambil dari data form
         // dilengkapi atribut tersimpan (form bisa tidak memuat semuanya).
         $flagSource = array_merge($this->record->only(array_values(\App\Models\BookingServiceType::FLAGS)), $data);

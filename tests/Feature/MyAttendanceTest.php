@@ -342,17 +342,18 @@ class MyAttendanceTest extends TestCase
         $this->assertNotEmpty($leave->request_number);
     }
 
-    public function test_only_sick_leave_may_be_filed_after_the_fact_and_izin_must_come_before_the_day(): void
+    public function test_izin_may_be_filed_for_past_dates_but_sick_leave_only_a_day_back(): void
     {
         $user = $this->staff('kasir', ['MyAttendance']);
         $this->actingAs($user);
 
-        // 7 Okt 2026 (Rabu); 6 Okt (kemarin) sudah lewat.
+        // 7 Okt 2026 (Rabu). Izin dan cuti boleh susulan tanpa batas (2026-11-30).
         Livewire::test(MyAttendance::class)
-            ->callAction('leave', ['leave_type_id' => $this->leaveType('izin'), 'start_date' => '2026-10-06', 'end_date' => '2026-10-06', 'reason' => 'Lupa mengajukan'])
-            ->assertNotified('Pengajuan ditolak');
+            ->callAction('leave', ['leave_type_id' => $this->leaveType('izin'), 'start_date' => '2026-10-02', 'end_date' => '2026-10-02', 'reason' => 'Lupa mengajukan'])
+            ->assertHasNoActionErrors()
+            ->assertNotified('Pengajuan terkirim');
 
-        $this->assertSame(0, \App\Models\LeaveRequest::withoutGlobalScopes()->where('user_id', $user->id)->count());
+        $this->assertSame(1, \App\Models\LeaveRequest::withoutGlobalScopes()->where('user_id', $user->id)->count());
 
         // Sakit: hari H dan besoknya saja (kemarin masih boleh, lusa tidak), dan wajib surat keterangan sakit dari dokter (2026-11-23).
         Livewire::test(MyAttendance::class)
@@ -368,7 +369,7 @@ class MyAttendanceTest extends TestCase
             ->assertHasNoActionErrors()
             ->assertNotified('Pengajuan terkirim');
 
-        $this->assertSame(1, \App\Models\LeaveRequest::withoutGlobalScopes()->where('user_id', $user->id)->count());
+        $this->assertSame(2, \App\Models\LeaveRequest::withoutGlobalScopes()->where('user_id', $user->id)->count());
     }
 
     public function test_overlapping_and_over_quota_requests_are_refused_like_in_the_app(): void
@@ -386,7 +387,16 @@ class MyAttendanceTest extends TestCase
 
         // Cuti tahunan lebih lama dari sisa jatah.
         $remaining = \App\Models\LeaveRequest::remainingCutiFor($user, 2026);
-        $end = \Illuminate\Support\Carbon::parse('2026-11-02')->addDays($remaining)->toDateString();   // remaining + 1 hari
+        // remaining + 1 HARI YANG DIPOTONG: Minggu toko tutup tidak dihitung (2026-11-30), jadi hanya Senin sampai Sabtu yang ditambahkan.
+        $cursor = \Illuminate\Support\Carbon::parse('2026-11-02');
+        $charged = 0;
+        while ($charged <= $remaining) {
+            if (! $cursor->isSunday()) {
+                $charged++;
+            }
+            $end = $cursor->toDateString();
+            $cursor->addDay();
+        }
 
         Livewire::test(MyAttendance::class)
             ->callAction('leave', ['leave_type_id' => $this->leaveType('cuti'), 'start_date' => '2026-11-02', 'end_date' => $end, 'reason' => 'Terlalu panjang'])

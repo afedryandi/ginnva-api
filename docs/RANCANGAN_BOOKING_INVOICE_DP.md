@@ -1,7 +1,7 @@
 # Rancangan: Booking terhubung ke Invoice dan DP (tanpa Catat Penjualan)
 
 Disusun 2026-12-16 atas permintaan pemilik: "fitur DP dan Catat Penjualan terlalu aneh; booking terhubung ke DP dan Invoice, tidak perlu Catat Penjualan".
-Status: rancangan disetujui, belum dibangun.
+Status: DIBANGUN seluruhnya (tahap 1-4), belum dirilis. Tahap 4 (penghapusan) dikerjakan 2026-12-01: aksi panel, `BookingSaleProcessor`, batas nego, pengajuan penjualan/DP, layar `sale.tsx`, dan saklar `FEATURE_INVOICE_SALE_SYNC` dihapus; endpoint `/sale` menjawab 410; `DownPaymentService` dipertahankan untuk refund DP lama saat pembatalan; pengajuan jenis lama yang menggantung hanya bisa ditolak.
 
 ## Keputusan pemilik
 

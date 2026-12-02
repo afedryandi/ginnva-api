@@ -40,6 +40,8 @@
                     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                         attribution: '&copy; OpenStreetMap contributors',
                         maxZoom: 19,
+                        // Kebijakan tile OpenStreetMap meminta Referer yang jelas; kirim origin situs ini secara eksplisit di setiap permintaan tile.
+                        referrerPolicy: 'origin',
                     }).addTo(map);
                     L.marker([{{ $lat }}, {{ $lng }}]).addTo(map);
                     L.circle([{{ $lat }}, {{ $lng }}], {

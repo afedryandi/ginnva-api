@@ -66,6 +66,23 @@ class InvoiceFromBookingTest extends TestCase
         ]);
     }
 
+    public function test_prefill_carries_vehicle_size_referral_code_and_billing_address_from_the_booking(): void
+    {
+        $this->customer->update(['address' => 'Jl. Mawar 5, Jakarta']);
+        $booking = $this->booking(['vehicle_size' => 'L', 'referral_code' => 'PARTNER-7', 'vehicle_plate' => 'B 1234 XYZ', 'vehicle_brand' => 'Toyota', 'vehicle_model' => 'Fortuner', 'vehicle_variant' => 'VRZ']);
+
+        $data = InvoiceBookingPrefill::dataFor($booking);
+
+        $this->assertSame('B 1234 XYZ', $data['vehicle_plate']);
+        $this->assertSame('Toyota Fortuner VRZ', $data['vehicle_name']);
+
+        $this->assertSame('L', $data['vehicle_size']);
+        $this->assertSame('PARTNER-7', $data['referral_code']);
+        $this->assertSame('Jl. Mawar 5, Jakarta', $data['billing_address']);
+        $this->assertNull($data['voucher_claim_id']);
+        $this->assertArrayNotHasKey('notes', $data);
+    }
+
     public function test_prefill_for_ppf_full_body_has_the_bonus_lines_at_zero_and_ppf_price_left_blank(): void
     {
         $ppf = $this->product('ppf', 'Ginnva H10');

@@ -115,19 +115,6 @@ class BookingSettlementPaymentsTest extends TestCase
      * yang nominalnya kosong akan gagal validasi. Daftar booking bawaan menyembunyikan booking selesai bertanggal lampau, jadi
      * filter "Aktif & akan datang" dilepas.
      */
-    private function processReferral(Booking $booking, array $data, array $payments)
-    {
-        $component = Livewire::test(ListBookings::class)->set('activeTab', 'semua')->mountTableAction('process_referral', $booking);
-        $defaultKeys = array_keys((array) $component->get('mountedTableActionsData.0.settlement_payments'));
-
-        $keyed = [];
-        foreach (array_values($payments) as $i => $row) {
-            $keyed[$defaultKeys[$i] ?? 'baru-' . $i] = $row;
-        }
-
-        return $component->setTableActionData($data + ['settlement_payments' => $keyed])->callMountedTableAction();
-    }
-
     private function admin(): User
     {
         return tap(User::create(['name' => 'Admin', 'email' => uniqid() . '@test.local', 'password' => 'x']), fn (User $u) => $u->assignRole('super_admin'));
@@ -240,63 +227,6 @@ class BookingSettlementPaymentsTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('milik toko lain');
         $service->normalize([['method' => 'tunai', 'payment_account_id' => $this->kas->id, 'amount' => 1000]], $this->store->id);
-    }
-
-    public function test_the_approval_path_saves_the_payments_and_recomputes_the_received_total(): void
-    {
-        $staff = tap(User::create(['name' => 'Staff', 'email' => uniqid() . '@test.local', 'password' => 'x', 'store_id' => $this->store->id]), fn (User $u) => $u->assignRole('super_admin'));
-        $booking = $this->booking(0, ['transaction_amount' => null, 'amount_received' => null]);
-        $service = app(TransactionApprovalService::class);
-
-        $request = $service->submitBookingReferral($booking, 1000000, 1000000, [
-            'settlement_payments' => [['method' => 'tunai', 'amount' => 250000], ['method' => 'transfer', 'amount' => 750000]],
-        ], $staff->id);
-
-        $service->approve($request, $this->admin()->id);
-
-        $this->assertSame(2, $booking->settlementPayments()->count());
-        $this->assertEqualsWithDelta(['1103' => 250000.0, '1104' => 750000.0], $this->debits($booking), 0.01);
-        $this->assertEquals(1000000.0, (float) $booking->fresh()->amount_received);
-    }
-
-    public function test_the_process_referral_action_saves_lines_payments_and_posts(): void
-    {
-        $this->actingAs($this->admin(), 'web');
-        $booking = $this->booking(0, ['transaction_amount' => null, 'amount_received' => null, 'product_premium_wash' => true]);
-
-        $this->processReferral($booking, [
-            'sale_lines' => [
-                ['service_type' => 'ppf', 'quantity' => 1, 'unit_price' => 900000, 'discount_amount' => 0],
-                ['service_type' => 'premium_wash', 'quantity' => 1, 'unit_price' => 100000, 'discount_amount' => 0],
-            ],
-            'transaction_amount' => 1000000,
-            'referral_code' => null,
-        ], [['method' => 'tunai', 'amount' => 400000], ['method' => 'transfer', 'amount' => 600000]])
-            ->assertHasNoTableActionErrors();
-
-        $booking = $booking->fresh();
-        $this->assertEquals(1000000.0, (float) $booking->transaction_amount, 'Notifikasi: ' . $this->notifications());
-        $this->assertEquals(1000000.0, (float) $booking->amount_received);
-        $this->assertSame(2, $booking->saleLines()->count());
-        $this->assertSame(2, $booking->settlementPayments()->count());
-        $this->assertEqualsWithDelta(['1103' => 400000.0, '1104' => 600000.0], $this->debits($booking), 0.01);
-    }
-
-    public function test_the_process_referral_action_refuses_overpayment_and_saves_nothing(): void
-    {
-        $this->actingAs($this->admin(), 'web');
-        $booking = $this->booking(0, ['transaction_amount' => null, 'amount_received' => null]);
-
-        $this->processReferral($booking, [
-            'sale_lines' => [],
-            'transaction_amount' => 500000,
-            'referral_code' => null,
-        ], [['method' => 'tunai', 'amount' => 700000]])
-            ->assertNotified('Pembayaran belum benar');
-
-        $this->assertNull($booking->fresh()->journal_entry_id);
-        $this->assertSame(0, BookingSettlementPayment::count());
-        // Penolakan ditampilkan sebagai notifikasi 'Pembayaran belum benar' (dicek lewat asersi bawaan Filament).
     }
 
     public function test_the_payment_book_unites_down_payments_settlements_and_receivable_payments(): void

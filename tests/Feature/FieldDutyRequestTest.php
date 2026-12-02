@@ -642,6 +642,62 @@ class FieldDutyRequestTest extends TestCase
         $this->assertNotNull(FieldDutyRequest::withoutGlobalScopes()->where('user_id', $this->andi->id)->value('location_photo'));
     }
 
+    public function test_the_panel_page_records_the_gps_location_sent_by_the_browser_with_the_start_and_end_photos(): void
+    {
+        // Laporan pemilik 2026-11-30: Absen Masuk Lokasi dari Absensi Saya (iPhone) tidak mencatat lokasi karena halaman tidak pernah mengirimnya.
+        $this->approvedForToday();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->andi);
+
+        $page = Livewire::test(\App\Filament\Pages\FieldDutyPhoto::class)
+            ->set('photo', \Illuminate\Http\UploadedFile::fake()->image('lokasi.jpg', 600, 600))
+            ->call('submitPhoto', -6.2001234, 106.8004321, 12.5)
+            ->assertHasNoErrors();
+
+        $duty = FieldDutyRequest::withoutGlobalScopes()->where('user_id', $this->andi->id)->firstOrFail();
+        $this->assertEqualsWithDelta(-6.2001234, (float) $duty->location_latitude, 0.0000001);
+        $this->assertEqualsWithDelta(106.8004321, (float) $duty->location_longitude, 0.0000001);
+        $this->assertEqualsWithDelta(12.5, (float) $duty->location_accuracy, 0.01);
+
+        $page->set('photo', \Illuminate\Http\UploadedFile::fake()->image('akhir.jpg', 600, 600))
+            ->call('submitPhoto', -6.2002, 106.8005, 9.0)
+            ->assertHasNoErrors();
+
+        $duty->refresh();
+        $this->assertEqualsWithDelta(-6.2002, (float) $duty->end_latitude, 0.0000001);
+        $this->assertEqualsWithDelta(106.8005, (float) $duty->end_longitude, 0.0000001);
+    }
+
+    public function test_the_panel_page_refuses_a_photo_without_location_when_coordinates_are_required_but_accepts_it_otherwise(): void
+    {
+        $this->approvedForToday();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($this->andi);
+
+        config(['features.field_duty_coords_required' => true]);
+        Livewire::test(\App\Filament\Pages\FieldDutyPhoto::class)
+            ->set('photo', \Illuminate\Http\UploadedFile::fake()->image('lokasi.jpg', 600, 600))
+            ->call('submitPhoto')
+            ->assertNotified('Lokasi belum terbaca');
+        $this->assertNull(FieldDutyRequest::withoutGlobalScopes()->where('user_id', $this->andi->id)->value('location_photo'));
+
+        // Koordinat di luar rentang dianggap tidak ada.
+        Livewire::test(\App\Filament\Pages\FieldDutyPhoto::class)
+            ->set('photo', \Illuminate\Http\UploadedFile::fake()->image('lokasi.jpg', 600, 600))
+            ->call('submitPhoto', 999, 106.8, 5)
+            ->assertNotified('Lokasi belum terbaca');
+
+        // Saklar mati: foto tanpa lokasi tetap diterima (perilaku lama).
+        config(['features.field_duty_coords_required' => false]);
+        Livewire::test(\App\Filament\Pages\FieldDutyPhoto::class)
+            ->set('photo', \Illuminate\Http\UploadedFile::fake()->image('lokasi.jpg', 600, 600))
+            ->call('submitPhoto')
+            ->assertHasNoErrors();
+        $duty = FieldDutyRequest::withoutGlobalScopes()->where('user_id', $this->andi->id)->firstOrFail();
+        $this->assertNotNull($duty->location_photo);
+        $this->assertNull($duty->location_latitude);
+    }
+
     public function test_the_panel_page_also_takes_the_photo_while_the_request_is_still_pending_on_the_day(): void
     {
         // Link "Absen Masuk Lokasi" di Absensi Saya muncul untuk pengajuan yang masih menunggu di hari-H; halaman fotonya dulu hanya
@@ -809,6 +865,26 @@ class FieldDutyRequestTest extends TestCase
         Carbon::setTestNow('2026-11-13 17:50:00');
         $this->artisan('field-duty:remind-end-photo')->assertSuccessful();
         $this->assertSame([], $this->inboxTitles($this->andi), 'Foto akhir sudah dikirim: tidak diingatkan.');
+    }
+
+    public function test_the_end_photo_reminder_only_threatens_the_consequence_that_really_applies(): void
+    {
+        $remind = function (bool $endRequired): string {
+            \App\Models\Attendance::query()->delete();
+            \Illuminate\Support\Facades\Cache::flush();
+            $this->andi->notifications()->delete();
+            config(['features.field_duty_end_photo_required' => $endRequired]);
+            Carbon::setTestNow('2026-11-13 17:50:00');
+            $this->artisan('field-duty:remind-end-photo')->assertSuccessful();
+
+            return (string) ($this->andi->notifications()->get()->first()?->data['body'] ?? '');
+        };
+
+        $request = $this->approvedForToday();
+        $this->service->attachLocationPhoto($request, $this->andi, \Illuminate\Http\UploadedFile::fake()->image('awal.jpg', 600, 600));
+
+        $this->assertStringNotContainsString('tidak dihitung hadir', $remind(false), 'Foto akhir belum wajib: pesan tidak mengancam dengan konsekuensi yang belum berlaku.');
+        $this->assertStringContainsString('tanpa foto akhir, dinas sehari penuh tidak dihitung hadir', $remind(true));
     }
 
     public function test_the_reminder_for_a_full_day_without_any_photo_mentions_both_photos(): void

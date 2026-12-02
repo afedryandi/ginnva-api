@@ -207,27 +207,6 @@ class BookingSaleLinesTest extends TestCase
         $this->assertFalse(BookingSaleLineService::isRequiredFor($booking), 'Booking yang dibuat sebelum tanggal berlaku tidak dipaksa.');
     }
 
-    public function test_the_approval_path_saves_the_lines_before_posting(): void
-    {
-        $staff = tap(User::create(['name' => 'Staff', 'email' => uniqid() . '@test.local', 'password' => 'x', 'store_id' => $this->store->id]), fn (User $u) => $u->assignRole('super_admin'));
-        $booking = $this->booking(['product_ppf' => true, 'product_kaca_film' => true], 0, ['transaction_amount' => null, 'amount_received' => null]);
-        $service = app(TransactionApprovalService::class);
-
-        $request = $service->submitBookingReferral($booking, 1000000, 1000000, [
-            'sale_lines' => [
-                ['service_type' => 'ppf', 'unit_price' => 900000, 'quantity' => 1, 'discount_amount' => 0],
-                ['service_type' => 'kaca_film', 'unit_price' => 100000, 'quantity' => 1, 'discount_amount' => 0],
-            ],
-        ], $staff->id);
-
-        $this->assertArrayHasKey('sale_lines', $request->payload);
-
-        $service->approve($request, $this->admin()->id);
-
-        $this->assertSame(2, $booking->saleLines()->count());
-        $this->assertEqualsWithDelta(['4100' => 900000.0, '4200' => 100000.0], $this->revenue($booking), 0.01);
-    }
-
     public function test_the_reports_use_the_same_split(): void
     {
         $booking = $this->booking(['product_ppf' => true, 'product_premium_wash' => true], 1000000);

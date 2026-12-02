@@ -91,11 +91,6 @@ class TransactionApprovalTest extends TestCase
         return $booking->fresh();
     }
 
-    private function referral(Booking $booking, User $by, float $amount = 1000000, array $extra = []): TransactionApprovalRequest
-    {
-        return $this->service->submitBookingReferral($booking, $amount, $amount, $extra, $by->id);
-    }
-
     private function assertRefused(callable $action, string $fragment): void
     {
         try {
@@ -114,27 +109,14 @@ class TransactionApprovalTest extends TestCase
         $admin = $this->admin();
         $booking = $this->booking();
 
-        $request = $this->service->submitDownPayment($booking, 500000, 'DP awal', $staff->id);
+        $request = $this->service->submitRefund($booking, 500000, 'Batal sebagian', $staff->id);
 
         $this->assertSame('pending', $request->status);
         $this->assertMatchesRegularExpression('/^APR-\d{6}-[A-Z0-9]{4}$/', $request->request_number);
         $this->assertSame($this->store->id, $request->store_id);
-        $this->assertSame(['amount' => 500000, 'notes' => 'DP awal', 'method' => null], $request->payload);
+        $this->assertSame(['amount' => 500000, 'reason' => 'Batal sebagian', 'method' => null], $request->payload);
         $this->assertSame(1, $admin->notifications()->get()->filter(fn ($n) => str_starts_with($n->data['title'], 'Menunggu persetujuan'))->count());
         $this->assertSame(0, $staff->notifications()->get()->filter(fn ($n) => str_starts_with($n->data['title'], 'Menunggu persetujuan'))->count());
-    }
-
-    public function test_payload_is_whitelisted_per_type(): void
-    {
-        $staff = $this->staff();
-        $booking = $this->booking();
-
-        $referral = $this->referral($booking, $staff, 750000, ['referral_code' => 'ABC123', 'payment_method' => 'cash', 'hack' => 'drop table', 'status' => 'approved']);
-        $refund = $this->service->submitRefund($this->postedBooking(), 1000, 'Alasan', $staff->id);
-
-        $this->assertSame(['transaction_amount', 'amount_received', 'referral_code', 'payment_method'], array_keys($referral->payload));
-        $this->assertSame('pending', $referral->status);
-        $this->assertSame(['amount', 'reason', 'method'], array_keys($refund->payload));
     }
 
     public function test_invalid_amounts_are_refused(): void
@@ -143,8 +125,7 @@ class TransactionApprovalTest extends TestCase
         $booking = $this->booking();
 
         $this->assertRefused(fn () => $this->service->submitRefund($booking, 0, null, $staff->id), 'Nominal pengajuan tidak valid');
-        $this->assertRefused(fn () => $this->service->submitDownPayment($booking, -5, null, $staff->id), 'Nominal pengajuan tidak valid');
-        $this->assertRefused(fn () => $this->service->submitBookingReferral($booking, -1, null, [], $staff->id), 'Nominal pengajuan tidak valid');
+        $this->assertRefused(fn () => $this->service->submitRefund($booking, -5, null, $staff->id), 'Nominal pengajuan tidak valid');
         $this->assertSame(0, TransactionApprovalRequest::count());
     }
 
@@ -152,39 +133,17 @@ class TransactionApprovalTest extends TestCase
     {
         $staff = $this->staff();
         $booking = $this->booking();
-        $first = $this->service->submitDownPayment($booking, 100000, null, $staff->id);
+        $first = $this->service->submitRefund($booking, 100000, null, $staff->id);
 
-        $this->assertRefused(fn () => $this->service->submitDownPayment($booking, 200000, null, $staff->id), 'masih menunggu persetujuan');
+        $this->assertRefused(fn () => $this->service->submitRefund($booking, 200000, null, $staff->id), 'masih menunggu persetujuan');
 
-        $this->assertSame('pending', $this->service->submitBookingReferral($booking, 500000, 500000, [], $staff->id)->status, 'Jenis lain boleh.');
-        $this->assertSame('pending', $this->service->submitDownPayment($this->booking(), 100000, null, $staff->id)->status, 'Booking lain boleh.');
+        $this->assertSame('pending', $this->service->submitRefund($this->booking(), 100000, null, $staff->id)->status, 'Booking lain boleh.');
 
         $this->service->reject($first, $this->admin()->id, 'Salah nominal');
-        $this->assertSame('pending', $this->service->submitDownPayment($booking, 200000, null, $staff->id)->status, 'Setelah diputuskan boleh mengajukan lagi.');
+        $this->assertSame('pending', $this->service->submitRefund($booking, 200000, null, $staff->id)->status, 'Setelah diputuskan boleh mengajukan lagi.');
     }
 
     // ------------------------------------------------------------- persetujuan
-
-    public function test_approving_a_referral_updates_the_booking_posts_the_journal_and_notifies_the_requester(): void
-    {
-        $staff = $this->staff();
-        $admin = $this->admin();
-        $booking = $this->booking(['status' => 'completed']);
-        $request = $this->referral($booking, $staff, 1000000);
-
-        $this->service->approve($request, $admin->id);
-
-        $booking->refresh();
-        $this->assertEquals(1000000, $booking->transaction_amount);
-        $this->assertEquals(1000000, $booking->amount_received);
-        $this->assertNotNull($booking->journal_entry_id, 'Nominal diposting ke Jurnal Umum.');
-        $request->refresh();
-        $this->assertSame('approved', $request->status);
-        $this->assertSame($admin->id, $request->decided_by);
-        $this->assertNotNull($request->decided_at);
-        $approved = $staff->notifications()->get()->filter(fn ($n) => str_contains($n->data['title'], 'disetujui'));
-        $this->assertCount(1, $approved);
-    }
 
     public function test_approving_a_refund_creates_the_refund_attributed_to_the_requester(): void
     {
@@ -200,32 +159,18 @@ class TransactionApprovalTest extends TestCase
         $this->assertNotNull($refund->journal_entry_id);
     }
 
-    public function test_approving_a_down_payment_records_deferred_revenue(): void
-    {
-        $staff = $this->staff();
-        $booking = $this->booking();
-        $request = $this->service->submitDownPayment($booking, 400000, 'DP awal', $staff->id);
-
-        $this->service->approve($request, $this->admin()->id);
-
-        $dp = $booking->downPayments()->firstOrFail();
-        $this->assertEquals(400000, $dp->amount);
-        $this->assertSame($staff->id, $dp->created_by);
-        $this->assertSame('2140', $dp->journalEntry->lines()->where('credit', '>', 0)->first()->account->code);
-    }
-
     public function test_a_request_can_be_decided_only_once(): void
     {
         $staff = $this->staff();
         $admin = $this->admin();
-        $booking = $this->booking();
-        $request = $this->service->submitDownPayment($booking, 100000, null, $staff->id);
+        $booking = $this->postedBooking();
+        $request = $this->service->submitRefund($booking, 100000, null, $staff->id);
 
         $this->service->approve($request, $admin->id);
 
         $this->assertRefused(fn () => $this->service->approve($request, $admin->id), 'sudah diputuskan');
         $this->assertRefused(fn () => $this->service->reject($request, $admin->id, 'Telat'), 'sudah diputuskan');
-        $this->assertSame(1, $booking->downPayments()->count(), 'DP tidak tercatat ganda.');
+        $this->assertSame(1, $booking->refunds()->count(), 'Refund tidak tercatat ganda.');
 
         $rejected = $this->service->submitRefund($this->postedBooking(), 1000, null, $staff->id);
         $this->service->reject($rejected, $admin->id, 'Tidak sesuai');
@@ -236,9 +181,9 @@ class TransactionApprovalTest extends TestCase
 
     public function test_only_other_full_access_users_may_decide(): void
     {
-        $booking = $this->booking();
+        $booking = $this->postedBooking();
         $admin = $this->admin();
-        $adminRequest = $this->service->submitDownPayment($booking, 100000, null, $admin->id);
+        $adminRequest = $this->service->submitRefund($booking, 100000, null, $admin->id);
 
         $this->assertRefused(fn () => $this->service->approve($adminRequest, $admin->id), 'tidak boleh diputuskan sendiri');
         $this->assertRefused(fn () => $this->service->reject($adminRequest, $admin->id, 'x'), 'tidak boleh diputuskan sendiri');
@@ -258,7 +203,7 @@ class TransactionApprovalTest extends TestCase
     {
         $staff = $this->staff();
         $admin = $this->admin();
-        $request = $this->service->submitDownPayment($this->booking(), 100000, null, $staff->id);
+        $request = $this->service->submitRefund($this->booking(), 100000, null, $staff->id);
 
         $this->assertRefused(fn () => $this->service->reject($request, $admin->id, '  '), 'Alasan penolakan wajib');
         $this->assertSame('pending', $request->fresh()->status);
@@ -305,42 +250,34 @@ class TransactionApprovalTest extends TestCase
         $this->assertSame(0, $booking->refunds()->count());
     }
 
-    public function test_a_referral_cannot_overwrite_the_amount_of_a_booking_that_already_has_a_refund(): void
-    {
-        $staff = $this->staff();
-        $booking = $this->postedBooking(1000000);
-        app(\App\Services\RefundService::class)->process($booking, 100000, null, null);
-        $request = $this->referral($booking->fresh(), $staff, 800000);
-
-        $this->assertRefused(fn () => $this->service->approve($request, $this->admin()->id), 'sudah punya refund');
-
-        $this->assertEquals(1000000, $booking->fresh()->transaction_amount);
-        $this->assertSame('pending', $request->fresh()->status);
-    }
-
     public function test_a_closed_period_stops_the_approval_and_the_request_stays_pending(): void
     {
         $staff = $this->staff();
-        $booking = $this->booking();
-        $request = $this->service->submitDownPayment($booking, 100000, null, $staff->id);
+        $booking = $this->postedBooking();
+        $request = $this->service->submitRefund($booking, 100000, null, $staff->id);
         AccountingPeriod::create(['period_month' => now()->startOfMonth()->toDateString(), 'closed_by' => $this->admin()->id, 'closed_at' => now()]);
 
         $this->assertRefused(fn () => $this->service->approve($request, $this->admin()->id), 'sudah ditutup');
 
         $this->assertSame('pending', $request->fresh()->status);
-        $this->assertSame(0, $booking->downPayments()->count());
+        $this->assertSame(0, $booking->refunds()->count());
     }
 
-    public function test_a_down_payment_for_a_booking_cancelled_meanwhile_is_stuck_not_half_recorded(): void
+    public function test_legacy_sale_and_down_payment_requests_can_no_longer_be_approved_or_resubmitted_only_rejected(): void
     {
         $staff = $this->staff();
+        $admin = $this->admin();
         $booking = $this->booking();
-        $request = $this->service->submitDownPayment($booking, 100000, null, $staff->id);
-        $booking->update(['status' => 'cancelled']);
 
-        $this->assertRefused(fn () => $this->service->approve($request, $this->admin()->id), 'tidak bisa mencatat DP baru');
+        foreach (['booking_referral' => ['transaction_amount' => 500000], 'booking_down_payment' => ['amount' => 100000]] as $type => $payload) {
+            $legacy = TransactionApprovalRequest::create(['type' => $type, 'booking_id' => $booking->id, 'payload' => $payload, 'status' => 'pending', 'requested_by' => $staff->id]);
 
-        $this->assertSame('pending', $request->fresh()->status);
+            $this->assertRefused(fn () => $this->service->approve($legacy, $admin->id), 'sudah tidak dipakai');
+            $this->assertSame('pending', $legacy->fresh()->status);
+
+            $this->service->reject($legacy, $admin->id, 'Jenis lama');
+            $this->assertRefused(fn () => $this->service->resubmit($legacy->fresh(), $staff), 'sudah tidak dipakai');
+        }
     }
 
     // ------------------------------------------------------------- batal & ajukan ulang
@@ -348,7 +285,7 @@ class TransactionApprovalTest extends TestCase
     public function test_only_the_requester_can_cancel_and_only_while_pending(): void
     {
         $staff = $this->staff();
-        $request = $this->service->submitDownPayment($this->booking(), 100000, null, $staff->id);
+        $request = $this->service->submitRefund($this->booking(), 100000, null, $staff->id);
 
         $this->assertRefused(fn () => $this->service->cancel($request, $this->staff()), 'Cuma pengaju');
         $this->assertRefused(fn () => $this->service->cancel($request, $this->admin()), 'Cuma pengaju');
@@ -358,7 +295,7 @@ class TransactionApprovalTest extends TestCase
         $this->assertRefused(fn () => $this->service->cancel($request, $staff), 'sudah diputuskan');
         $this->assertRefused(fn () => $this->service->approve($request, $this->admin()->id), 'sudah diputuskan');
 
-        $approved = $this->service->submitDownPayment($this->booking(), 100000, null, $staff->id);
+        $approved = $this->service->submitRefund($this->postedBooking(), 100000, null, $staff->id);
         $this->service->approve($approved, $this->admin()->id);
         $this->assertRefused(fn () => $this->service->cancel($approved, $staff), 'sudah diputuskan');
     }
@@ -367,8 +304,8 @@ class TransactionApprovalTest extends TestCase
     {
         $staff = $this->staff();
         $admin = $this->admin();
-        $booking = $this->booking();
-        $original = $this->referral($booking, $staff, 640000, ['referral_code' => 'REF77', 'payment_method' => 'cash']);
+        $booking = $this->postedBooking();
+        $original = $this->service->submitRefund($booking, 640000, 'Batal sebagian', $staff->id, 'transfer');
         $this->service->reject($original, $admin->id, 'Cek ulang');
 
         $new = $this->service->resubmit($original->fresh(), $staff);
@@ -376,9 +313,9 @@ class TransactionApprovalTest extends TestCase
         $this->assertSame('pending', $new->status);
         $this->assertNotSame($original->id, $new->id);
         $this->assertNotSame($original->request_number, $new->request_number);
-        $this->assertEquals(640000, $new->payload['transaction_amount']);
-        $this->assertSame('REF77', $new->payload['referral_code']);
-        $this->assertSame('cash', $new->payload['payment_method']);
+        $this->assertEquals(640000, $new->payload['amount']);
+        $this->assertSame('Batal sebagian', $new->payload['reason']);
+        $this->assertSame('transfer', $new->payload['method']);
         $this->assertNotNull($original->fresh()->resubmitted_at);
 
         $this->assertRefused(fn () => $this->service->resubmit($original->fresh(), $staff), 'sudah pernah diajukan ulang');
@@ -392,14 +329,14 @@ class TransactionApprovalTest extends TestCase
     {
         $staff = $this->staff();
         $booking = $this->booking();
-        $pending = $this->service->submitDownPayment($booking, 100000, null, $staff->id);
+        $pending = $this->service->submitRefund($booking, 100000, null, $staff->id);
 
         $this->assertRefused(fn () => $this->service->resubmit($pending, $staff), 'ditolak/dibatalkan');
 
         $this->service->reject($pending, $this->admin()->id, 'Salah');
         $this->assertRefused(fn () => $this->service->resubmit($pending->fresh(), $this->staff()), 'pengaju asli');
 
-        $this->service->submitDownPayment($booking, 300000, null, $staff->id);
+        $this->service->submitRefund($booking, 300000, null, $staff->id);
         $this->assertRefused(fn () => $this->service->resubmit($pending->fresh(), $staff), 'masih menunggu persetujuan');
         $this->assertNull($pending->fresh()->resubmitted_at, 'Gagal ajukan ulang tidak menandai pengajuan lama.');
     }
@@ -407,7 +344,7 @@ class TransactionApprovalTest extends TestCase
     public function test_the_stuck_notice_reaches_the_requester(): void
     {
         $staff = $this->staff();
-        $request = $this->service->submitDownPayment($this->booking(), 100000, null, $staff->id);
+        $request = $this->service->submitRefund($this->booking(), 100000, null, $staff->id);
 
         $this->service->notifyRequesterStuck($request, 'Periode sudah ditutup');
 
@@ -421,10 +358,10 @@ class TransactionApprovalTest extends TestCase
         $staff = $this->staff();
         $adminA = $this->admin();
         $adminB = $this->admin();
-        $stale = $this->service->submitDownPayment($this->booking(), 100000, null, $staff->id);
-        $adminOwn = $this->service->submitDownPayment($this->booking(), 100000, null, $adminA->id);
-        $fresh = $this->service->submitDownPayment($this->booking(), 100000, null, $staff->id);
-        $decided = $this->service->submitDownPayment($this->booking(), 100000, null, $staff->id);
+        $stale = $this->service->submitRefund($this->booking(), 100000, null, $staff->id);
+        $adminOwn = $this->service->submitRefund($this->booking(), 100000, null, $adminA->id);
+        $fresh = $this->service->submitRefund($this->booking(), 100000, null, $staff->id);
+        $decided = $this->service->submitRefund($this->booking(), 100000, null, $staff->id);
         $this->service->reject($decided, $adminA->id, 'x');
         DB::table('transaction_approval_requests')->whereIn('id', [$stale->id, $adminOwn->id, $decided->id])->update(['created_at' => now()->subDays(3)]);
         DB::table('notifications')->delete();
@@ -440,7 +377,7 @@ class TransactionApprovalTest extends TestCase
     public function test_the_reminder_is_quiet_when_nothing_is_stale(): void
     {
         $this->admin();
-        $this->service->submitDownPayment($this->booking(), 100000, null, $this->staff()->id);
+        $this->service->submitRefund($this->booking(), 100000, null, $this->staff()->id);
         DB::table('notifications')->delete();
 
         $this->artisan('transactions:remind-pending-approvals')->expectsOutput('Tidak ada pengajuan yang menggantung.')->assertSuccessful();
@@ -462,9 +399,9 @@ class TransactionApprovalTest extends TestCase
         $staffA = $this->staff();
         $staffA2 = $this->staff();
         $staffB = $this->staff($this->otherStore);
-        $mine = $this->service->submitDownPayment($this->booking(), 1000, null, $staffA->id);
-        $sameStore = $this->service->submitDownPayment($this->booking(), 2000, null, $staffA2->id);
-        $otherStore = $this->service->submitDownPayment($this->booking([], $this->otherStore), 3000, null, $staffB->id);
+        $mine = $this->service->submitRefund($this->booking(), 1000, null, $staffA->id);
+        $sameStore = $this->service->submitRefund($this->booking(), 2000, null, $staffA2->id);
+        $otherStore = $this->service->submitRefund($this->booking([], $this->otherStore), 3000, null, $staffB->id);
 
         $this->listFor($staffA)->assertCanSeeTableRecords([$mine])->assertCanNotSeeTableRecords([$sameStore, $otherStore]);
         $this->listFor($this->user('store_manager'))->assertCanSeeTableRecords([$mine, $sameStore])->assertCanNotSeeTableRecords([$otherStore]);
@@ -473,8 +410,8 @@ class TransactionApprovalTest extends TestCase
 
     public function test_access_and_navigation_badge(): void
     {
-        $this->service->submitDownPayment($this->booking(), 1000, null, $this->staff()->id);
-        $this->service->submitDownPayment($this->booking(), 1000, null, $this->staff()->id);
+        $this->service->submitRefund($this->booking(), 1000, null, $this->staff()->id);
+        $this->service->submitRefund($this->booking(), 1000, null, $this->staff()->id);
 
         $this->actingAs($this->admin(), 'web');
         $this->assertTrue(TransactionApprovalRequestResource::canViewAny());
@@ -491,18 +428,19 @@ class TransactionApprovalTest extends TestCase
     {
         $staff = $this->staff();
         $admin = $this->admin();
-        $pending = $this->service->submitDownPayment($this->booking(), 1000, null, $staff->id);
-        $approved = $this->service->submitDownPayment($this->booking(), 2000, null, $staff->id);
+        // Pengajuan jenis lama (uang muka) yang masih menggantung tetap tampil di daftar, hanya tidak bisa disetujui.
+        $pending = TransactionApprovalRequest::create(['type' => 'booking_down_payment', 'booking_id' => $this->booking()->id, 'payload' => ['amount' => 1000], 'status' => 'pending', 'requested_by' => $staff->id]);
+        $approved = $this->service->submitRefund($this->postedBooking(), 2000, null, $staff->id);
         $this->service->approve($approved, $admin->id);
         $rejected = $this->service->submitRefund($this->postedBooking(), 3000, null, $staff->id);
         $this->service->reject($rejected, $admin->id, 'x');
-        $cancelled = $this->service->submitDownPayment($this->booking(), 4000, null, $staff->id);
+        $cancelled = $this->service->submitRefund($this->booking(), 4000, null, $staff->id);
         $this->service->cancel($cancelled, $staff);
 
         $this->listFor($admin, 'menunggu')->assertCanSeeTableRecords([$pending])->assertCanNotSeeTableRecords([$approved, $rejected, $cancelled]);
         $this->listFor($admin, 'disetujui')->assertCanSeeTableRecords([$approved])->assertCanNotSeeTableRecords([$pending]);
         $this->listFor($admin, 'ditolak')->assertCanSeeTableRecords([$rejected, $cancelled])->assertCanNotSeeTableRecords([$pending, $approved]);
-        $this->listFor($admin)->filterTable('type', 'refund')->assertCanSeeTableRecords([$rejected])->assertCanNotSeeTableRecords([$pending, $approved])
+        $this->listFor($admin)->filterTable('type', 'refund')->assertCanSeeTableRecords([$rejected, $approved])->assertCanNotSeeTableRecords([$pending])
             ->assertTableColumnStateSet('nominal', 'Rp3.000', $rejected);
     }
 
@@ -511,8 +449,8 @@ class TransactionApprovalTest extends TestCase
         $staff = $this->staff();
         $admin = $this->admin();
         $otherAdmin = $this->admin();
-        $byStaff = $this->service->submitDownPayment($this->booking(), 1000, null, $staff->id);
-        $byAdmin = $this->service->submitDownPayment($this->booking(), 2000, null, $admin->id);
+        $byStaff = $this->service->submitRefund($this->booking(), 1000, null, $staff->id);
+        $byAdmin = $this->service->submitRefund($this->booking(), 2000, null, $admin->id);
 
         $this->listFor($admin, 'menunggu')
             ->assertTableActionVisible('approve', $byStaff)->assertTableActionVisible('reject', $byStaff)
@@ -526,13 +464,13 @@ class TransactionApprovalTest extends TestCase
     public function test_approving_from_the_table_executes_the_request(): void
     {
         $staff = $this->staff();
-        $booking = $this->booking();
-        $request = $this->service->submitDownPayment($booking, 250000, null, $staff->id);
+        $booking = $this->postedBooking();
+        $request = $this->service->submitRefund($booking, 250000, null, $staff->id);
 
         $this->listFor($this->admin(), 'menunggu')->callTableAction('approve', $request)->assertHasNoTableActionErrors();
 
         $this->assertSame('approved', $request->fresh()->status);
-        $this->assertSame(1, $booking->downPayments()->count());
+        $this->assertSame(1, $booking->refunds()->count());
     }
 
     public function test_a_failing_approval_from_the_table_keeps_it_pending_and_tells_the_requester(): void
@@ -549,7 +487,7 @@ class TransactionApprovalTest extends TestCase
 
     public function test_rejecting_from_the_table_needs_a_note(): void
     {
-        $request = $this->service->submitDownPayment($this->booking(), 1000, null, $this->staff()->id);
+        $request = $this->service->submitRefund($this->booking(), 1000, null, $this->staff()->id);
 
         $this->listFor($this->admin(), 'menunggu')
             ->callTableAction('reject', $request, data: ['decision_note' => ''])
@@ -563,7 +501,7 @@ class TransactionApprovalTest extends TestCase
     public function test_cancel_and_resubmit_from_the_table(): void
     {
         $staff = $this->staff();
-        $request = $this->service->submitDownPayment($this->booking(), 1000, null, $staff->id);
+        $request = $this->service->submitRefund($this->booking(), 1000, null, $staff->id);
 
         $this->listFor($staff, 'menunggu')->callTableAction('cancelRequest', $request);
         $this->assertSame('cancelled', $request->fresh()->status);
@@ -587,14 +525,12 @@ class TransactionApprovalTest extends TestCase
     public function test_the_summary_line_and_amount_by_type(): void
     {
         $staff = $this->staff();
-        $referral = $this->referral($this->booking(), $staff, 750000);
-        $refund = $this->service->submitRefund($this->postedBooking(), 5000, null, $staff->id);
+        $refund = $this->service->submitRefund($this->postedBooking(), 750000, null, $staff->id);
 
-        $this->assertSame(750000.0, $referral->amount());
-        $this->assertSame(5000.0, $refund->amount());
-        $this->assertStringContainsString('Catat Penjualan', $referral->summaryLine());
-        $this->assertStringContainsString('Rp750.000', $referral->summaryLine());
-        $this->assertStringContainsString($staff->name, $referral->summaryLine());
+        $this->assertSame(750000.0, $refund->amount());
+        $this->assertStringContainsString('Refund', $refund->summaryLine());
+        $this->assertStringContainsString('Rp750.000', $refund->summaryLine());
+        $this->assertStringContainsString($staff->name, $refund->summaryLine());
     }
 
     public function test_the_approval_list_uses_the_clean_ui(): void

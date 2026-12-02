@@ -34,6 +34,10 @@ class ListInvoices extends ListRecords
                 ->badge($base()->whereIn('status', ['draft', 'unpaid'])->count())
                 ->badgeColor('warning')
                 ->modifyQueryUsing(fn (Builder $query) => $query->whereIn('status', ['draft', 'unpaid'])),
+            'piutang' => Tab::make('Piutang')
+                ->badge($base()->where('status', 'unpaid')->count())
+                ->badgeColor('danger')
+                ->modifyQueryUsing(fn (Builder $query) => $query->where('status', 'unpaid')),
             'lunas' => Tab::make('Lunas')
                 ->badge($base()->where('status', 'paid')->count())
                 ->badgeColor('success')

@@ -23,20 +23,18 @@
             $statusColor = '#92400e';
         }
 
-        $termin = '-';
-
-        if ($invoice->due_date) {
-            $days = $invoice->issue_date ? (int) $invoice->issue_date->diffInDays($invoice->due_date, false) : null;
-            $termin = ($days !== null && $days >= 0 ? $days . ' Hari (' : '(') . $invoice->due_date->translatedFormat('j F Y') . ')';
-        }
-
         $transactionDiscount = (float) $invoice->transaction_discount_value;
 
         if ($invoice->transaction_discount_type === 'percent') {
             $transactionDiscount = round((float) $invoice->subtotal * $transactionDiscount / 100, 2);
         }
 
-        $shippingTo = $invoice->shipping_address ?: $invoice->billing_address;
+        // Alamat pengiriman hanya tampil bila diisi sendiri; tidak diisi otomatis dari nama atau alamat penagihan.
+        $shippingTo = $invoice->shipping_address;
+
+        // Logo Ginnva (lambang + kata, 600 px). Jangan pakai ginnva-logo.png (4445 px): dompdf menguraikannya jadi puluhan MB.
+        $logoPath = public_path('images/ginnva-wordmark-merah.png');
+        $logo = is_file($logoPath) ? 'data:image/png;base64,' . base64_encode((string) file_get_contents($logoPath)) : null;
     @endphp
     <style>
         body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #222; font-size: 11px; line-height: 1.45; }
@@ -46,6 +44,7 @@
         .doc-status { font-size: 18px; font-weight: bold; text-align: right; color: {{ $statusColor }}; }
         .info { width: 100%; margin-bottom: 16px; }
         .info td { vertical-align: top; }
+        .logo { height: 40px; margin-bottom: 14px; }
         .company-name { font-weight: bold; font-size: 12px; margin-bottom: 2px; }
         .meta td { padding: 1px 0; }
         .meta .k { width: 38%; }
@@ -67,6 +66,8 @@
     </style>
 </head>
 <body>
+
+    @if ($logo)<img class="logo" src="{{ $logo }}" alt="Ginnva">@endif
 
     <table class="top">
         <tr>
@@ -90,10 +91,8 @@
             </td>
             <td style="width: 48%;">
                 <table class="meta" style="width: 100%;">
-                    <tr><td class="k">No. Pesanan</td><td>: {{ $invoice->booking?->booking_number ?? '-' }}</td></tr>
                     <tr><td class="k">No. Invoice</td><td>: {{ $invoice->invoice_number }}</td></tr>
                     <tr><td class="k">Tanggal Dibuat</td><td>: {{ $invoice->issue_date?->translatedFormat('j F Y') ?? '-' }}</td></tr>
-                    <tr><td class="k">Termin Pembayaran</td><td>: {{ $termin }}</td></tr>
                 </table>
             </td>
         </tr>
@@ -106,10 +105,10 @@
                 <div>{{ $invoice->customer_name }}</div>
                 @if ($invoice->billing_address)<div>{{ $invoice->billing_address }}</div>@endif
                 @if ($invoice->customer_phone)<div>{{ $invoice->customer_phone }}</div>@endif
+                @if ($invoice->vehicle_name || $invoice->vehicle_plate)<div>{{ trim($invoice->vehicle_name . ' ' . ($invoice->vehicle_plate ? '(' . $invoice->vehicle_plate . ')' : '')) }}</div>@endif
             </td>
             <td>
                 <div class="party-title">Dikirimkan ke Alamat:</div>
-                <div>{{ $invoice->customer_name }}</div>
                 @if ($shippingTo)<div>{{ $shippingTo }}</div>@endif
             </td>
         </tr>
@@ -161,6 +160,9 @@
             <tr><td>Biaya Lainnya</td><td>{{ $money($invoice->other_cost) }}</td></tr>
         @endif
         <tr class="strong"><td style="padding-top: 8px;">Total Tagihan:</td><td style="padding-top: 8px;">{{ $money($invoice->total) }}</td></tr>
+        @foreach ($invoice->payments as $payment)
+            <tr><td>{{ \App\Models\InvoicePayment::TYPES[$payment->type] ?? $payment->type }} ({{ \App\Models\Booking::PAYMENT_METHOD_LABELS[$payment->method] ?? $payment->method }}, {{ $payment->paid_at?->format('d M Y') }})</td><td>{{ $money($payment->amount) }}</td></tr>
+        @endforeach
         <tr><td>Total Terbayar:</td><td>{{ $money($invoice->amount_paid) }}</td></tr>
         <tr class="strong"><td>Sisa Tagihan:</td><td>{{ $money($remaining) }}</td></tr>
     </table>

@@ -175,6 +175,45 @@ class StockOpnameServiceTest extends TestCase
         $this->assertEquals(5, (float) $material->fresh()->current_stock, 'Selisih -2 diterapkan pada stok terkini (7 -> 5), bukan menimpa ke 8.');
     }
 
+    public function test_the_same_item_cannot_be_in_two_open_drafts_so_the_difference_is_never_applied_twice(): void
+    {
+        $store = Store::create(['city' => 'Jakarta', 'address' => 'Jl. Test 1', 'name' => 'Toko Test', 'is_active' => true]);
+        $other = Store::create(['city' => 'Bandung', 'address' => 'Jl. Test 2', 'name' => 'Toko Lain', 'is_active' => true]);
+        $material = $this->makeRawMaterial(10);
+        $service = app(StockOpnameService::class);
+        $row = [['item_type' => 'raw_material', 'item_id' => $material->id, 'actual_quantity' => 8]];
+
+        $first = $service->submit($store->id, now()->toDateString(), null, $row, null);
+
+        // Kiriman ulang (jaringan putus) dari toko yang sama ditolak selama draf pertama masih terbuka.
+        try {
+            $service->submit($store->id, now()->toDateString(), null, $row, null);
+            $this->fail('Seharusnya ditolak: barang sudah ada di draf terbuka toko ini.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString($first->opname_number, $e->getMessage());
+        }
+
+        $this->assertSame(1, \App\Models\StockOpname::withoutGlobalScopes()->count());
+
+        // Toko lain boleh menghitung barang yang sama di hari yang sama (draf miliknya sendiri).
+        $otherDraft = $service->submit($other->id, now()->toDateString(), null, $row, null);
+        $this->assertSame($other->id, $otherDraft->store_id);
+        $service->discard($otherDraft, null, 'Hanya uji');
+
+        // Setelah draf diterapkan, barang yang sama boleh dihitung lagi, dan stok tidak terpotong dua kali.
+        $service->apply($first, null);
+        $this->assertEquals(8.0, (float) $material->fresh()->current_stock);
+
+        $second = $service->submit($store->id, now()->toDateString(), null, [['item_type' => 'raw_material', 'item_id' => $material->id, 'actual_quantity' => 8]], null);
+        $service->apply($second, null);
+        $this->assertEquals(8.0, (float) $material->fresh()->current_stock, 'Hasil hitung yang sama dengan stok sistem tidak mengubah stok.');
+
+        // Draf yang dibuang juga melepas barangnya.
+        $third = $service->submit($store->id, now()->toDateString(), null, [['item_type' => 'raw_material', 'item_id' => $material->id, 'actual_quantity' => 5]], null);
+        $service->discard($third, null, 'Salah hitung');
+        $this->assertNotNull($service->submit($store->id, now()->toDateString(), null, [['item_type' => 'raw_material', 'item_id' => $material->id, 'actual_quantity' => 5]], null));
+    }
+
     public function test_discarding_a_draft_leaves_stock_alone_and_blocks_applying(): void
     {
         $store = $this->storeForOpname();

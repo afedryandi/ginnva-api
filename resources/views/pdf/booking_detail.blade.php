@@ -111,8 +111,5 @@
         </table>
     @endif
 
-    <div class="footer-note">
-        Dicetak {{ $printedAt }}@if ($printedBy) oleh {{ $printedBy }}@endif &middot; Ginnva Shield Indonesia
-    </div>
 </body>
 </html>

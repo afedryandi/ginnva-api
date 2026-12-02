@@ -231,6 +231,23 @@ class StockOpnameService
         }
 
         return DB::transaction(function () use ($storeId, $opnameDate, $notes, $items, $userId) {
+            // Satu barang tidak boleh berada di dua draf TOKO YANG SAMA sekaligus (audit Stok 2026-11-30): apply() menerapkan SELISIH terhadap
+            // snapshot secara relatif, jadi dua draf berisi hasil hitung yang sama (kiriman ulang karena jaringan putus, atau dua orang di toko yang
+            // sama menghitung barang yang sama) bila keduanya diterapkan memotong stok DUA kali. Draf lama harus diterapkan atau dibuang dulu.
+            // Toko lain tetap boleh menghitung barang yang sama pada hari yang sama (lihat StockOpnameResourceTest).
+            foreach ($items as $row) {
+                $conflict = StockOpnameItem::query()
+                    ->where('item_type', $row['item_type'])
+                    ->where('item_id', (int) $row['item_id'])
+                    ->whereHas('stockOpname', fn ($q) => $q->withoutGlobalScopes()->where('status', StockOpname::STATUS_DRAFT)->where('store_id', $storeId))
+                    ->with(['stockOpname' => fn ($q) => $q->withoutGlobalScopes()])
+                    ->first();
+
+                if ($conflict) {
+                    throw new RuntimeException("{$conflict->item_name} sudah ada di draf opname {$conflict->stockOpname?->opname_number} yang belum diterapkan atau dibuang. Terapkan atau buang draf itu dulu, supaya selisihnya tidak terhitung dua kali.");
+                }
+            }
+
             $opname = StockOpname::create([
                 'opname_number' => StockOpname::generateOpnameNumber(),
                 'store_id' => $storeId,

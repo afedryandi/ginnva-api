@@ -182,7 +182,7 @@ class MyAttendance extends Page
             ->modalDescription(function () {
                 [, , $remaining] = $this->cutiQuota();
 
-                return 'Izin dan cuti diajukan sebelum hari H; sakit bisa diajukan di hari H atau sehari sesudahnya. Sisa jatah cuti tahun ini: ' . $remaining . ' hari.';
+                return 'Izin dan cuti boleh diajukan untuk tanggal yang sudah lewat (diperiksa atasan sebelum disetujui); sakit bisa diajukan di hari H atau sehari sesudahnya. Sisa jatah cuti tahun ini: ' . $remaining . ' hari.';
             })
             ->modalSubmitActionLabel('Kirim Pengajuan')
             ->form([
@@ -197,7 +197,9 @@ class MyAttendance extends Page
                     ->label('Tanggal Mulai')
                     ->required()
                     ->default(today())
-                    ->minDate(today()->subDays(LeaveRequest::SICK_BACKDATE_DAYS)),
+                    ->live()
+                    // Hanya sakit yang dibatasi mundur; izin dan cuti boleh tanggal lampau.
+                    ->minDate(fn (Forms\Get $get) => LeaveType::find($get('leave_type_id'))?->category === 'sakit' ? today()->subDays(LeaveRequest::SICK_BACKDATE_DAYS) : null),
 
                 Forms\Components\DatePicker::make('end_date')
                     ->label('Tanggal Selesai')

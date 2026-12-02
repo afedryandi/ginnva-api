@@ -104,6 +104,42 @@ class BookingObserver
             \App\Services\BookingMirror::syncChildren($booking);
         }
 
+        // Booking selesai: nilai invoice disalin ke penjualan booking (Fase 3). Tidak pernah menggagalkan penyelesaian.
+        if ($booking->wasChanged('status') && $booking->status === 'completed') {
+            try {
+                app(\App\Services\InvoiceSaleSync::class)->sync($booking);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        // Booking dibatalkan: invoice-nya di-Void dan pembayaran yang sudah masuk ditandai dikembalikan. Tidak pernah menggagalkan pembatalan.
+        if ($booking->wasChanged('status') && $booking->status === 'cancelled') {
+            try {
+                app(\App\Services\InvoiceService::class)->voidForCancelledBooking($booking->id);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        // Booking baru dikonfirmasi: invoice draf dibuat otomatis (Fase 3, saklar FEATURE_INVOICE_AUTO_DRAFT). Kegagalan tidak menggagalkan konfirmasi.
+        if ($booking->wasChanged('status') && $booking->status === 'confirmed' && config('features.invoice_auto_draft')) {
+            try {
+                app(\App\Services\InvoiceService::class)->createDraftForBooking($booking);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        // Produk booking berubah: Uraian Pekerjaan SPK-nya ikut (isi sekali di booking).
+        if ($booking->wasChanged(['product_detailing', 'product_premium_wash', 'product_ppf', 'product_kaca_film'])) {
+            $spk = \App\Models\Spk::where('booking_id', $booking->id)->first();
+
+            if ($spk) {
+                app(\App\Services\SpkService::class)->syncWorkItemsFromBooking($spk);
+            }
+        }
+
         // Bagian C, "Klaim Garansi & Maintenance PPF" (2026-10-01) -- di
         // ATAS guard customer_id di bawah SENGAJA (tidak bergantung customer
         // punya akun app, murni soal warranty_id terisi atau tidak). Titik
@@ -300,7 +336,10 @@ class BookingObserver
         // dalam 1 update (mis. staff ganti tanggal SEKALIGUS approve).
         // Lama pengerjaan berubah pada booking yang sudah confirmed (biasanya setelah SPK, via BookingDurationService): pelanggan diberi tahu
         // estimasi selesai yang baru. Tidak dikirim bila tanggal atau status ikut berubah di update yang sama (sudah punya notifikasinya sendiri).
-        if ($booking->wasChanged('duration_days') && $booking->status === 'confirmed'
+        // Penetapan pertama dari SPK (duration_set_at terisi) adalah saat pelanggan pertama kali tahu lamanya, walau angkanya tidak berubah.
+        $durasiBaruDitetapkan = $booking->wasChanged('duration_set_at') && $booking->getOriginal('duration_set_at') === null;
+
+        if (($booking->wasChanged('duration_days') || $durasiBaruDitetapkan) && $booking->status === 'confirmed' && $booking->duration_set_at !== null
             && ! $booking->wasChanged('preferred_date') && ! $booking->wasChanged('status')) {
             $selesai = $booking->end_date?->format('d M Y');
             $hari = (int) $booking->duration_days;
@@ -308,8 +347,9 @@ class BookingObserver
 
             DB::afterCommit(fn () => $this->push->sendToCustomer(
                 $booking->customer_id,
-                'Estimasi Pengerjaan Berubah',
-                "Estimasi pengerjaan booking #{$booking->booking_number} menjadi {$hari} hari kerja" . ($selesai ? ", selesai sekitar {$selesai}." : '.') . $alasanDurasi,
+                $durasiBaruDitetapkan ? 'Lama Pengerjaan Ditetapkan' : 'Lama Pengerjaan Berubah',
+                ($durasiBaruDitetapkan ? "Lama pengerjaan booking #{$booking->booking_number}: {$hari} hari kerja" : "Lama pengerjaan booking #{$booking->booking_number} menjadi {$hari} hari kerja")
+                    . ($selesai ? ", selesai sekitar {$selesai}." : '.') . $alasanDurasi,
                 [
                     'type'       => 'booking_duration_changed',
                     'booking_id' => $booking->id,

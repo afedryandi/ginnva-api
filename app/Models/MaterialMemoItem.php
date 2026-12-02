@@ -43,6 +43,16 @@ class MaterialMemoItem extends Model
                 app(\App\Services\MaterialMemoRequestService::class)->notifyDirectMemoItems($memo, $item);
             }
         });
+
+        // Bahan pakai bersama (kemasan): pengambilan membuka siklus; perubahan jumlah memperbarui biaya siklus; hapus membuang siklusnya.
+        static::created(fn (MaterialMemoItem $item) => app(\App\Services\SharedMaterialCycleService::class)->syncFromMemoItem($item));
+        static::updated(function (MaterialMemoItem $item) {
+            if ($item->wasChanged(['qty_taken', 'qty_returned'])) {
+                app(\App\Services\SharedMaterialCycleService::class)->syncFromMemoItem($item);
+            }
+        });
+        // Sebelum baris dihapus: kunci asing siklus menghapusnya lebih dulu (cascade), sehingga siklus sebelumnya tidak sempat dibuka lagi bila dicek sesudahnya.
+        static::deleting(fn (MaterialMemoItem $item) => app(\App\Services\SharedMaterialCycleService::class)->forgetMemoItem($item));
     }
 
     public function memo(): BelongsTo

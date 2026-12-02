@@ -160,11 +160,11 @@ class GuideAccuracyTest extends TestCase
         $this->assertStringContainsString('masa toleransi ' . WarrantyMaintenanceSchedule::GRACE_DAYS . ' hari', $this->text($this->guide('garansi-maintenance')));
     }
 
-    public function test_the_sales_guide_exists_and_covers_the_steps_of_the_process_referral_action(): void
+    public function test_the_sales_guide_exists_and_covers_the_invoice_steps(): void
     {
         $text = $this->text($this->guide('penjualan'));
 
-        foreach (['Catat Penjualan', 'Rincian Harga per Layanan', 'Nominal Transaksi', 'Pembayaran diterima', 'Catat Uang Muka (DP)', 'Kembalikan Sisa DP', 'Proses Refund'] as $term) {
+        foreach (['Invoice', 'Jenis Layanan', 'Terbitkan', 'Catat Pembayaran', 'Uang Muka', 'Proses Refund'] as $term) {
             $this->assertStringContainsString($term, $text, "Panduan Penjualan tidak menyebut \"{$term}\".");
         }
     }
@@ -319,7 +319,7 @@ class GuideAccuracyTest extends TestCase
             $this->assertContains($id, $ids);
         }
 
-        $this->assertStringContainsString('penjualannya sudah diproses', $this->text($this->guide('laporan-penjualan')));
+        $this->assertStringContainsString('invoice-nya sudah diterbitkan', $this->text($this->guide('laporan-penjualan')));
     }
 
     public function test_the_marketing_guides_exist_and_keep_the_consent_rules(): void

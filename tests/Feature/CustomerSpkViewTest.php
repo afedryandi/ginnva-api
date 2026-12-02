@@ -93,6 +93,34 @@ class CustomerSpkViewTest extends TestCase
         $this->assertStringNotContainsString('Kaca Film', $raw, 'Butir yang tidak dicentang tidak ditampilkan.');
     }
 
+    public function test_the_customer_sees_the_intake_photos_of_their_booking_without_who_took_them(): void
+    {
+        $booking = $this->bookingFor($this->customer);
+        $this->spkFor($booking);
+        $booking->intakePhotos()->create(['angle' => 'depan', 'path' => 'booking-intake/depan.jpg']);
+        $booking->intakePhotos()->create(['angle' => 'kiri', 'path' => 'booking-intake/kiri.jpg']);
+        $booking->intakePhotos()->create(['angle' => 'kerusakan', 'path' => 'booking-intake/baret.jpg', 'note' => 'Baret pintu kiri']);
+
+        $response = $this->actingAs($this->customer, 'customer')->getJson("/api/customer/bookings/{$booking->id}/spk")->assertOk();
+
+        $angles = collect($response->json('data.intake_photos.angles'));
+        $this->assertSame(['depan', 'kiri'], $angles->pluck('key')->all(), 'Hanya sudut yang sudah difoto yang dikirim.');
+        $this->assertStringEndsWith('booking-intake/depan.jpg', $angles->first()['photo_url']);
+        $this->assertCount(1, $response->json('data.intake_photos.damages'));
+        $response->assertJsonPath('data.intake_photos.damages.0.note', 'Baret pintu kiri');
+        $this->assertStringNotContainsString('taken_by', $response->getContent());
+    }
+
+    public function test_the_intake_photos_are_empty_lists_when_none_were_taken(): void
+    {
+        $booking = $this->bookingFor($this->customer);
+        $this->spkFor($booking);
+
+        $this->actingAs($this->customer, 'customer')->getJson("/api/customer/bookings/{$booking->id}/spk")->assertOk()
+            ->assertJsonPath('data.intake_photos.angles', [])
+            ->assertJsonPath('data.intake_photos.damages', []);
+    }
+
     public function test_the_booking_list_tells_the_app_whether_an_spk_exists(): void
     {
         $withSpk = $this->bookingFor($this->customer);

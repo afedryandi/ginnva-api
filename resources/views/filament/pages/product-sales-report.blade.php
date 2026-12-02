@@ -33,7 +33,7 @@
     @if ($result['unassignedCount'] > 0)
         <div class="ps-note">
             {{ $result['unassignedCount'] }} dari {{ $result['totalCount'] }} transaksi ({{ number_format($result['unassignedPct'], 1) }}%) punya nilai yang belum diisi produk (SKU)-nya, senilai {{ $rupiah($result['unassignedRevenue']) }} —
-            isi kolom Produk pada rincian harga saat mencatat penjualan supaya laporan ini akurat sepenuhnya.
+            isi Jenis Layanan dan produk pada baris invoice booking supaya laporan ini akurat sepenuhnya.
         </div>
     @endif
 

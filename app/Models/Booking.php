@@ -190,38 +190,7 @@ class Booking extends Model
     // Stok-Ginnva.docx"): harga customer SUDAH inclusive PPN 11%.
     public const PPN_RATE = 0.11;
 
-    /**
-     * Cap nego harga kasir (audit Majoo f31) -- keputusan user
-     * 2026-09-22: staff booking non-full-access boleh proses transaksi
-     * dengan harga didiskon SENDIRI (tanpa approval) selama diskonnya
-     * ≤ 5% dari harga acuan matriks (PriceCalculator::priceFor()).
-     * Global untuk semua toko/role (bukan per-toko), angka tetap
-     * (bukan diedit lewat UI) -- pola sama dengan PPN_RATE di atas.
-     */
-    public const NEGOTIATION_DISCOUNT_MAX_PCT = 5.0;
-
-    /**
-     * @param  float|null  $referencePrice  Harga acuan dari
-     *         PriceCalculator::priceFor() -- null kalau film_product_id/
-     *         vehicle_size booking ini tidak diisi atau harga matriksnya
-     *         belum ada. Referensi tidak diketahui SELALU dianggap DI
-     *         LUAR cap (wajib approval) -- tidak pernah diloloskan tanpa
-     *         verifikasi.
-     */
-    public static function isWithinNegotiationCap(?float $referencePrice, float $enteredAmount): bool
-    {
-        if ($referencePrice === null || $referencePrice <= 0) {
-            return false;
-        }
-
-        if ($enteredAmount >= $referencePrice) {
-            return true; // Bukan diskon (harga penuh atau lebih tinggi).
-        }
-
-        $discountPct = ($referencePrice - $enteredAmount) / $referencePrice * 100;
-
-        return $discountPct <= self::NEGOTIATION_DISCOUNT_MAX_PCT;
-    }
+    public const PENDING_RESCHEDULE_BLOCKS_CONFIRM = 'Pelanggan mengajukan jadwal ulang yang belum diputuskan. Setujui atau tolak pengajuannya dulu, baru booking ini bisa dikonfirmasi.';
 
     /** Label kanal pembayaran (audit Majoo f3, "Breakdown Metode Pembayaran"). */
     public const PAYMENT_METHOD_LABELS = [
@@ -260,7 +229,7 @@ class Booking extends Model
         'film_product_id',
         // Ukuran kendaraan (S/M/L/XL/XXL, lihat PriceCalculator::VEHICLE_SIZES)
         // -- opsional, dipakai hitung harga acuan matriks utk validasi
-        // cap nego harga (lihat isWithinNegotiationCap()). Lihat migrasi
+        // harga acuan. Lihat migrasi
         // 2026_09_22_000012.
         'vehicle_size',
         'consent_at',
@@ -268,6 +237,10 @@ class Booking extends Model
         'preferred_date',
         'preferred_time',
         'duration_days',
+        // Hari penuh yang dilewati pekerjaan (perpanjangan disetujui store manager); hari itu tidak memakai kapasitas booking ini.
+        'paused_dates',
+        // Kapan SPK menetapkan lama pengerjaan; sebelum itu angka hari hanya perkiraan internal dan tidak ditampilkan ke pelanggan.
+        'duration_set_at',
         'notes',
         'cancel_reason',
         'cancelled_by_type',
@@ -303,6 +276,12 @@ class Booking extends Model
         // voucher_discount = snapshot potongan (pola sama spend_promo_discount
         // di bawah). Lihat migrasi 2026_09_26_000002.
         'voucher_discount',
+        // Invoice yang menjadi sumber nilai penjualan booking ini (Fase 3); kosong = nilai dari Catat Penjualan lama atau belum ada.
+        'sale_invoice_id',
+        // Serah terima dulu, bayar menyusul (Fase 4): invoice belum terbit saat unit diserahkan; Selesai tertahan sampai invoice terbit.
+        'awaiting_invoice_at',
+        'awaiting_invoice_reason',
+        'awaiting_invoice_by',
         // Bagian B rancangan "Klaim Garansi & Maintenance PPF" (2026-10-01) --
         // booking yang dibuat dari pengajuan klaim garansi customer, lihat
         // migrasi add_warranty_claim_id_to_bookings_table.
@@ -353,6 +332,7 @@ class Booking extends Model
         'cancelled_at' => 'datetime',
         'completed_at' => 'datetime',
         'sale_date' => 'date',
+        'awaiting_invoice_at' => 'datetime',
         'ready_at' => 'datetime',
         'no_show_at' => 'datetime',
         'confirmed_at' => 'datetime',
@@ -370,6 +350,8 @@ class Booking extends Model
         'product_premium_wash' => 'boolean',
         'spend_promo_discount' => 'decimal:2',
         'duration_days' => 'integer',
+        'paused_dates' => 'array',
+        'duration_set_at' => 'datetime',
         'pending_reminder_count' => 'integer',
         'next_service_reminder_at' => 'date',
         'service_reminder_sent_at' => 'datetime',
@@ -416,11 +398,26 @@ class Booking extends Model
         $this->attributes['vehicle_plate'] = \App\Support\VehicleFormat::normalizePlate($value);
     }
 
+    /**
+     * Pelanggan boleh melihat lama dan tanggal selesai? Hanya setelah SPK menetapkannya. Layanan ringan (Detailing, Premium Wash) berdurasi tetap
+     * dan tidak melewati SPK, jadi tidak ditahan.
+     */
+    public function isDurationKnownToCustomer(): bool
+    {
+        return $this->duration_set_at !== null || $this->isLightOnly();
+    }
+
     public function getEndDateAttribute(): ?Carbon
     {
         if (! $this->preferred_date) return null;
 
-        return self::nthWorkingDay($this->store, $this->preferred_date->copy(), $this->effective_duration_days);
+        return self::nthWorkingDay($this->store, $this->preferred_date->copy(), $this->effective_duration_days, $this->pausedDateList());
+    }
+
+    /** @return list<string> hari (Y-m-d) yang dilewati pekerjaan booking ini */
+    public function pausedDateList(): array
+    {
+        return array_values(array_filter((array) $this->paused_dates));
     }
 
     /**
@@ -433,13 +430,14 @@ class Booking extends Model
      * data jam operasional toko salah isi (mis. ke-7 hari ditandai libur
      * semua), supaya tidak jadi infinite loop yang nge-hang request.
      */
-    public static function nthWorkingDay(?Store $store, Carbon $startDate, int $n): Carbon
+    public static function nthWorkingDay(?Store $store, Carbon $startDate, int $n, array $skip = []): Carbon
     {
         $day = $startDate->copy();
         $count = 0;
 
         for ($i = 0; $i < 90; $i++) {
-            if (! $store?->isClosedOn($day)) {
+            // Hari libur toko dan hari yang dilewati (pekerjaan menunggu kapasitas) tidak dihitung sebagai hari kerja booking.
+            if (! $store?->isClosedOn($day) && ! in_array($day->toDateString(), $skip, true)) {
                 $count++;
                 if ($count >= $n) {
                     return $day;
@@ -515,11 +513,12 @@ class Booking extends Model
             ->when($excludeBookingId, fn ($q) => $q->where('id', '!=', $excludeBookingId))
             ->whereDate('preferred_date', '<=', $date)
             ->whereDate('preferred_date', '>=', $date->copy()->subDays(45))
-            ->get(['id', 'preferred_date', 'duration_days', 'product_ppf'])
-            ->filter(fn (Booking $b) => self::nthWorkingDay(
+            ->get(['id', 'preferred_date', 'duration_days', 'paused_dates', 'product_ppf'])
+            ->filter(fn (Booking $b) => ! in_array($date->toDateString(), $b->pausedDateList(), true) && self::nthWorkingDay(
                 $store,
                 $b->preferred_date->copy(),
-                $b->duration_days ?? $b->effective_duration_days
+                $b->duration_days ?? $b->effective_duration_days,
+                $b->pausedDateList()
             )->greaterThanOrEqualTo($date))
             ->count();
     }
@@ -554,18 +553,19 @@ class Booking extends Model
             ->when($excludeBookingId, fn ($q) => $q->where('id', '!=', $excludeBookingId))
             ->whereDate('preferred_date', '<=', $rangeEnd)
             ->whereDate('preferred_date', '>=', $rangeStart->copy()->subDays(45))
-            ->get(['id', 'preferred_date', 'duration_days', 'product_ppf']);
+            ->get(['id', 'preferred_date', 'duration_days', 'paused_dates', 'product_ppf']);
 
         foreach ($bookings as $booking) {
+            $paused = $booking->pausedDateList();
             $bookingStart = $booking->preferred_date->copy();
-            $bookingEnd = self::nthWorkingDay($store, $bookingStart->copy(), $booking->duration_days ?? $booking->effective_duration_days);
+            $bookingEnd = self::nthWorkingDay($store, $bookingStart->copy(), $booking->duration_days ?? $booking->effective_duration_days, $paused);
 
             $day = $bookingStart->greaterThan($rangeStart) ? $bookingStart->copy() : $rangeStart->copy();
             $last = $bookingEnd->lessThan($rangeEnd) ? $bookingEnd->copy() : $rangeEnd->copy();
 
             while ($day->lte($last)) {
                 $key = $day->toDateString();
-                if (array_key_exists($key, $counts)) {
+                if (array_key_exists($key, $counts) && ! in_array($key, $paused, true)) {
                     $counts[$key]++;
                 }
                 $day->addDay();
@@ -1345,7 +1345,75 @@ class Booking extends Model
             return 'Booking belum bisa diselesaikan: catat serah terima unit dulu.';
         }
 
+        // Fase 4 rombakan alur: Checklist Selesai (SPK keluar, memo ditutup, invoice terbit) untuk booking baru.
+        foreach ($this->completionChecklist() as $item) {
+            if ($item['applicable'] && ! $item['done']) {
+                return 'Booking belum bisa diselesaikan: ' . $item['blocker'];
+            }
+        }
+
         return null;
+    }
+
+    /** Checklist Selesai berlaku untuk booking yang dibuat pada atau sesudah tanggal FEATURE_COMPLETION_CHECKLIST_FROM (booking lama dibiarkan). */
+    public function completionChecklistApplies(): bool
+    {
+        $from = config('features.completion_checklist_from');
+
+        return $from && $this->created_at && $this->created_at->toDateString() >= $from;
+    }
+
+    /**
+     * Checklist Selesai (Fase 4): SPK sudah keluar, memo bahan ditutup (bila ada bahan), invoice sudah terbit. Setiap butir: key, label, done, applicable,
+     * dan blocker (kalimat yang menjelaskan apa yang menahan). Kosong bila checklist tidak berlaku untuk booking ini.
+     *
+     * @return list<array{key: string, label: string, done: bool, applicable: bool, blocker: string, detail: ?string}>
+     */
+    public function completionChecklist(): array
+    {
+        if (! $this->completionChecklistApplies()) {
+            return [];
+        }
+
+        $spk = \App\Models\Spk::withoutGlobalScopes()->where('booking_id', $this->id)->first();
+
+        $openMemos = \App\Models\MaterialMemo::withoutGlobalScopes()
+            ->where(fn ($q) => $q->where('booking_id', $this->id)->when($spk, fn ($inner) => $inner->orWhere('spk_id', $spk->id)))
+            ->whereHas('items')
+            ->get()
+            ->reject(fn ($memo) => $memo->request_status === \App\Models\MaterialMemo::REQ_REJECTED || $memo->isHandoverLocked());
+
+        $invoice = \App\Services\InvoiceSaleSync::sourceInvoice($this->id);
+        $awaiting = $this->awaiting_invoice_at !== null;
+
+        return [
+            [
+                'key' => 'spk',
+                'label' => 'SPK sudah keluar',
+                'done' => (bool) ($spk && $spk->checked_out_at),
+                'applicable' => true,
+                'blocker' => $spk ? 'SPK belum ditandai keluar (jam keluar kendaraan belum diisi).' : 'Lembar Penerimaan (SPK) belum dibuat.',
+                'detail' => $spk?->spk_number,
+            ],
+            [
+                'key' => 'memo',
+                'label' => 'Memo bahan ditutup',
+                'done' => $openMemos->isEmpty(),
+                'applicable' => true,
+                'blocker' => 'memo ' . $openMemos->pluck('memo_number')->implode(', ') . ' belum ditutup.',
+                'detail' => $openMemos->isEmpty() ? null : $openMemos->pluck('memo_number')->implode(', '),
+            ],
+            [
+                'key' => 'invoice',
+                'label' => 'Invoice terbit',
+                'done' => $invoice !== null,
+                'applicable' => true,
+                'blocker' => $awaiting
+                    ? 'Menunggu invoice: unit sudah diserahkan, Selesai terbuka setelah spv finance menerbitkan invoice.'
+                    : 'invoice belum terbit. Minta spv finance menerbitkannya, atau catat serah terima dulu dengan alasan.',
+                'detail' => $invoice?->invoice_number,
+            ],
+        ];
     }
 
     /**
@@ -1442,6 +1510,12 @@ class Booking extends Model
                     throw new \DomainException("Status booking tidak bisa diubah dari \"{$from}\" ke \"{$booking->status}\".");
                 }
 
+                // Konfirmasi mengunci tanggal di kalender toko, jadi pengajuan jadwal ulang dari pelanggan harus diputuskan dulu (berlaku untuk
+                // semua jalur: aplikasi karyawan, panel, dan kode lain).
+                if ($from === 'pending' && $booking->status === 'confirmed' && $booking->rescheduleRequests()->where('status', 'pending')->exists()) {
+                    throw new \DomainException(self::PENDING_RESCHEDULE_BLOCKS_CONFIRM);
+                }
+
                 // Fase 5: waktu konfirmasi (dasar laporan SLA), terisi sekali.
                 if ($booking->status === 'confirmed' && empty($booking->confirmed_at)) {
                     $booking->confirmed_at = now();
@@ -1513,6 +1587,13 @@ class Booking extends Model
             if ($booking->ppf_scope === self::PPF_SCOPE_FULL_BODY && $booking->isDirty('ppf_scope')) {
                 $booking->product_detailing = true;
                 $booking->product_premium_wash = true;
+            }
+        });
+
+        // Jadwal mulai diganti: hari yang dilewati milik jadwal lama tidak berlaku lagi (dihitung ulang saat perlu diperpanjang).
+        static::saving(function (Booking $booking) {
+            if ($booking->exists && $booking->isDirty('preferred_date') && ! $booking->isDirty('paused_dates')) {
+                $booking->paused_dates = null;
             }
         });
 

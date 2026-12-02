@@ -232,6 +232,11 @@ class RawMaterialResource extends Resource
                         ->suffix(fn (Forms\Get $get) => $get('unit'))
                         ->helperText('Opsional — kalau diisi, pengambilan (memo dan Catat Stok Keluar) harus kelipatan angka ini, mis. 250. Kosongkan kalau bebas.'),
 
+                    Forms\Components\Toggle::make('is_shared_pack')
+                        ->label('Bahan Pakai Bersama (kemasan tidak dibagi)')
+                        ->helperText('Nyalakan untuk bahan yang tidak bisa diambil sedikit-sedikit dan pemakaiannya per mobil tidak pasti (mis. tabung semprot 400 ml, clay 200 g). Stok tetap per kemasan; sistem mencatat satu kemasan melayani berapa booking sampai habis, dan biayanya dibagi ke booking itu. Installer mencentang bahan ini di SPK tiap pekerjaan.')
+                        ->columnSpanFull(),
+
                     Forms\Components\TextInput::make('adjustment_note_threshold')
                         ->label('Selisih Opname Tanpa Catatan')
                         ->numeric()

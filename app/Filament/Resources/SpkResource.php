@@ -48,9 +48,19 @@ class SpkResource extends Resource
         return ($user?->canAccessStaffArea() ?? false) && $user->hasMenuAccess(static::class);
     }
 
+    /**
+     * Rombakan alur (Fase 6, keputusan pemilik 2026-11-27): SPK dibuat dan diisi di aplikasi staf; panel untuk melihat dan koreksi darurat akses penuh.
+     * Berlaku sejak saklar FEATURE_BOOKING_REQUIRED_FOR_SPK_MEMO menyala (aplikasi baru beredar).
+     */
+    private static function appOnly(): bool
+    {
+        return (bool) config('features.booking_required_for_spk_memo');
+    }
+
     public static function canCreate(): bool
     {
-        return static::canViewAny()
+        return ! static::appOnly()
+            && static::canViewAny()
             && (auth()->user()?->canCreateSpk() ?? false)
             && (auth()->user()?->hasModuleAction(static::class, 'create', true) ?? false);
     }
@@ -61,6 +71,10 @@ class SpkResource extends Resource
      */
     public static function canEdit($record): bool
     {
+        if (static::appOnly() && ! (auth()->user()?->isFullAccess() ?? false)) {
+            return false;
+        }
+
         return static::canViewAny()
             && (auth()->user()?->hasModuleAction(static::class, 'update', true) ?? false);
     }
@@ -188,20 +202,10 @@ class SpkResource extends Resource
     {
         return [
             Forms\Components\Section::make('Informasi SPK')
-                ->description('Nomor, toko, booking asal, dan jam kendaraan masuk dan keluar.')
+                ->description('Toko, booking asal, dan jam kendaraan masuk dan keluar. Nomor SPK dibuat otomatis.')
                 ->icon('heroicon-o-clipboard-document-check')
                 ->columns(2)
                 ->schema([
-                    // Nomor SPK: otomatis, atau diketik manual saat membuat (harus unik). Setelah dibuat tidak bisa diubah, karena dipakai dokumen lain (Memo, PDF).
-                    Forms\Components\TextInput::make('spk_number')
-                        ->label('No. SPK')
-                        ->placeholder('Otomatis kalau dikosongkan')
-                        ->helperText(fn (string $operation) => $operation === 'create' ? 'Isi kalau ingin memakai nomor sendiri (harus belum dipakai). Kosongkan untuk nomor otomatis.' : null)
-                        ->maxLength(100)
-                        ->unique(table: 'spks', column: 'spk_number', ignoreRecord: true)
-                        ->disabledOn('edit')
-                        ->dehydrated(fn (string $operation) => $operation === 'create'),
-
                     Forms\Components\Select::make('store_id')
                         ->label('Toko')
                         ->relationship('store', 'name')
@@ -355,9 +359,13 @@ class SpkResource extends Resource
     {
         return [
             Forms\Components\Section::make('Uraian Pekerjaan')
-                ->description('Pekerjaan yang dikerjakan; layanan dari booking tercentang otomatis.')
+                ->description('Pekerjaan yang dikerjakan. Untuk SPK dari booking, otomatis mengikuti layanan di booking dan tidak bisa diubah di sini.')
                 ->icon('heroicon-o-wrench-screwdriver')
-                ->schema([static::checklistRepeater('pekerjaan', '')]),
+                ->schema([
+                    static::checklistRepeater('pekerjaan', '')
+                        ->disabled(fn (Forms\Get $get, ?Spk $record) => filled($get('booking_id')) || filled($record?->booking_id))
+                        ->dehydrated(fn (Forms\Get $get, ?Spk $record) => blank($get('booking_id')) && blank($record?->booking_id)),
+                ]),
 
             Forms\Components\Section::make('Extra Services')
                 ->description('Layanan tambahan di luar paket utama.')

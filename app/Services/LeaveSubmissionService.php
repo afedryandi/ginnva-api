@@ -13,8 +13,8 @@ use RuntimeException;
 
 /**
  * Pengajuan Izin/Cuti/Sakit oleh karyawan untuk dirinya sendiri (2026-11-22). Aturannya DIPINDAH dari StaffAttendanceController::leaveRequestsStore
- * tanpa diubah, supaya aplikasi staf dan halaman Absen Saya di panel memakai jalur yang sama: hanya SAKIT yang boleh diajukan susulan
- * (LeaveRequest::SICK_BACKDATE_DAYS hari), izin dan cuti sebelum hari H; batas hari per jenis; tidak tumpang tindih; jatah cuti tahunan cukup.
+ * tanpa diubah, supaya aplikasi staf dan halaman Absen Saya di panel memakai jalur yang sama: izin dan cuti boleh diajukan susulan tanpa
+ * batas hari ke belakang (2026-11-30), sakit hanya sampai LeaveRequest::SICK_BACKDATE_DAYS hari; batas hari per jenis; tidak tumpang tindih; jatah cuti tahunan cukup.
  * Penjaga sebenarnya untuk tumpang tindih dan jatah tetap LeaveRequest::createLocked() (cek di dalam kunci baris).
  */
 class LeaveSubmissionService
@@ -39,19 +39,23 @@ class LeaveSubmissionService
             throw new RuntimeException('Tanggal selesai tidak boleh sebelum tanggal mulai.');
         }
 
+        // Izin dan cuti susulan tanpa batas (2026-11-30), jadi tanggal sebelum karyawan mulai bekerja harus ditolak: tidak ada yang bisa
+        // diizinkan atau dicutikan di hari itu, dan cuti akan memotong jatah tanpa dasar.
+        if ($user->join_date && $start->lt($user->join_date->copy()->startOfDay())) {
+            throw ValidationException::withMessages(['start_date' => 'Tanggal mulai tidak boleh sebelum tanggal mulai bekerja (' . $user->join_date->translatedFormat('d M Y') . ').']);
+        }
+
         $dayCount = $start->diffInDays($end) + 1;
 
-        $leaveType = $leaveTypeId ? LeaveType::find($leaveTypeId) : LeaveType::forCategory((string) $category);
+        $leaveType =$leaveTypeId ? LeaveType::find($leaveTypeId) : LeaveType::forCategory((string) $category);
         $maxDays = $leaveType?->max_days ?: LeaveRequest::MAX_DURATION_DAYS;
 
         if ($start->lt(today())) {
             $kind = $leaveType?->category ?? (string) $category;
 
-            if ($kind !== 'sakit') {
-                throw ValidationException::withMessages(['start_date' => 'Izin dan cuti harus diajukan sebelum hari H.']);
-            }
-
-            if ($start->lt(today()->subDays(LeaveRequest::SICK_BACKDATE_DAYS))) {
+            // Izin dan cuti boleh susulan tanpa batas (keputusan pemilik 2026-11-30): tetap diperiksa atasan, dan cuti tetap memotong jatah
+            // tahunan. Hanya sakit yang dibatasi mundur.
+            if ($kind === 'sakit' && $start->lt(today()->subDays(LeaveRequest::SICK_BACKDATE_DAYS))) {
                 throw ValidationException::withMessages(['start_date' => 'Sakit hanya bisa diajukan di hari H atau sehari sesudahnya. Untuk yang lebih lama, hubungi admin.']);
             }
         }
@@ -70,9 +74,11 @@ class LeaveSubmissionService
 
         if ($leaveType ? $leaveType->deducts_annual_quota : $category === 'cuti') {
             $remaining = LeaveRequest::remainingCutiFor($user, $start->year);
+            // Hari toko tutup (Minggu mingguan, Tanggal Tidak Tersedia) tidak memotong jatah (keputusan pemilik 2026-11-30).
+            $charged = LeaveRequest::chargeableDaysBetween($user->store, $start, $end);
 
-            if ($dayCount > $remaining) {
-                throw new RuntimeException("Sisa jatah cuti tahun ini tinggal {$remaining} hari, tidak cukup untuk {$dayCount} hari yang diajukan.");
+            if ($charged > $remaining) {
+                throw new RuntimeException("Sisa jatah cuti tahun ini tinggal {$remaining} hari, tidak cukup untuk {$charged} hari yang dipotong dari jatah.");
             }
         }
 

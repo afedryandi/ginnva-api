@@ -316,6 +316,8 @@ Route::prefix('staff')->group(function () {
         // toko, lihat Booking::fullDatesInRange().
         // Preview tanggal kerja + slot terpakai per tanggal, dasar buat
         // form input kapasitas per tanggal di app sebelum approve.
+        // Bahan terpakai satu booking: memo barang dan pemakaian roll dalam satu tampilan (2026-11-28).
+        Route::get('/bookings/{id}/materials', [StaffBookingController::class, 'materials']);
         Route::get('/bookings/{id}/capacity-preview', [StaffBookingController::class, 'capacityPreview']);
         Route::post('/bookings/{id}/confirm', [StaffBookingController::class, 'confirm'])
             ->middleware('throttle:20,1');
@@ -343,7 +345,7 @@ Route::prefix('staff')->group(function () {
         Route::get('/bookings/{id}/handover', [StaffBookingHandoverController::class, 'show']);
         Route::post('/bookings/{id}/handover', [StaffBookingHandoverController::class, 'store'])
             ->middleware('throttle:20,1');
-        // Catat penjualan + pembayaran booking selesai dari HP (Penjualan Fase 5): aturan persetujuan sama dengan Proses Referral di panel.
+        // Catat Penjualan dari HP sudah dihentikan (penjualan mengikuti invoice); rute tinggal menjawab 410 untuk aplikasi lama.
         Route::get('/bookings/{id}/sale', [StaffBookingSaleController::class, 'show']);
         Route::post('/bookings/{id}/sale', [StaffBookingSaleController::class, 'store'])
             ->middleware('throttle:20,1');
@@ -397,6 +399,33 @@ Route::prefix('staff')->group(function () {
         // cuma simpan damage_marks, tidak butuh field SPK lain.
         Route::put('/spks/{id}/damage-marks', [StaffSpkController::class, 'updateDamageMarks'])
             ->middleware('throttle:20,1');
+        // Status invoice booking (baca saja, Fase 3): invoice dikelola di panel admin.
+        Route::get('/bookings/{id}/invoice', [\App\Http\Controllers\Api\Staff\InvoiceController::class, 'forBooking']);
+        // Usulan perpanjangan pengerjaan yang melewati hari penuh: installer mengusulkan (PUT /spks/{id}/duration), store manager memutuskan.
+        Route::get('/duration-extensions', [\App\Http\Controllers\Api\Staff\BookingDurationExtensionController::class, 'index']);
+        Route::post('/duration-extensions/{id}/approve', [\App\Http\Controllers\Api\Staff\BookingDurationExtensionController::class, 'approve'])->middleware('throttle:30,1');
+        Route::post('/duration-extensions/{id}/reject', [\App\Http\Controllers\Api\Staff\BookingDurationExtensionController::class, 'reject'])->middleware('throttle:30,1');
+        Route::post('/duration-extensions/{id}/cancel', [\App\Http\Controllers\Api\Staff\BookingDurationExtensionController::class, 'cancel'])->middleware('throttle:30,1');
+        // Checklist Selesai dan serah terima dulu, bayar menyusul (Fase 4, 2026-11-29).
+        Route::get('/bookings/{id}/completion-checklist', [\App\Http\Controllers\Api\Staff\BookingCompletionController::class, 'show']);
+        Route::post('/bookings/{id}/handover-without-invoice', [\App\Http\Controllers\Api\Staff\BookingCompletionController::class, 'handoverWithoutInvoice'])->middleware('throttle:20,1');
+        // Gagal pasang PPF/WF (Fase 2c, 2026-11-28): installer mengajukan, leader verifikasi, store manager setujui, direksi diberi tahu.
+        Route::get('/failures', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'index']);
+        Route::get('/failures/{id}', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'show']);
+        Route::post('/failures/{id}/verify', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'verify'])->middleware('throttle:30,1');
+        Route::post('/failures/{id}/approve', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'approve'])->middleware('throttle:30,1');
+        Route::post('/failures/{id}/reject', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'reject'])->middleware('throttle:30,1');
+        Route::post('/failures/{id}/cancel', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'cancel'])->middleware('throttle:30,1');
+        Route::get('/spks/{id}/failure-options', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'options']);
+        Route::post('/spks/{id}/failures', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'store'])->middleware('throttle:20,1');
+        // Bahan pakai bersama (kemasan tidak dibagi) yang dipakai sebuah pekerjaan, dicentang di SPK (2026-11-30).
+        Route::get('/spks/{id}/shared-materials', [\App\Http\Controllers\Api\Staff\SpkSharedMaterialController::class, 'show']);
+        Route::put('/spks/{id}/shared-materials', [\App\Http\Controllers\Api\Staff\SpkSharedMaterialController::class, 'update'])->middleware('throttle:30,1');
+        // Produk per Bagian (daftar panel Part) diisi dari SPK (2026-11-28).
+        Route::get('/spks/{id}/film-parts', [StaffSpkController::class, 'filmParts']);
+        Route::put('/spks/{id}/film-products', [StaffSpkController::class, 'updateFilmProducts']);
+        Route::put('/spks/{id}/ppf-scope', [StaffSpkController::class, 'updatePpfScope']);
+        Route::post('/spks/{id}/services', [StaffSpkController::class, 'addServices'])->middleware('throttle:20,1');
         // Atur lama pengerjaan booking setelah SPK (2026-11-27): installer, staf toko, dan akses penuh yang memegang SPK-nya.
         Route::put('/spks/{id}/duration', [StaffSpkController::class, 'updateDuration'])
             ->middleware('throttle:20,1');
@@ -708,5 +737,7 @@ Route::prefix('pricelist')->group(function () {
         Route::get('/models', [PricelistController::class, 'models']);
         Route::get('/car', [PricelistController::class, 'car']);
         Route::get('/prices', [PricelistController::class, 'prices']);
+        // Invoice draf di panel dari isian kalkulator; harga dihitung ulang di server.
+        Route::post('/invoice', [PricelistController::class, 'createInvoice'])->middleware('throttle:20,1');
     });
 });

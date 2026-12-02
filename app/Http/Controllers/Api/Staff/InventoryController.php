@@ -468,6 +468,8 @@ class InventoryController extends Controller
             'spk_number' => 'nullable|string|max:100',
             // Potongan sisa (wasted) yang disimpan setelah pemakaian ini (opsional); gantinya "Simpan Potongan Sisa" dari baris roll di memo.
             'offcut_count' => 'nullable|integer|min:0|max:50',
+            // Pengambilan bahan untuk pengajuan gagal pasang yang sudah disetujui (Fase 2c).
+            'install_failure_request_id' => 'nullable|integer|exists:install_failure_requests,id',
         ]);
 
         if ($validator->fails()) {
@@ -478,7 +480,7 @@ class InventoryController extends Controller
             ], 422);
         }
 
-        if (config('features.usage_spk_required') && ! $request->filled('spk_id') && ! filled(trim((string) $request->spk_number))) {
+        if (config('features.usage_spk_required') && ! $request->filled('install_failure_request_id') && ! $request->filled('spk_id') && ! filled(trim((string) $request->spk_number))) {
             return response()->json([
                 'success' => false,
                 'message' => 'Isi nomor SPK atau pilih dari daftar.',
@@ -549,6 +551,7 @@ class InventoryController extends Controller
                 $request->booking_id,
                 $request->filled('spk_id') ? (int) $request->spk_id : null,
                 filled(trim((string) $request->spk_number)) ? trim((string) $request->spk_number) : null,
+                $request->filled('install_failure_request_id') ? (int) $request->install_failure_request_id : null,
             );
 
             if ((int) $request->offcut_count > 0) {
@@ -559,7 +562,7 @@ class InventoryController extends Controller
                     $user->id,
                 );
             }
-        } catch (\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
             return response()->json([
                 'success' => false,
                 'message' => $e->getMessage(),

@@ -22,7 +22,7 @@ class InvoiceBookingPrefill
     /** @return array<string, mixed> */
     public static function dataFor(Booking $booking): array
     {
-        $booking->loadMissing(['customer', 'store', 'filmProduct', 'filmProducts.filmProduct', 'saleLines.filmProduct']);
+        $booking->loadMissing(['customer', 'store', 'filmProduct', 'filmProducts.filmProduct', 'saleLines.filmProduct', 'voucherClaim']);
 
         return [
             'store_id' => $booking->store_id,
@@ -31,11 +31,34 @@ class InvoiceBookingPrefill
             'customer_name' => $booking->customer_name ?: $booking->customer?->name,
             'customer_phone' => $booking->phone_number ?: $booking->customer?->phone_number,
             'customer_email' => $booking->customer?->email,
+            'vehicle_plate' => $booking->vehicle_plate,
+            'vehicle_name' => \App\Support\VehicleFormat::name($booking->vehicle_brand, $booking->vehicle_model, $booking->vehicle_variant) ?: null,
+            'billing_address' => $booking->customer?->address,
             'issue_date' => now()->toDateString(),
-            'notes' => 'Referensi booking ' . $booking->booking_number
-                . ($booking->vehicle_plate ? ' — ' . trim(($booking->vehicle_brand ? $booking->vehicle_brand . ' ' : '') . ($booking->vehicle_model ?? '') . ' ' . $booking->vehicle_plate) : ''),
+            // Dipakai saat booking selesai (poin referral, voucher, harga acuan per ukuran): kalau tidak ikut terisi, nilai di booking bisa hilang.
+            'vehicle_size' => $booking->vehicle_size,
+            'referral_code' => $booking->referral_code,
+            'voucher_claim_id' => self::usableVoucherClaimId($booking),
             'items' => self::items($booking),
         ];
+    }
+
+    /** Voucher di booking ikut terisi hanya kalau masih bisa dipakai (aktif dan belum kedaluwarsa, atau sudah menempel di booking ini). */
+    private static function usableVoucherClaimId(Booking $booking): ?int
+    {
+        $claim = $booking->voucherClaim;
+
+        if (! $claim) {
+            return null;
+        }
+
+        $onThisBooking = (int) $claim->booking_id === (int) $booking->id;
+
+        if ($onThisBooking || ($claim->status === 'active' && ! $claim->isExpired())) {
+            return (int) $claim->id;
+        }
+
+        return null;
     }
 
     /** @return list<array<string, mixed>> */
@@ -44,6 +67,32 @@ class InvoiceBookingPrefill
         $fromSale = self::itemsFromSaleLines($booking);
 
         return $fromSale !== [] ? $fromSale : self::itemsFromServices($booking);
+    }
+
+    /**
+     * Baris invoice hanya untuk layanan tertentu (mis. layanan yang ditambahkan dari SPK). Harga dikosongkan (Rp 0) untuk diisi manual.
+     *
+     * @param  list<string>  $keys  kunci layanan (kaca_film, detailing, premium_wash, ppf)
+     * @return list<array<string, mixed>>
+     */
+    public static function itemsForServices(Booking $booking, array $keys): array
+    {
+        $booking->loadMissing(['filmProduct', 'filmProducts.filmProduct']);
+        $items = [];
+
+        foreach ($keys as $key) {
+            $label = BookingServiceType::labelFor($key);
+
+            $new = match ($key) {
+                'ppf' => self::ppfItems($booking, $label),
+                'kaca_film' => self::windowFilmItems($booking, $label),
+                default => [self::line($label, null, null, null, $key)],
+            };
+
+            $items = array_merge($items, $new);
+        }
+
+        return array_map(fn (array $item) => array_merge($item, ['price' => $item['price'] ?? 0]), $items);
     }
 
     /** @return list<array<string, mixed>> */
@@ -58,6 +107,7 @@ class InvoiceBookingPrefill
 
             $items[] = [
                 'film_product_id' => $line->film_product_id,
+                'service_type' => $line->service_type,
                 'name' => $name,
                 'quantity' => (float) $line->quantity,
                 'unit' => 'Unit',
@@ -89,9 +139,9 @@ class InvoiceBookingPrefill
                 $items = array_merge($items, self::windowFilmItems($booking, $label));
             } elseif ($bonus) {
                 // Detailing dan Premium Wash paket Full Body: tercatat di invoice tapi tidak ditagih terpisah.
-                $items[] = self::line($label, null, 0.0, 'Termasuk paket PPF Full Body');
+                $items[] = self::line($label, null, 0.0, 'Termasuk paket PPF Full Body', $key);
             } else {
-                $items[] = self::line($label, null, null, null);
+                $items[] = self::line($label, null, null, null, $key);
             }
         }
 
@@ -124,10 +174,11 @@ class InvoiceBookingPrefill
                 $row->film_product_id,
                 null,
                 $row->filmProduct?->name,
+                'ppf',
             ))->all();
         }
 
-        return [self::line($title, $booking->film_product_id, null, $booking->filmProduct?->name)];
+        return [self::line($title, $booking->film_product_id, null, $booking->filmProduct?->name, 'ppf')];
     }
 
     /** @return list<array<string, mixed>> */
@@ -143,17 +194,19 @@ class InvoiceBookingPrefill
                 $row->film_product_id,
                 null,
                 $row->filmProduct?->name,
+                'kaca_film',
             ))->all();
         }
 
-        return [self::line($label, $booking->film_product_id, null, $booking->filmProduct?->name)];
+        return [self::line($label, $booking->film_product_id, null, $booking->filmProduct?->name, 'kaca_film')];
     }
 
     /** @return array<string, mixed> */
-    private static function line(string $name, ?int $filmProductId, ?float $price, ?string $note): array
+    private static function line(string $name, ?int $filmProductId, ?float $price, ?string $note, ?string $serviceType = null): array
     {
         return [
             'film_product_id' => $filmProductId,
+            'service_type' => $serviceType,
             'name' => $name,
             'quantity' => 1,
             'unit' => 'Unit',

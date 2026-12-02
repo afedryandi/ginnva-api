@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Models\InvoicePayment;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -37,6 +38,10 @@ class InvoiceService
     {
         if (empty($items)) {
             throw new RuntimeException('Invoice harus punya minimal 1 baris produk.');
+        }
+
+        if (! empty($data['voucher_claim_id'])) {
+            $data['voucher_discount'] = $this->voucherDiscountFor(new Invoice($data), $data['voucher_claim_id']);
         }
 
         try {
@@ -83,6 +88,12 @@ class InvoiceService
             throw new RuntimeException('Invoice harus punya minimal 1 baris produk.');
         }
 
+        // Voucher dipilih dari klaim milik pelanggan booking; nominal potongan dibaca dari klaim, tidak pernah diketik bebas.
+        if (array_key_exists('voucher_claim_id', $data)) {
+            $data['voucher_discount'] = $this->voucherDiscountFor($invoice, $data['voucher_claim_id'] ?: null);
+            $data['voucher_claim_id'] = $data['voucher_claim_id'] ?: null;
+        }
+
         return DB::transaction(function () use ($invoice, $data, $items) {
             $invoice->update($data);
 
@@ -109,6 +120,8 @@ class InvoiceService
             );
 
             $this->recalculateTotals($invoice);
+
+            $this->resyncSale($invoice);
 
             return $invoice->fresh('items');
         });
@@ -143,6 +156,181 @@ class InvoiceService
      * supaya sisa recehan pembulatan tidak bikin status nyangkut di
      * 'unpaid' selamanya).
      */
+    /**
+     * Pembayaran sebagai baris (Fase 3, 2026-11-28): Uang Muka atau Pelunasan dengan metode, nominal, dan tanggal. Invoice dikunci
+     * (lockForUpdate) di dalam transaksi dan sisa tagihan dihitung dari data terkunci, supaya dua pembayaran bersamaan tidak melewati sisa.
+     * amount_paid menjadi jumlah baris pembayaran; status menjadi Lunas bila sisanya nol.
+     *
+     * @throws RuntimeException pesan siap tampil.
+     */
+    public function addPayment(Invoice $invoice, string $type, string $method, float $amount, ?string $paidAt = null, ?string $notes = null, ?int $createdBy = null): InvoicePayment
+    {
+        if (! array_key_exists($type, InvoicePayment::TYPES)) {
+            throw new RuntimeException('Jenis pembayaran harus Uang Muka atau Pelunasan.');
+        }
+
+        if (! array_key_exists($method, \App\Models\Booking::PAYMENT_METHOD_LABELS)) {
+            throw new RuntimeException('Metode pembayaran tidak dikenal.');
+        }
+
+        if ($amount <= 0) {
+            throw new RuntimeException('Nominal pembayaran harus lebih dari 0.');
+        }
+
+        $payment = DB::transaction(function () use ($invoice, $type, $method, $amount, $paidAt, $notes, $createdBy) {
+            $locked = Invoice::withoutGlobalScopes()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+
+            if (! in_array($locked->status, ['unpaid', 'draft'], true)) {
+                throw new RuntimeException('Invoice ini tidak dalam status yang bisa dicatat pembayarannya.');
+            }
+
+            $paid = round((float) InvoicePayment::where('invoice_id', $locked->id)->sum('amount'), 2);
+
+            if (round($paid + $amount, 2) > round((float) $locked->total, 2) + 0.01) {
+                throw new RuntimeException('Nominal pembayaran melebihi sisa tagihan (Rp' . number_format(max(0, (float) $locked->total - $paid), 0, ',', '.') . ').');
+            }
+
+            $payment = $locked->payments()->create([
+                'type' => $type,
+                'method' => $method,
+                'amount' => round($amount, 2),
+                'paid_at' => $paidAt ?: now()->toDateString(),
+                'notes' => $notes,
+                'created_by' => $createdBy,
+            ]);
+
+            $newPaid = round($paid + $amount, 2);
+            $locked->update([
+                'amount_paid' => $newPaid,
+                'status' => $newPaid >= (float) $locked->total - 0.01 && (float) $locked->total > 0 ? 'paid' : $locked->status,
+            ]);
+
+            return $payment;
+        });
+
+        $this->resyncSale($invoice);
+
+        return $payment;
+    }
+
+    /** Potongan voucher (Rp) dari klaim yang dipilih untuk invoice ini. Klaim harus aktif, belum kedaluwarsa, dan milik pelanggan booking. */
+    private function voucherDiscountFor(Invoice $invoice, $claimId): float
+    {
+        if (! $claimId) {
+            return 0.0;
+        }
+
+        $claim = \App\Models\VoucherClaim::with('voucher:id,discount_amount')->find($claimId);
+
+        if (! $claim) {
+            throw new RuntimeException('Voucher tidak ditemukan.');
+        }
+
+        // Klaim yang sudah menempel di booking invoice ini (mis. sesudah selesai) boleh tetap dipilih.
+        $onThisBooking = $invoice->booking_id && (int) $claim->booking_id === (int) $invoice->booking_id;
+
+        if ($claim->status !== 'active' && ! $onThisBooking) {
+            throw new RuntimeException("Voucher {$claim->code} sudah dipakai di transaksi lain.");
+        }
+
+        if (! $onThisBooking && $claim->isExpired()) {
+            throw new RuntimeException("Voucher {$claim->code} sudah kedaluwarsa.");
+        }
+
+        if ($claim->customer_id && $invoice->customer_id && (int) $claim->customer_id !== (int) $invoice->customer_id) {
+            throw new RuntimeException("Voucher {$claim->code} milik pelanggan lain.");
+        }
+
+        return $claim->faceValue();
+    }
+
+    /** Salin ulang nilai penjualan bila booking invoice ini sudah selesai dan invoice-nya sumber penjualan (atau baru diterbitkan). */
+    public function resyncSale(Invoice $invoice): void
+    {
+        if (! $invoice->booking_id || ! in_array($invoice->fresh()?->status, ['unpaid', 'paid'], true)) {
+            return;
+        }
+
+        $booking = \App\Models\Booking::withoutGlobalScopes()->find($invoice->booking_id);
+
+        if ($booking && $booking->status === 'completed') {
+            app(InvoiceSaleSync::class)->sync($booking);
+        }
+    }
+
+    /** Draf menjadi Belum Lunas (diterbitkan). Total harus sudah terisi: harga diisi manual dulu. */
+    public function issue(Invoice $invoice): Invoice
+    {
+        $issued = DB::transaction(function () use ($invoice) {
+            $locked = Invoice::withoutGlobalScopes()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== 'draft') {
+                throw new RuntimeException('Hanya invoice berstatus Draf yang bisa diterbitkan.');
+            }
+
+            if ((float) $locked->total <= 0) {
+                throw new RuntimeException('Isi harga dulu: total invoice masih Rp 0.');
+            }
+
+            // Booking dengan lebih dari satu jenis layanan: setiap baris wajib punya jenis layanan (dasar pembagian pendapatan).
+            $booking = $locked->booking_id ? \App\Models\Booking::withoutGlobalScopes()->find($locked->booking_id) : null;
+            if ($booking && count($booking->serviceKeys()) > 1 && $locked->items()->whereNull('service_type')->exists()) {
+                throw new RuntimeException('Booking ini punya lebih dari satu jenis layanan: pilih jenis layanan di setiap baris invoice dulu.');
+            }
+
+            $paid = round((float) InvoicePayment::where('invoice_id', $locked->id)->sum('amount'), 2);
+            $locked->update(['status' => $paid >= (float) $locked->total - 0.01 ? 'paid' : 'unpaid', 'issue_date' => now()->toDateString()]);
+
+            return $locked->fresh();
+        });
+
+        $this->resyncSale($issued);
+        $this->notifyAwaitingInvoice($issued);
+
+        return $issued;
+    }
+
+    /** Booking yang menunggu invoice (serah terima dulu): store manager toko itu diberi tahu bahwa Selesai sudah terbuka. */
+    private function notifyAwaitingInvoice(Invoice $invoice): void
+    {
+        $booking = $invoice->booking_id ? \App\Models\Booking::withoutGlobalScopes()->find($invoice->booking_id) : null;
+
+        if (! $booking || $booking->awaiting_invoice_at === null || $booking->status !== 'confirmed') {
+            return;
+        }
+
+        try {
+            $ids = \App\Models\User::where('is_active', true)->where('store_id', $booking->store_id)->role('store_manager')->pluck('id');
+            app(StaffNotifier::class)->toUsers($ids, 'Invoice terbit: booking bisa diselesaikan', "Booking {$booking->booking_number} sudah punya invoice. Selesai sudah terbuka.", ['type' => 'invoice_issued', 'booking_id' => $booking->id]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * Invoice draf otomatis saat booking dikonfirmasi (Fase 3). Isi awal dari InvoiceBookingPrefill; harga sengaja kosong (dihitung di Accurate 5 dan
+     * diisi manual). Sudah ada invoice aktif (bukan void) = tidak dibuat lagi.
+     */
+    public function createDraftForBooking(\App\Models\Booking $booking): ?Invoice
+    {
+        if (Invoice::withoutGlobalScopes()->where('booking_id', $booking->id)->where('status', '!=', 'void')->exists()) {
+            return null;
+        }
+
+        $data = InvoiceBookingPrefill::dataFor($booking);
+        $items = $data['items'];
+        unset($data['items']);
+
+        if ($items === []) {
+            return null;
+        }
+
+        // Kolom harga di baris invoice tidak boleh kosong: harga yang belum diketahui disimpan Rp 0 dan diisi manual sebelum terbit.
+        $items = array_map(fn (array $item) => array_merge($item, ['price' => $item['price'] ?? 0, 'quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? 'Unit', 'discount_percent' => $item['discount_percent'] ?? 0]), $items);
+
+        return $this->create($data, $items, null, 'draft');
+    }
+
     public function recordPayment(Invoice $invoice, float $amount): void
     {
         if (! in_array($invoice->status, ['unpaid', 'draft'], true)) {
@@ -171,7 +359,42 @@ class InvoiceService
             throw new RuntimeException('Invoice ini sudah Void.');
         }
 
+        $wasSource = $invoice->booking_id && in_array($invoice->status, ['unpaid', 'paid'], true);
+
         $invoice->update(['status' => 'void']);
+
+        if ($wasSource) {
+            app(InvoiceSaleSync::class)->unsync($invoice->fresh());
+        }
+    }
+
+    /**
+     * Booking dibatalkan: semua invoice aktif booking itu di-Void (draf, Belum Lunas, maupun Lunas). Pembayaran yang sudah tercatat
+     * ditandai "dikembalikan" di catatannya, sebagai pengingat bahwa uangnya harus dikembalikan ke pelanggan (pembukuannya di Accurate).
+     * Aman diulang: invoice yang sudah Void dilewati. Dipanggil dari BookingObserver; kegagalan di sana tidak menggagalkan pembatalan.
+     *
+     * @return int jumlah invoice yang di-Void
+     */
+    public function voidForCancelledBooking(int $bookingId): int
+    {
+        return DB::transaction(function () use ($bookingId) {
+            $invoices = Invoice::withoutGlobalScopes()
+                ->where('booking_id', $bookingId)
+                ->where('status', '!=', 'void')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($invoices as $invoice) {
+                $invoice->payments()->get()->each(function (InvoicePayment $payment) {
+                    $note = 'Dikembalikan ke pelanggan karena booking dibatalkan.';
+                    $payment->update(['notes' => trim(($payment->notes ? $payment->notes . ' ' : '') . $note)]);
+                });
+
+                $this->void($invoice);
+            }
+
+            return $invoices->count();
+        });
     }
 
     private function lineTotal(array $item): float
@@ -198,7 +421,7 @@ class InvoiceService
         };
 
         $total = max(0, round(
-            $subtotal - $transactionDiscount + (float) $invoice->shipping_cost + (float) $invoice->other_cost,
+            $subtotal - $transactionDiscount - (float) $invoice->voucher_discount + (float) $invoice->shipping_cost + (float) $invoice->other_cost,
             2
         ));
 

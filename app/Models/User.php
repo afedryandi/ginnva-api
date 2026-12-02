@@ -672,6 +672,12 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
      * ditugaskan padanya, ditegakkan di SpkController::store()), leader installer, store manager, direksi, super admin.
      * Staf lain melihat / melengkapi SPK sesuai akses menunya.
      */
+    /** Invoice di aplikasi staf: hanya spv finance dan akses penuh (keputusan pemilik 2026-11-27). */
+    public function canManageInvoices(): bool
+    {
+        return $this->isFullAccess() || $this->hasRole('spv_finance');
+    }
+
     public function canCreateSpk(): bool
     {
         return $this->isFullAccess() || $this->hasAnyRole(['store_manager', 'installer_leader', 'installer']);
@@ -726,12 +732,12 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
     }
 
     /**
-     * Boleh menyetujui dan mencatat pengambilan TAMBAHAN memo (2026-11-24): jabatan di config('memo.addition_roles') (bawaan admin dan
-     * spv finance), atau akses penuh. Jabatan toko biasa (store manager, staf gudang) tidak.
+     * Jabatan kantor yang boleh mencatat barang dan penyerahan memo seperti staf gudang, walau tidak punya menu barangnya (2026-12-01): jabatan di
+     * config('memo.handover_roles'), bawaan admin. Berlaku untuk pengambilan pertama maupun tambahan. Persetujuan tetap di store manager.
      */
-    public function canHandleMemoAdditions(): bool
+    public function isMemoHandoverOffice(): bool
     {
-        return $this->isFullAccess() || $this->hasAnyRole((array) config('memo.addition_roles', ['admin', 'spv_finance']));
+        return $this->hasAnyRole((array) config('memo.handover_roles', ['admin']));
     }
 
     public function hasMaterialMemoAccess(): bool

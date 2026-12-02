@@ -10,6 +10,7 @@ class InvoiceItem extends Model
     protected $fillable = [
         'invoice_id',
         'film_product_id',
+        'service_type',
         'name',
         'quantity',
         'unit',

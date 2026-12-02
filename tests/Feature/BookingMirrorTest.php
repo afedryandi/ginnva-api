@@ -233,4 +233,35 @@ class BookingMirrorTest extends TestCase
             'preferred_date' => now()->addDays(6)->toDateString(), 'vehicle_power' => 'diesel',
         ])->assertStatus(422);
     }
+
+    public function test_the_entry_time_of_an_spk_from_a_booking_is_filled_automatically(): void
+    {
+        $spk = $this->createSpk($this->booking());
+
+        $this->assertNotNull($spk->checked_in_at);
+        $this->assertTrue($spk->checked_in_at->diffInMinutes(now(), true) < 2);
+    }
+
+    public function test_a_booking_gets_only_one_spk(): void
+    {
+        $booking = $this->booking();
+        $this->createSpk($booking);
+
+        $this->actingAs($this->manager(), 'api')->postJson('/api/staff/spks', [
+            'booking_id' => $booking->id, 'customer_name' => 'X',
+            'checklist_items' => [['category' => 'pekerjaan', 'label' => 'PPF', 'is_checked' => true]],
+        ])->assertStatus(422)->assertJsonPath('message', 'Booking ini sudah punya SPK.');
+    }
+
+    public function test_changing_the_products_of_a_booking_updates_the_work_items_of_its_spk(): void
+    {
+        $booking = $this->booking(['product_ppf' => true]);
+        $spk = $this->createSpk($booking);
+        $checked = fn () => $spk->fresh('checklistItems')->checklistItems->where('category', 'pekerjaan')->where('is_checked', true)->pluck('label')->sort()->values()->all();
+
+        $this->assertSame(['PPF'], $checked());
+
+        $booking->update(['product_kaca_film' => true]);
+        $this->assertSame(['Kaca Film', 'PPF'], $checked());
+    }
 }

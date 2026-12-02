@@ -110,15 +110,16 @@ class MemoDirectCloseTest extends TestCase
             $this->assertStringContainsString('sudah ditutup', $e->getMessage());
         }
 
-        // Pengambilan kedua: Minta Tambahan oleh pembuatnya, disetujui dan dicatat admin, bukan store manager atau gudang.
+        // Pengambilan kedua (2026-12-01): Minta Tambahan oleh pembuatnya, alur sama dengan yang pertama: disetujui store manager, bukan admin.
         $this->service->resubmit($memo, $this->warehouse, 'Kurang satu liter');
         $memo = $memo->fresh();
         $this->assertSame(1, (int) $memo->addition_round);
-        $this->assertFalse($this->service->canApprove($this->manager, $memo));
+        $this->assertTrue($this->service->canApprove($this->manager, $memo));
+        $this->assertFalse($this->service->canApprove($this->admin, $memo));
 
-        $this->service->approve($memo, $this->admin);
+        $this->service->approve($memo, $this->manager);
         $memo = $memo->fresh();
-        $this->assertFalse($this->service->canHandOver($this->warehouse, $memo));
+        $this->assertTrue($this->service->canHandOver($this->admin, $memo), 'Admin boleh mencatat dan menyerahkan.');
 
         $this->service->addItem($memo, $this->admin, 'raw_material', $this->material->id, 1, null);
         $this->service->complete($memo, $this->admin);

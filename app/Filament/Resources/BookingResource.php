@@ -253,7 +253,7 @@ class BookingResource extends Resource
                         ->placeholder('Belum ditentukan')
                         ->helperText('Menentukan harga acuan PPF dan Kaca Film. Kosongkan kalau belum tahu.'),
                     Forms\Components\Select::make('vehicle_power')->disabled(fn (?Booking $record, Forms\Get $get) => self::coreLocked($record, $get))->dehydrated()
-                        ->label('Jenis Tenaga')
+                        ->label('Jenis')
                         ->options(\App\Support\VehicleFormat::POWERS)
                         ->placeholder('Belum ditentukan')
                         ->helperText('Menentukan kolom SPK: BBM untuk bensin, Battery untuk listrik, keduanya untuk hybrid.'),
@@ -852,7 +852,7 @@ class BookingResource extends Resource
                     TextEntry::make('vehicle_color')->label('Warna')->placeholder('—'),
                     TextEntry::make('vehicle_year')->label('Tahun')->placeholder('—'),
                     TextEntry::make('vehicle_size')->label('Ukuran Mobil')->badge()->placeholder('Belum ditentukan'),
-                    TextEntry::make('vehicle_power')->label('Jenis Tenaga')->formatStateUsing(fn ($state) => \App\Support\VehicleFormat::POWERS[$state] ?? $state)->placeholder('Belum ditentukan'),
+                    TextEntry::make('vehicle_power')->label('Jenis')->formatStateUsing(fn ($state) => \App\Support\VehicleFormat::POWERS[$state] ?? $state)->placeholder('Belum ditentukan'),
                 ]),
 
             InfolistSection::make('Layanan & Produk')
@@ -1119,12 +1119,6 @@ class BookingResource extends Resource
         }
     }
 
-    /** Baris rincian harga jenis ini wajib punya produk (SKU)? Lihat config('booking.sale_line_sku_required'). */
-    public static function saleLineSkuRequired(?string $serviceType): bool
-    {
-        return (bool) config('booking.sale_line_sku_required') && in_array($serviceType, \App\Services\BookingSaleLineService::SKU_REQUIRED_TYPES, true);
-    }
-
     public static function table(Table $table): Table
     {
         return $table
@@ -1372,388 +1366,6 @@ class BookingResource extends Resource
                 Tables\Actions\EditAction::make()->iconButton()->tooltip('Ubah'),
 
                 Tables\Actions\ActionGroup::make([
-                // "Catat Uang Muka (DP)" -- keputusan atasan 2026-09-19
-                // (Topik 2, "Keputusan-PPN-DP-Produk-Stok-Ginnva.docx"): DP
-                // BUKAN syarat wajib, diterima fleksibel kapan saja SELAMA
-                // proses instalasi berjalan (belum completed/cancelled).
-                // Nominal bebas diisi staff (tidak ada aturan tetap/%).
-                // TERPISAH dari "Proses Referral" (transaction_amount) --
-                // DP dicatat sbg Pendapatan Diterima Dimuka (liabilitas,
-                // akun 2140), bukan pendapatan jasa. Lihat DownPaymentService.
-                Tables\Actions\Action::make('receive_down_payment')
-                    ->label('Catat Uang Muka (DP)')
-                    ->icon('heroicon-o-banknotes')
-                    ->color('info')
-                    // Aksi uang disembunyikan (keputusan pemilik 2026-12-16); nyalakan lagi lewat FEATURE_MONEY_MENUS=true.
-                    ->visible(fn (Booking $record) => (bool) config('features.money_menus') && ! in_array($record->status, ['completed', 'cancelled'], true))
-                    ->form([
-                        Forms\Components\Placeholder::make('dp_sudah_diterima')
-                            ->label('DP Sudah Diterima (belum dikembalikan)')
-                            ->content(fn (Booking $record) => 'Rp' . number_format($record->outstanding_down_payment, 0, ',', '.'))
-                            ->visible(fn (Booking $record) => $record->outstanding_down_payment > 0),
-                        Forms\Components\TextInput::make('amount')
-                            ->label('Nominal DP Diterima')
-                            ->numeric()
-                            ->minValue(0.01)
-                            ->required()
-                            ->helperText(config('features.finance')
-                                ? 'Bebas diisi sesuai kesepakatan dengan pelanggan -- dicatat sebagai Pendapatan Diterima Dimuka, BUKAN pendapatan jasa.'
-                                : 'Bebas diisi sesuai kesepakatan dengan pelanggan. DP bukan pendapatan jasa dan dipakai otomatis melunasi pembayaran saat Catat Penjualan.'),
-                        Forms\Components\Select::make('method')
-                            ->label('Metode Pembayaran')
-                            ->options(\App\Models\Booking::PAYMENT_METHOD_LABELS)
-                            ->required()
-                            ->helperText('Cara pelanggan membayar DP; dipakai Buku Pembayaran untuk rekap per metode.'),
-                        Forms\Components\Textarea::make('notes')
-                            ->label('Catatan (opsional)')
-                            ->rows(2)
-                            ->maxLength(500),
-                    ])
-                    ->action(function (Booking $record, array $data) {
-                        // Segregation of duties (audit framework 2026-09-14)
-                        // -- konsisten dengan process_referral/process_refund
-                        // di bawah, DP tetap uang sungguhan yang berpindah.
-                        if (! (auth()->user()?->isFullAccess() ?? false)) {
-                            try {
-                                app(\App\Services\TransactionApprovalService::class)->submitDownPayment(
-                                    $record,
-                                    (float) $data['amount'],
-                                    $data['notes'] ?: null,
-                                    auth()->id(),
-                                    $data['method'] ?? null
-                                );
-                            } catch (RuntimeException $e) {
-                                Notification::make()
-                                    ->title('Pengajuan tidak bisa dibuat')
-                                    ->body($e->getMessage())
-                                    ->danger()
-                                    ->send();
-
-                                return;
-                            }
-
-                            Notification::make()
-                                ->title('Menunggu persetujuan')
-                                ->body('Permintaan Catat Uang Muka (DP) untuk booking ini sudah dikirim ke admin/direksi untuk disetujui.')
-                                ->warning()
-                                ->send();
-
-                            return;
-                        }
-
-                        try {
-                            app(\App\Services\DownPaymentService::class)->receive(
-                                $record,
-                                (float) $data['amount'],
-                                $data['notes'] ?: null,
-                                auth()->id(),
-                                null,
-                                $data['method'] ?? null
-                            );
-                        } catch (RuntimeException $e) {
-                            Notification::make()
-                                ->title('DP tidak bisa dicatat')
-                                ->body($e->getMessage())
-                                ->danger()
-                                ->send();
-
-                            return;
-                        }
-
-                        Notification::make()
-                            ->title(config('features.finance') ? 'DP berhasil dicatat & jurnal Pendapatan Diterima Dimuka dibuat.' : 'DP berhasil dicatat.')
-                            ->success()
-                            ->send();
-                    }),
-
-                // Kembalikan SISA DP yang tidak terpakai setelah booking selesai
-                // (keputusan 2026-10-06). Uang keluar -> hanya akses penuh.
-                Tables\Actions\Action::make('refund_unused_dp')
-                    ->label('Kembalikan Sisa DP')
-                    ->icon('heroicon-o-arrow-uturn-left')
-                    ->color('warning')
-                    ->visible(fn (Booking $record) => (bool) config('features.money_menus') && $record->status === 'completed'
-                        && $record->outstanding_down_payment > 0.009
-                        && (auth()->user()?->isFullAccess() ?? false))
-                    ->requiresConfirmation()
-                    ->modalHeading('Kembalikan Sisa DP?')
-                    ->modalDescription(fn (Booking $record) => 'Rp' . number_format($record->outstanding_down_payment, 0, ',', '.')
-                        . ' dari DP tidak terpakai melunasi pembayaran.' . (config('features.finance') ? ' Jurnal: Dr Pendapatan Diterima Dimuka (2140) / Kr Kas.' : ''))
-                    ->action(function (Booking $record) {
-                        try {
-                            $total = app(\App\Services\DownPaymentService::class)->refundUnusedRemainder($record, auth()->id());
-                        } catch (RuntimeException $e) {
-                            Notification::make()->title('Sisa DP tidak bisa dikembalikan')->body($e->getMessage())->danger()->send();
-
-                            return;
-                        }
-
-                        Notification::make()->title('Sisa DP Rp' . number_format($total, 0, ',', '.') . ' dikembalikan' . (config('features.finance') ? ' & jurnal dibuat.' : '.'))->success()->send();
-                    }),
-
-                // Nominal transaksi & kode referral partner SENGAJA diproses
-                // bareng di sini (Filament), bukan saat "Selesaikan Booking"
-                // di mobile app lagi — dipisah supaya staff toko fokus ke
-                // operasional instalasi, sementara nominal & poin referral
-                // dicek/diinput belakangan (mis. oleh kasir).
-                Tables\Actions\Action::make('process_referral')
-                    ->label('Catat Penjualan')
-                    ->icon('heroicon-o-gift')
-                    ->color('warning')
-                    ->visible(fn (Booking $record) => (bool) config('features.money_menus') && $record->status === 'completed')
-                    ->form([
-                        // Rincian harga per layanan (Penjualan Fase 1, 2026-11-10): nilai SEBENARNYA tiap layanan/produk. Pendapatan
-                        // per jenis layanan di Jurnal Umum dan laporan dibagi menurut nilai ini (booking tanpa rincian tetap dibagi rata).
-                        // "Nominal Transaksi" di bawah tetap angka bersih setelah voucher/promo/nego; selisihnya dengan jumlah rincian
-                        // ditampilkan sebagai potongan.
-                        Forms\Components\Repeater::make('sale_lines')
-                            ->label('Rincian Harga per Layanan')
-                            ->schema([
-                                Forms\Components\Select::make('service_type')
-                                    ->label('Jenis layanan')
-                                    ->options(\App\Models\BookingSaleLine::SERVICE_TYPES)
-                                    ->native(false)
-                                    ->live()
-                                    ->required(),
-                                Forms\Components\Select::make('film_product_id')
-                                    ->label(fn (Forms\Get $get) => self::saleLineSkuRequired($get('service_type')) ? 'Produk (SKU)' : 'Produk (opsional)')
-                                    ->options(fn () => \App\Models\FilmProduct::query()->where('is_active', true)->orderBy('name')->pluck('name', 'id'))
-                                    ->searchable()
-                                    ->native(false)
-                                    ->required(fn (Forms\Get $get) => self::saleLineSkuRequired($get('service_type')))
-                                    ->helperText(fn (Forms\Get $get) => self::saleLineSkuRequired($get('service_type')) ? 'Wajib untuk PPF dan Kaca Film: dipakai laporan Penjualan Produk.' : null),
-                                Forms\Components\TextInput::make('position')->label('Bagian / keterangan')->maxLength(80),
-                                Forms\Components\TextInput::make('quantity')->label('Jumlah')->numeric()->minValue(0.01)->default(1)->live(onBlur: true)->required(),
-                                Forms\Components\TextInput::make('unit_price')->label('Harga satuan')->numeric()->minValue(0)->prefix('Rp')->live(onBlur: true)->required(),
-                                Forms\Components\TextInput::make('discount_amount')->label('Potongan baris')->numeric()->minValue(0)->default(0)->prefix('Rp')->live(onBlur: true),
-                            ])
-                            ->columns(3)
-                            ->default(function (Booking $record) {
-                                $existing = $record->saleLines->map(fn ($l) => [
-                                    'service_type' => $l->service_type,
-                                    'film_product_id' => $l->film_product_id,
-                                    'position' => $l->position,
-                                    'quantity' => (float) $l->quantity,
-                                    'unit_price' => (float) $l->unit_price,
-                                    'discount_amount' => (float) $l->discount_amount,
-                                ])->all();
-
-                                if ($existing !== [] || ! \App\Services\BookingSaleLineService::isRequiredFor($record)) {
-                                    return $existing;
-                                }
-
-                                // Wajib tapi belum ada: satu baris per jenis layanan pada booking, tinggal isi harganya.
-                                return collect(\App\Services\BookingRevenueSplitter::productKeys($record))
-                                    ->map(fn ($key) => ['service_type' => $key, 'quantity' => 1, 'discount_amount' => 0])
-                                    ->all();
-                            })
-                            ->addActionLabel('Tambah baris')
-                            ->reorderable(false)
-                            ->helperText(fn (Booking $record) => \App\Services\BookingSaleLineService::isRequiredFor($record)
-                                ? 'Wajib diisi untuk booking ini: minimal satu baris dengan harga.'
-                                : 'Disarankan: isi nilai tiap layanan supaya laporan per jenis layanan akurat. Tanpa rincian, nilai dibagi rata antar jenis.'),
-
-                        Forms\Components\Placeholder::make('sale_lines_total')
-                            ->label('Jumlah rincian')
-                            ->visible(fn (Forms\Get $get) => collect($get('sale_lines') ?? [])->contains(fn ($r) => is_numeric($r['unit_price'] ?? null)))
-                            ->content(function (Forms\Get $get) {
-                                $rows = collect($get('sale_lines') ?? [])->filter(fn ($r) => is_numeric($r['unit_price'] ?? null));
-                                $total = $rows->sum(fn ($r) => (float) ($r['quantity'] ?? 1) * (float) $r['unit_price'] - (float) (is_numeric($r['discount_amount'] ?? null) ? $r['discount_amount'] : 0));
-                                $nominal = $get('transaction_amount');
-                                $text = 'Rp ' . number_format($total, 0, ',', '.');
-
-                                if (is_numeric($nominal) && (float) $nominal > 0) {
-                                    $gap = round($total - (float) $nominal, 0);
-                                    $text .= $gap > 0
-                                        ? ' — selisih Rp ' . number_format($gap, 0, ',', '.') . ' dengan Nominal Transaksi dianggap potongan (voucher/promo/nego).'
-                                        : ($gap < 0 ? ' — LEBIH KECIL dari Nominal Transaksi; periksa harga satuan.' : ' — sama dengan Nominal Transaksi.');
-                                }
-
-                                return $text;
-                            }),
-
-                        Forms\Components\TextInput::make('transaction_amount')
-                            ->label('Nominal Transaksi')
-                            ->numeric()
-                            ->minValue(0)
-                            ->live()
-                            ->default(fn (Booking $record) => $record->transaction_amount)
-                            ->helperText('Angka bersih setelah potongan. Dipakai untuk menghitung poin referral (1 poin / Rp10.000).'),
-
-                        // Dipisah dari transaction_amount supaya penjualan
-                        // dengan termin (belum lunas di tempat) bisa
-                        // tercatat sebagai Piutang Usaha — lihat
-                        // BookingPostingService. Default SAMA dengan
-                        // transaction_amount (lunas penuh) kalau kasir
-                        // tidak sengaja mengubahnya.
-                        // Pembayaran yang diterima (Penjualan Fase 2, 2026-11-11): menggantikan isian tunggal "Total Diterima" dan "Metode
-                        // Pembayaran". Satu baris per pembayaran (metode, rekening, nominal); jurnal kasnya terpisah per rekening. Sisa
-                        // yang belum terbayar (setelah DP) menjadi Piutang Usaha. Daftar kosong = belum ada uang masuk selain DP.
-                        Forms\Components\Repeater::make('settlement_payments')
-                            ->label('Pembayaran diterima')
-                            ->schema([
-                                Forms\Components\Select::make('method')
-                                    ->label('Metode')
-                                    ->options(Booking::PAYMENT_METHOD_LABELS)
-                                    ->native(false)
-                                    ->required(),
-                                Forms\Components\Select::make('payment_account_id')
-                                    ->label('Rekening (otomatis kalau kosong)')
-                                    ->options(fn (Booking $record) => \App\Models\PaymentAccount::query()
-                                        ->with('chartAccount')
-                                        ->where('is_active', true)
-                                        ->where(fn ($q) => $q->whereNull('store_id')->orWhere('store_id', $record->store_id))
-                                        ->orderBy('name')->get()
-                                        ->filter(fn ($a) => $a->isUsable())
-                                        ->pluck('name', 'id'))
-                                    ->visible(fn () => (bool) config('features.finance'))
-                                    ->native(false),
-                                Forms\Components\TextInput::make('amount')->label('Nominal')->numeric()->minValue(1)->prefix('Rp')->live(onBlur: true)->required(),
-                            ])
-                            ->columns(3)
-                            ->default(function (Booking $record) {
-                                $existing = $record->settlementPayments->map(fn ($p) => [
-                                    'method' => $p->method,
-                                    'payment_account_id' => $p->payment_account_id,
-                                    'amount' => (float) $p->amount,
-                                ])->all();
-
-                                if ($existing !== []) {
-                                    return $existing;
-                                }
-
-                                // Belum ada daftar: booking yang sudah pernah diproses mewarisi angka lamanya; yang pertama kali diisi satu baris tunai.
-                                $paidBefore = max(0.0, (float) ($record->amount_received ?? $record->transaction_amount ?? 0) - (float) $record->downPayments()->sum('applied_amount'));
-
-                                return [[
-                                    'method' => $record->payment_method ?: 'tunai',
-                                    'payment_account_id' => null,
-                                    'amount' => $paidBefore > 0 ? $paidBefore : null,
-                                ]];
-                            })
-                            ->addActionLabel('Tambah pembayaran')
-                            ->reorderable(false)
-                            ->helperText('Boleh lebih dari satu (mis. sebagian tunai, sebagian transfer). Hapus semua baris kalau belum ada pembayaran; sisanya ' . (config('features.finance') ? 'jadi Piutang Usaha.' : 'belum terbayar.')),
-
-                        Forms\Components\Placeholder::make('settlement_summary')
-                            ->label('Ringkasan pembayaran')
-                            ->content(function (Forms\Get $get, Booking $record) {
-                                $nominal = (float) ($get('transaction_amount') ?: 0);
-                                $paid = collect($get('settlement_payments') ?? [])->sum(fn ($r) => is_numeric($r['amount'] ?? null) ? (float) $r['amount'] : 0);
-                                $dp = \App\Services\BookingSettlementPaymentService::dpApplicable($record, $nominal);
-                                $rp = fn (float $n) => 'Rp ' . number_format($n, 0, ',', '.');
-                                $remaining = round($nominal - $paid - $dp, 2);
-
-                                $text = 'Diterima ' . $rp($paid) . ($dp > 0 ? ' + DP ' . $rp($dp) : '');
-
-                                if ($nominal <= 0) {
-                                    return $text;
-                                }
-
-                                return $remaining > 0.009
-                                    ? $text . ' — sisa ' . $rp($remaining) . (config('features.finance') ? ' akan dicatat sebagai Piutang Usaha.' : ' belum terbayar.')
-                                    : ($remaining < -0.009 ? $text . ' — MELEBIHI nominal transaksi, tidak bisa disimpan.' : $text . ' — lunas.');
-                            }),
-
-                        // Promo Per Total Pembelian (opsional) — potongan flat
-                        // untuk booking yang nominal KOTOR-nya >= ambang.
-                        // "Nominal Transaksi" di atas diisi angka NET (sudah
-                        // dipotong); sistem cek net + potongan >= minimal.
-                        // Nego harga kasir dengan cap % (audit Majoo f31,
-                        // keputusan user 2026-09-22) — dipakai hitung
-                        // harga acuan matriks (PriceCalculator::priceFor())
-                        // supaya sistem tahu berapa % Nominal Transaksi di
-                        // atas terdiskon dari harga normal. Kalau produk
-                        // (film_product_id) atau ukuran ini kosong, staff
-                        // non-full-access SELALU lewat approval biasa
-                        // (tidak bisa diverifikasi = tidak boleh lolos
-                        // sendiri).
-                        Forms\Components\Select::make('vehicle_size')
-                            ->label('Ukuran Kendaraan')
-                            ->options(array_combine(\App\Services\PriceCalculator::VEHICLE_SIZES, \App\Services\PriceCalculator::VEHICLE_SIZES))
-                            ->default(fn (Booking $record) => $record->vehicle_size)
-                            ->visible(fn (Booking $record) => $record->film_product_id !== null)
-                            ->helperText('Dipakai hitung harga acuan matriks untuk cap nego harga (maks ' . Booking::NEGOTIATION_DISCOUNT_MAX_PCT . '% tanpa approval).')
-                            ->native(false),
-
-                        Forms\Components\Select::make('spend_promo_id')
-                            ->label('Promo Total Pembelian (opsional)')
-                            ->options(fn () => \App\Models\SpendPromo::running()->orderBy('name')->get()
-                                ->mapWithKeys(fn (\App\Models\SpendPromo $p) => [
-                                    $p->id => "{$p->name} — min Rp" . number_format((float) $p->min_purchase_amount, 0, ',', '.') . ' → potong Rp' . number_format((float) $p->discount_amount, 0, ',', '.'),
-                                ]))
-                            ->default(fn (Booking $record) => $record->spend_promo_id)
-                            ->helperText('Isi angka SETELAH potongan. Nominal ditambah potongan promo harus mencapai minimal pembelian promo. Bisa dipakai bersama Kode Voucher.'),
-
-                        // Gap ditutup 2026-09-26 (audit Voucher Promo) --
-                        // SEBELUMNYA voucher fisik cuma status tracking
-                        // administratif terpisah (menu Voucher > "Tandai
-                        // Terpakai"), tidak pernah benar-benar memotong
-                        // transaction_amount. Sekarang dipilih di sini
-                        // (mirip Promo Total Pembelian di atas) -- begitu
-                        // disimpan, klaim voucher OTOMATIS ditandai
-                        // "Terpakai" & ditautkan ke booking ini, staff
-                        // tidak perlu lagi bolak-balik ke menu Voucher.
-                        // Opsi HANYA klaim yang masih 'active' & belum
-                        // tertaut booking lain, ATAU klaim yang SUDAH
-                        // tertaut booking ini sendiri (supaya form Edit
-                        // tetap menampilkan pilihan semula).
-                        Forms\Components\Select::make('voucher_claim_id')
-                            ->label('Kode Voucher (opsional)')
-                            ->options(function (Booking $record) {
-                                return \App\Models\VoucherClaim::query()
-                                    ->where(function ($q) use ($record) {
-                                        // Voucher aktif, belum tertaut booking lain, belum kedaluwarsa. Voucher hasil tukar poin
-                                        // melekat ke akun penukarnya: hanya muncul untuk booking customer yang sama.
-                                        $q->where('status', 'active')
-                                            ->whereNull('booking_id')
-                                            ->where(fn ($e) => $e->whereNull('expires_at')->orWhereDate('expires_at', '>=', today()))
-                                            ->where(fn ($o) => $o->whereNull('reward_id')->orWhere('customer_id', $record->customer_id));
-                                    })
-                                    ->orWhere('id', $record->voucher_claim_id)
-                                    ->with(['voucher:id,name,discount_amount', 'reward:id,name'])
-                                    ->orderByDesc('created_at')
-                                    ->get()
-                                    ->mapWithKeys(fn (\App\Models\VoucherClaim $c) => [
-                                        $c->id => "{$c->code} — {$c->displayName()} (Rp" . number_format($c->faceValue(), 0, ',', '.') . ')' . ($c->holder_name ? " — {$c->holder_name}" : ''),
-                                    ]);
-                            })
-                            ->default(fn (Booking $record) => $record->voucher_claim_id)
-                            ->searchable()
-                            ->helperText('Kode voucher otomatis ditandai Terpakai dan memotong Nominal Transaksi (isi angka SETELAH potongan).'),
-
-                        Forms\Components\TextInput::make('referral_code')
-                            ->label('Kode Referral Partner')
-                            ->maxLength(20)
-                            // Prioritas: kode yang sudah tersimpan di booking ini
-                            // dulu; kalau belum ada, coba ambil dari penanda
-                            // "Direferensikan Partner" yang admin catat manual di
-                            // akun customer (lihat CustomerResource::setReferralAction())
-                            // — supaya staff tidak perlu ingat/ketik ulang manual.
-                            ->default(fn (Booking $record) => $record->referral_code
-                                ?? $record->customer?->referredByPartner?->referral_code)
-                            ->helperText('Kosongkan & simpan untuk membatalkan/menghapus kode referral yang salah input.'),
-                    ])
-                    ->action(function (Booking $record, array $data) {
-                        // Seluruh aturan (rincian harga, pembayaran, promo/voucher, persetujuan, jurnal, poin referral) ada di
-                        // BookingSaleProcessor, dipakai bersama aplikasi staf (Penjualan Fase 5).
-                        try {
-                            $result = app(\App\Services\BookingSaleProcessor::class)->process($record, $data, auth()->user());
-                        } catch (\App\Services\SaleProcessingException $e) {
-                            Notification::make()->title($e->title)->body($e->getMessage())->danger()->send();
-
-                            return;
-                        }
-
-                        if ($result['status'] === 'pending') {
-                            Notification::make()->title('Menunggu persetujuan')->body($result['message'])->warning()->send();
-
-                            return;
-                        }
-
-                        Notification::make()->title($result['message'])->success()->send();
-                    }),
-
                 // "Proses Refund" (diminta 2026-09-09, analog Laporan
                 // Refund Majoo) -- BISA PARSIAL & berkali-kali sampai
                 // habis, TIAP refund otomatis bikin jurnal kontra baru
@@ -1891,6 +1503,12 @@ class BookingResource extends Resource
 
                         Notification::make()->title('Tanggal selesai diperbarui')->success()->send();
                     }),
+
+                Tables\Actions\Action::make('print_booking')
+                    ->label('Cetak Booking')
+                    ->icon('heroicon-o-printer')
+                    ->color('gray')
+                    ->action(fn (Booking $record) => static::downloadBookingPdf($record)),
 
                 Tables\Actions\Action::make('print_invoice')
                     ->label('Cetak Invoice')
@@ -2113,6 +1731,15 @@ class BookingResource extends Resource
         ])->setPaper('a4', 'portrait');
 
         $filename = 'Invoice-' . str_replace(['/', ' '], '-', $record->booking_number) . '.pdf';
+
+        return response()->streamDownload(fn () => print($pdf->output()), $filename);
+    }
+
+    /** Cetak PDF data Booking (tanpa harga/pembayaran), dipakai tombol di daftar dan halaman Lihat. */
+    public static function downloadBookingPdf(Booking $record)
+    {
+        $pdf = \App\Support\BookingPdf::render($record);
+        $filename = 'Booking-' . str_replace(['/', ' '], '-', $record->booking_number) . '.pdf';
 
         return response()->streamDownload(fn () => print($pdf->output()), $filename);
     }

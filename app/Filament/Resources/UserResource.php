@@ -99,6 +99,7 @@ class UserResource extends Resource
                 'BlockedDateResource' => 'Tutup/Buka Tanggal (Kalender Kapasitas & Libur)',
                 'BookingServiceTypeResource' => 'Layanan Booking',
                 'QcChecklistItemResource' => 'Checklist QC',
+                'FailurePartRuleResource' => 'Aturan Gagal Pasang',
                 'AppSettingResource' => 'Teks Aplikasi',
                 'WarrantyResource' => 'Garansi',
                 'StoreReviewResource' => 'Review Toko',
@@ -132,6 +133,7 @@ class UserResource extends Resource
             'Laporan Jasa & Operasional' => [
                 'BookingServiceLevelReport' => 'Laporan SLA & Tidak Datang',
                 'JobDurationReport' => 'Proses Order',
+                'MonthlyJobReport' => 'Laporan Bulanan',
                 'JobDurationByServiceReport' => 'Proses Produk',
                 'ReservationReport' => 'Laporan Reservasi',
                 'ReservationUtilizationReport' => 'Laporan Reservasi & Utilisasi',
@@ -181,6 +183,7 @@ class UserResource extends Resource
                 'InventoryItemResource' => 'Produk PPF/WF',
                 'InventoryMovementResource' => 'Riwayat Keluar/Masuk',
                 'RawMaterialResource' => 'Daftar Bahan Baku',
+                'SharedMaterialCycleResource' => 'Siklus Kemasan',
                 'RawMaterialMovementResource' => 'Riwayat Bahan Baku',
                 'StockBatchResource' => 'Batch Penerimaan',
                 'AssetResource' => 'Aset Tetap',

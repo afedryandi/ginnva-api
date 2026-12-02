@@ -45,18 +45,24 @@ class PartialLeaveRequestService
         $reason = trim((string) ($data['reason'] ?? ''));
         [$start, $end] = $this->window($category, $data);
 
-        $this->assertValid($user, $date, $category, $reason, $start, $end);
+        $request = DB::transaction(function () use ($user, $date, $category, $reason, $start, $end) {
+            // Kunci baris karyawan: dua pengajuan yang tiba hampir bersamaan (ketuk ganda) tidak boleh sama-sama lolos cek tumpang tindih
+            // sebelum salah satunya tersimpan (audit Izin & Cuti 2026-11-30; pola sama dengan Dinas Luar).
+            User::whereKey($user->id)->lockForUpdate()->first();
 
-        $request = PartialLeaveRequest::create([
-            'user_id' => $user->id,
-            'store_id' => $user->store_id,
-            'date' => $date->toDateString(),
-            'category' => $category,
-            'start_time' => $start,
-            'end_time' => $end,
-            'reason' => $reason,
-            'status' => PartialLeaveRequest::STATUS_PENDING,
-        ]);
+            $this->assertValid($user, $date, $category, $reason, $start, $end);
+
+            return PartialLeaveRequest::create([
+                'user_id' => $user->id,
+                'store_id' => $user->store_id,
+                'date' => $date->toDateString(),
+                'category' => $category,
+                'start_time' => $start,
+                'end_time' => $end,
+                'reason' => $reason,
+                'status' => PartialLeaveRequest::STATUS_PENDING,
+            ]);
+        });
 
         $this->notifyApprovers($request);
 

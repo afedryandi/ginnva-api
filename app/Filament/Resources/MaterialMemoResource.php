@@ -66,6 +66,11 @@ class MaterialMemoResource extends Resource
      */
     public static function canCreate(): bool
     {
+        // Rombakan alur (Fase 6): memo dibuat di aplikasi staf (dari SPK); panel untuk melihat dan koreksi darurat akses penuh.
+        if (config('features.booking_required_for_spk_memo')) {
+            return false;
+        }
+
         return static::canViewAny() && auth()->user()->hasModuleAction(static::class, 'create', false);
     }
 
@@ -73,6 +78,10 @@ class MaterialMemoResource extends Resource
     // tersedia sampai akses penuh membuka kunci (tombol Buka Kunci di halaman Lihat). Semua aksi barang membaca canEdit() ini.
     public static function canEdit($record): bool
     {
+        if (config('features.booking_required_for_spk_memo') && ! (auth()->user()?->isFullAccess() ?? false)) {
+            return false;
+        }
+
         // Memo pengajuan: info memo tidak diubah lewat form Ubah (hanya akses penuh, dan hanya saat tidak terkunci); barangnya dicatat
         // gudang lewat canHandoverEdit() setelah disetujui.
         if ($record instanceof MaterialMemo && $record->isRequestFlow()) {

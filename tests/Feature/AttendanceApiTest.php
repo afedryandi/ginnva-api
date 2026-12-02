@@ -386,7 +386,8 @@ class AttendanceApiTest extends TestCase
     public function test_leave_request_validation(): void
     {
         $this->requestLeave(['type' => 'liburan'])->assertStatus(422);
-        $this->requestLeave(['start_date' => '2026-10-01', 'end_date' => '2026-10-02'])->assertStatus(422)->assertJsonValidationErrors('start_date');
+        // Izin dan cuti boleh susulan (2026-11-30); yang ditolak karena tanggal lampau hanya sakit yang sudah lebih dari sehari lewat.
+        $this->requestLeave(['type' => 'sakit', 'start_date' => '2026-10-01', 'end_date' => '2026-10-02'])->assertStatus(422)->assertJsonValidationErrors('start_date');
         $this->requestLeave(['end_date' => '2026-10-11'])->assertStatus(422)->assertJsonValidationErrors('end_date');
         $this->requestLeave(['reason' => ''])->assertStatus(422);
         $this->requestLeave(['document' => UploadedFile::fake()->create('virus.exe', 10)])->assertStatus(422);
@@ -395,13 +396,15 @@ class AttendanceApiTest extends TestCase
         $this->assertSame(0, LeaveRequest::count());
     }
 
-    public function test_only_sick_leave_can_be_filed_after_the_fact_and_only_a_few_days_back(): void
+    public function test_leave_and_permission_can_be_filed_for_past_dates_without_a_limit_but_sick_leave_only_a_day_back(): void
     {
-        // Sekarang Rabu 7 Okt 2026.
-        $this->requestLeave(['type' => 'izin', 'start_date' => '2026-10-06', 'end_date' => '2026-10-06'])
-            ->assertStatus(422)->assertJsonValidationErrors('start_date');
-        $this->requestLeave(['type' => 'cuti', 'start_date' => '2026-10-06', 'end_date' => '2026-10-06'])
-            ->assertStatus(422)->assertJsonValidationErrors('start_date');
+        // Sekarang Rabu 7 Okt 2026. Izin dan cuti boleh susulan tanpa batas (keputusan pemilik 2026-11-30): kemarin, bulan lalu, atau jauh ke belakang.
+        $this->requestLeave(['type' => 'izin', 'start_date' => '2026-10-03', 'end_date' => '2026-10-03'])
+            ->assertStatus(201)->assertJsonPath('leave_request.status', 'pending');
+        $this->requestLeave(['type' => 'cuti', 'start_date' => '2026-09-01', 'end_date' => '2026-09-02'])
+            ->assertStatus(201)->assertJsonPath('leave_request.status', 'pending');
+        $this->requestLeave(['type' => 'cuti', 'start_date' => '2026-03-10', 'end_date' => '2026-03-10'])
+            ->assertStatus(201);
 
         $letter = \Illuminate\Http\UploadedFile::fake()->create('surat.pdf', 100, 'application/pdf');
 
@@ -414,6 +417,61 @@ class AttendanceApiTest extends TestCase
 
         $this->requestLeave(['type' => 'sakit', 'start_date' => '2026-10-06', 'end_date' => '2026-10-06', 'document' => $letter])
             ->assertStatus(201)->assertJsonPath('leave_request.status', 'pending');
+    }
+
+    public function test_closed_store_days_do_not_use_up_the_annual_cuti_quota(): void
+    {
+        // Toko tutup tiap Minggu (makeStore). Keputusan pemilik 2026-11-30: hari tutup tidak memotong jatah 12 hari.
+        // 12 Okt (Senin) sampai 24 Okt (Sabtu) = 13 hari kalender, 1 Minggu (18 Okt) => 12 hari dipotong: pas dengan jatah.
+        $this->requestLeave(['type' => 'cuti', 'start_date' => '2026-10-12', 'end_date' => '2026-10-24'])->assertStatus(201);
+
+        // Terpakai dihitung sama: 1 Jun (Senin) sampai 14 Jun (Minggu) = 14 hari kalender, 2 Minggu => 12 hari.
+        LeaveRequest::create(['user_id' => $this->staff->id, 'store_id' => $this->store->id, 'type' => 'cuti', 'start_date' => '2026-06-01', 'end_date' => '2026-06-14', 'reason' => 'Cuti', 'status' => 'approved']);
+        $this->assertSame(12, LeaveRequest::usedCutiDaysFor($this->staff, 2026));
+
+        // Tanggal Tidak Tersedia (mis. libur nasional) juga tidak dipotong.
+        \App\Models\BlockedDate::create(['store_id' => $this->store->id, 'date' => '2026-03-03', 'reason' => 'Libur']);
+        $other = $this->makeStaff($this->store);
+        $leave = LeaveRequest::create(['user_id' => $other->id, 'store_id' => $this->store->id, 'type' => 'cuti', 'start_date' => '2026-03-02', 'end_date' => '2026-03-04', 'reason' => 'Cuti', 'status' => 'approved']);
+        $this->assertSame(3, $leave->dayCount());
+        $this->assertSame(2, $leave->chargeableDayCount(), '3 Mar toko tutup, jadi hanya 2 hari dipotong.');
+        $this->assertSame(2, LeaveRequest::usedCutiDaysFor($other, 2026));
+
+        // Jatah tetap berlaku untuk hari yang memang dipotong.
+        $this->requestLeave(['type' => 'cuti', 'start_date' => '2026-11-02', 'end_date' => '2026-11-03'])->assertStatus(422)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'Sisa jatah cuti'));
+    }
+
+    public function test_the_leave_list_tells_the_app_which_days_the_store_is_closed(): void
+    {
+        \App\Models\BlockedDate::create(['store_id' => $this->store->id, 'date' => '2026-10-20', 'reason' => 'Libur']);
+
+        $this->actingAs($this->staff, 'api')->getJson('/api/staff/leave-requests')->assertOk()
+            ->assertJsonPath('store_closed.weekdays', [0])
+            ->assertJsonPath('store_closed.dates', ['2026-10-20']);
+    }
+
+    public function test_leave_cannot_start_before_the_employee_joined(): void
+    {
+        $newcomer = $this->makeStaff($this->store, ['join_date' => '2026-09-01']);
+
+        $this->requestLeave(['type' => 'izin', 'start_date' => '2026-08-31', 'end_date' => '2026-08-31'], $newcomer)
+            ->assertStatus(422)->assertJsonValidationErrors('start_date');
+        $this->requestLeave(['type' => 'izin', 'start_date' => '2026-09-01', 'end_date' => '2026-09-01'], $newcomer)->assertStatus(201);
+    }
+
+    public function test_past_cuti_still_uses_the_annual_quota_and_cannot_overlap_other_leave(): void
+    {
+        // Jatah tahunan 12 hari tetap berlaku untuk cuti susulan: 11 hari sudah terpakai (disetujui), sisa 1 hari.
+        // 1 Jun (Senin) sampai 12 Jun (Jumat): 12 hari kalender, 1 Minggu (7 Jun) tidak dihitung => 11 dipotong, sisa 1.
+        LeaveRequest::create(['user_id' => $this->staff->id, 'store_id' => $this->store->id, 'type' => 'cuti', 'start_date' => '2026-06-01', 'end_date' => '2026-06-12', 'reason' => 'Cuti', 'status' => 'approved']);
+
+        $this->requestLeave(['type' => 'cuti', 'start_date' => '2026-06-15', 'end_date' => '2026-06-16'])
+            ->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'Sisa jatah cuti'));
+        $this->requestLeave(['type' => 'cuti', 'start_date' => '2026-06-15', 'end_date' => '2026-06-15'])->assertStatus(201);
+
+        // Tanggal lampau yang bertabrakan dengan pengajuan lain ditolak seperti biasa.
+        $this->requestLeave(['type' => 'izin', 'start_date' => '2026-06-10', 'end_date' => '2026-06-10'])->assertStatus(422);
     }
 
     public function test_leave_longer_than_the_maximum_is_rejected(): void
@@ -438,7 +496,7 @@ class AttendanceApiTest extends TestCase
         $quota = LeaveRequest::annualQuotaFor($this->staff, 2026);
         $this->assertSame(LeaveRequest::ANNUAL_CUTI_QUOTA_DAYS, $quota, 'Karyawan sejak 2025 punya jatah penuh.');
 
-        $this->requestLeave(['type' => 'cuti', 'start_date' => '2026-10-12', 'end_date' => '2026-10-' . (12 + $quota)])
+        $this->requestLeave(['type' => 'cuti', 'start_date' => '2026-10-12', 'end_date' => '2026-10-' . (14 + $quota)])   // Minggu 18 dan 25 Okt tidak dihitung: tepat 1 hari di atas jatah
             ->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'Sisa jatah cuti'));
 
         $newcomer = $this->makeStaff($this->store, ['join_date' => '2026-10-01']);
@@ -518,6 +576,30 @@ class AttendanceApiTest extends TestCase
         $this->artisan('attendance:mark-absences')->assertSuccessful();
         $this->artisan('attendance:mark-absences')->assertSuccessful();
         $this->assertSame(1, Attendance::where('user_id', $this->staff->id)->count());
+    }
+
+    public function test_mark_absences_does_not_crash_for_an_employee_who_moved_store_and_already_has_a_row_from_the_old_store(): void
+    {
+        Carbon::setTestNow('2026-10-08 01:00:00');
+        $oldStore = $this->makeStore('Toko Lama');
+        $moved = $this->makeStaff($this->store);
+        Attendance::create(['user_id' => $moved->id, 'store_id' => $oldStore->id, 'date' => '2026-10-07', 'entry_type' => 'clock', 'clock_in_at' => '2026-10-07 09:00:00']);
+
+        $this->artisan('attendance:mark-absences')->assertSuccessful();
+
+        $this->assertSame(1, Attendance::withoutGlobalScopes()->where('user_id', $moved->id)->where('date', '2026-10-07')->count());
+        $this->assertSame('alpha', Attendance::where('user_id', $this->staff->id)->where('date', '2026-10-07')->value('entry_type'), 'Karyawan lain tetap terisi.');
+    }
+
+    public function test_mark_absences_can_fill_a_missed_past_day_by_date_but_never_today_or_the_future(): void
+    {
+        Carbon::setTestNow('2026-10-12 12:00:00');
+
+        $this->artisan('attendance:mark-absences', ['--date' => '2026-10-07'])->assertSuccessful();
+        $this->assertSame('alpha', Attendance::where('user_id', $this->staff->id)->where('date', '2026-10-07')->value('entry_type'));
+
+        $this->artisan('attendance:mark-absences', ['--date' => '2026-10-12'])->assertFailed();
+        $this->artisan('attendance:mark-absences', ['--date' => 'bukan-tanggal'])->assertFailed();
     }
 
     // ------------------------------------------------------------- peringatan belum absen

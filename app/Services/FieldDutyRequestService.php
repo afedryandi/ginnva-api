@@ -49,17 +49,23 @@ class FieldDutyRequestService
         $description = trim((string) ($data['description'] ?? ''));
         [$start, $end] = $this->normalizeWindow($data['start_time'] ?? null, $data['end_time'] ?? null);
 
-        $this->assertValid($user, $date, $description, $start, $end);
+        $request = DB::transaction(function () use ($user, $date, $description, $start, $end) {
+            // Kunci baris karyawan: dua pengajuan yang tiba hampir bersamaan (ketuk ganda, jaringan lambat lalu coba lagi) tidak boleh sama-sama
+            // lolos cek tumpang tindih sebelum salah satunya tersimpan (audit Dinas Luar 2026-11-30).
+            User::whereKey($user->id)->lockForUpdate()->first();
 
-        $request = FieldDutyRequest::create([
-            'user_id' => $user->id,
-            'store_id' => $user->store_id,
-            'date' => $date->toDateString(),
-            'start_time' => $start,
-            'end_time' => $end,
-            'description' => $description,
-            'status' => FieldDutyRequest::STATUS_PENDING,
-        ]);
+            $this->assertValid($user, $date, $description, $start, $end);
+
+            return FieldDutyRequest::create([
+                'user_id' => $user->id,
+                'store_id' => $user->store_id,
+                'date' => $date->toDateString(),
+                'start_time' => $start,
+                'end_time' => $end,
+                'description' => $description,
+                'status' => FieldDutyRequest::STATUS_PENDING,
+            ]);
+        });
 
         $this->notifyApprovers($request);
 
@@ -447,36 +453,60 @@ class FieldDutyRequestService
             throw new RuntimeException('Pengajuan ini bukan milik Anda.');
         }
 
-        // Sudah disetujui, atau masih menunggu pada hari dinas (karyawan sudah di lokasi sebelum atasan menyetujui).
-        $isToday = $request->date->isToday();
+        $path = null;
+        $old = null;
 
-        if (! ($request->status === 'approved' || ($request->status === 'pending' && $isToday))) {
-            throw new RuntimeException('Foto di lokasi hanya untuk pengajuan dinas luar yang sudah disetujui, atau yang masih menunggu pada hari dinas.');
+        try {
+            $result = DB::transaction(function () use ($request, $user, $photo, $coordinates, &$path, &$old) {
+                // Baris dikunci dan dibaca ulang: dua unggahan bersamaan (ketuk ganda) tidak boleh sama-sama menganggap fotonya belum ada
+                // lalu menyisakan berkas yatim (audit Dinas Luar 2026-11-30).
+                $locked = FieldDutyRequest::withoutGlobalScopes()->whereKey($request->id)->lockForUpdate()->first();
+
+                if (! $locked) {
+                    throw new RuntimeException('Pengajuan tidak ditemukan.');
+                }
+
+                // Sudah disetujui, atau masih menunggu pada hari dinas (karyawan sudah di lokasi sebelum atasan menyetujui).
+                $isToday = $locked->date->isToday();
+
+                if (! ($locked->status === 'approved' || ($locked->status === 'pending' && $isToday))) {
+                    throw new RuntimeException('Foto di lokasi hanya untuk pengajuan dinas luar yang sudah disetujui, atau yang masih menunggu pada hari dinas.');
+                }
+
+                // Hari dinas belum tiba: belum bisa. Hari dinas sudah lewat (pengajuan susulan): foto tetap berlaku, tetapi koordinat tidak dicatat.
+                if ($locked->date->isFuture()) {
+                    throw new RuntimeException('Foto di lokasi hanya bisa dikirim pada hari dinas (' . $locked->date->translatedFormat('d M Y') . ') atau sesudahnya.');
+                }
+
+                $path = \App\Support\SensitiveFiles::store($photo, 'field-duty-photos');
+                $old = $locked->location_photo;
+
+                // Koordinat dari GPS ponsel (latitude, longitude, accuracy) ikut tersimpan bila dikirim (aplikasi dan halaman Foto Dinas Luar di panel lewat geolocation browser).
+                $locked->update([
+                    'location_photo' => $path,
+                    'location_photo_at' => now(),
+                    'location_latitude' => $isToday ? ($coordinates['latitude'] ?? null) : null,
+                    'location_longitude' => $isToday ? ($coordinates['longitude'] ?? null) : null,
+                    'location_accuracy' => $isToday ? ($coordinates['accuracy'] ?? null) : null,
+                ]);
+
+                activity('field_duty_request')->performedOn($locked)->causedBy($user)->log('Foto di lokasi dinas luar dikirim');
+
+                $this->restoreIfPhotosComplete($locked);
+
+                return $locked->fresh();
+            });
+        } catch (\Throwable $e) {
+            // Gagal setelah berkas tersimpan: jangan tinggalkan berkas yatim.
+            \App\Support\SensitiveFiles::delete($path);
+
+            throw $e;
         }
 
-        // Hari dinas belum tiba: belum bisa. Hari dinas sudah lewat (pengajuan susulan): foto tetap berlaku, tetapi koordinat tidak dicatat.
-        if ($request->date->isFuture()) {
-            throw new RuntimeException('Foto di lokasi hanya bisa dikirim pada hari dinas (' . $request->date->translatedFormat('d M Y') . ') atau sesudahnya.');
-        }
-
-        $path = \App\Support\SensitiveFiles::store($photo, 'field-duty-photos');
-        $old = $request->location_photo;
-
-        // Koordinat dari GPS ponsel (latitude, longitude, accuracy) ikut tersimpan bila dikirim; foto dari panel tidak punya koordinat.
-        $request->update([
-            'location_photo' => $path,
-            'location_photo_at' => now(),
-            'location_latitude' => $isToday ? ($coordinates['latitude'] ?? null) : null,
-            'location_longitude' => $isToday ? ($coordinates['longitude'] ?? null) : null,
-            'location_accuracy' => $isToday ? ($coordinates['accuracy'] ?? null) : null,
-        ]);
+        // Foto lama dihapus SETELAH perubahan tersimpan permanen, bukan di dalam transaksi yang masih bisa dibatalkan.
         \App\Support\SensitiveFiles::delete($old);
 
-        activity('field_duty_request')->performedOn($request)->causedBy($user)->log('Foto di lokasi dinas luar dikirim');
-
-        $this->restoreIfPhotosComplete($request);
-
-        return $request->fresh();
+        return $result;
     }
 
     /**
@@ -491,37 +521,57 @@ class FieldDutyRequestService
             throw new RuntimeException('Pengajuan ini bukan milik Anda.');
         }
 
-        $isToday = $request->date->isToday();
+        $path = null;
 
-        if (! ($request->status === 'approved' || ($request->status === 'pending' && $isToday))) {
-            throw new RuntimeException('Foto akhir hanya untuk pengajuan dinas luar yang sudah disetujui, atau yang masih menunggu pada hari dinas.');
+        try {
+            return DB::transaction(function () use ($request, $user, $photo, $coordinates, &$path) {
+                // Baris dikunci dan dibaca ulang: "foto akhir hanya sekali" harus dicek pada keadaan terkunci, kalau tidak dua unggahan bersamaan
+                // sama-sama lolos dan yang kedua menimpa yang pertama (audit Dinas Luar 2026-11-30).
+                $locked = FieldDutyRequest::withoutGlobalScopes()->whereKey($request->id)->lockForUpdate()->first();
+
+                if (! $locked) {
+                    throw new RuntimeException('Pengajuan tidak ditemukan.');
+                }
+
+                $isToday = $locked->date->isToday();
+
+                if (! ($locked->status === 'approved' || ($locked->status === 'pending' && $isToday))) {
+                    throw new RuntimeException('Foto akhir hanya untuk pengajuan dinas luar yang sudah disetujui, atau yang masih menunggu pada hari dinas.');
+                }
+
+                if ($locked->date->isFuture()) {
+                    throw new RuntimeException('Foto akhir hanya bisa dikirim pada hari dinas (' . $locked->date->translatedFormat('d M Y') . ') atau sesudahnya.');
+                }
+
+                if (blank($locked->location_photo)) {
+                    throw new RuntimeException('Kirim foto awal (saat tiba di lokasi) lebih dulu, baru foto akhir.');
+                }
+
+                if (filled($locked->end_photo)) {
+                    throw new RuntimeException('Foto akhir sudah dikirim.');
+                }
+
+                $path = \App\Support\SensitiveFiles::store($photo, 'field-duty-photos');
+
+                $locked->update([
+                    'end_photo' => $path,
+                    'end_photo_at' => now(),
+                    'end_latitude' => $isToday ? ($coordinates['latitude'] ?? null) : null,
+                    'end_longitude' => $isToday ? ($coordinates['longitude'] ?? null) : null,
+                    'end_accuracy' => $isToday ? ($coordinates['accuracy'] ?? null) : null,
+                ]);
+
+                activity('field_duty_request')->performedOn($locked)->causedBy($user)->log('Foto akhir dinas luar dikirim');
+
+                $this->restoreIfPhotosComplete($locked);
+
+                return $locked->fresh();
+            });
+        } catch (\Throwable $e) {
+            \App\Support\SensitiveFiles::delete($path);
+
+            throw $e;
         }
-
-        if ($request->date->isFuture()) {
-            throw new RuntimeException('Foto akhir hanya bisa dikirim pada hari dinas (' . $request->date->translatedFormat('d M Y') . ') atau sesudahnya.');
-        }
-
-        if (blank($request->location_photo)) {
-            throw new RuntimeException('Kirim foto awal (saat tiba di lokasi) lebih dulu, baru foto akhir.');
-        }
-
-        if (filled($request->end_photo)) {
-            throw new RuntimeException('Foto akhir sudah dikirim.');
-        }
-
-        $request->update([
-            'end_photo' => \App\Support\SensitiveFiles::store($photo, 'field-duty-photos'),
-            'end_photo_at' => now(),
-            'end_latitude' => $isToday ? ($coordinates['latitude'] ?? null) : null,
-            'end_longitude' => $isToday ? ($coordinates['longitude'] ?? null) : null,
-            'end_accuracy' => $isToday ? ($coordinates['accuracy'] ?? null) : null,
-        ]);
-
-        activity('field_duty_request')->performedOn($request)->causedBy($user)->log('Foto akhir dinas luar dikirim');
-
-        $this->restoreIfPhotosComplete($request);
-
-        return $request->fresh();
     }
 
     /**

@@ -31,6 +31,7 @@ class GuideCatalog
         'Absen Masuk',
         'Absen Keluar',
         'Konfirmasi Booking',
+        'Tetapkan Lama Pengerjaan',
         'Selesaikan Booking',
         'Ubah Jadwal',
         'Ajukan Izin/Cuti',
@@ -297,7 +298,6 @@ class GuideCatalog
         $sharedStages = implode(' → ', array_values(BookingMessage::SHARED_STAGES));
         $graceDays = WarrantyMaintenanceSchedule::GRACE_DAYS;
         $photoMonths = (int) config('booking.photo_retention_months', 24);
-        $negotiationMax = rtrim(rtrim(number_format(Booking::NEGOTIATION_DISCOUNT_MAX_PCT, 1, ',', '.'), '0'), ',');
 
         $guides = [
             [
@@ -307,14 +307,14 @@ class GuideCatalog
                 'menus' => ['BookingResource', 'CapacityCalendar', 'BookingServiceTypeResource'],
                 'steps' => [
                     "Pesanan masuk. Pelanggan memesan lewat aplikasi: pilih layanan, toko, dan tanggal (untuk Detailing dan Premium Wash wajib memilih jam). Karyawan juga bisa membuatnya di panel untuk pelanggan dari WhatsApp atau yang datang langsung. Status **Pending**; toko diharapkan merespons dalam {$sla} jam.",
-                    'Konfirmasi di aplikasi karyawan (Store Manager, direksi, super admin, atau karyawan toko dengan akses menu Booking seperti Leader installer): periksa kapasitas, isi lama pengerjaan (hari kerja) kalau perlu, lalu **Konfirmasi Booking**. Status menjadi **Confirmed** dan slot toko terkunci. Kalau ada installer yang cuti atau libur pada tanggal itu, muncul peringatan (tidak memblokir konfirmasi).',
+                    'Konfirmasi di aplikasi karyawan (Store Manager, direksi, super admin, atau karyawan toko dengan akses menu Booking seperti Leader installer): periksa kapasitas, isi lama pengerjaan (hari kerja) kalau perlu, lalu **Konfirmasi Booking**. Status menjadi **Confirmed** dan slot toko terkunci. Angka hari di sini hanya perkiraan internal untuk mengunci kalender; pelanggan belum melihatnya sampai lama pengerjaan ditetapkan dari SPK. Kalau ada installer yang cuti atau libur pada tanggal itu, muncul peringatan (tidak memblokir konfirmasi).',
                     'Store Manager atau direksi menugaskan installer yang mengerjakan (satu atau lebih). Di aplikasi, sheet **Assignment Booking** punya sakelar **Akses chat booking** per installer: bawaannya mati, dan kalau dinyalakan installer itu ikut chat booking tersebut (teks, foto, dan tahap). Penugasan tercatat di riwayat aktivitas.',
                     'Saat unit datang, ambil foto penerimaan kendaraan dari empat sudut (depan, belakang, kiri, kanan) dan foto kerusakan yang sudah ada (maksimal 10, wajib diberi keterangan). Leader installer membuat **SPK** (inspeksi kendaraan) sebelum pengerjaan; installer melengkapinya dari booking yang ditugaskan kepadanya.',
                     "Progres ditandai lewat **Update Tahap** (tombol di Ringkasan booking, atau lewat menu **Aksi**) per tahap, boleh dengan foto; pelanggan mendapat notifikasi di setiap tahap. Tahap hanya bisa maju. Kaca Film: {$kacaFilmStages}. PPF: {$ppfStages}. Booking Kaca Film + PPF punya dua jalur tahap. Tahap bersama untuk semua layanan: {$sharedStages}. Detailing dan Premium Wash tidak punya tahap pengerjaan: setelah dikerjakan langsung ke Quality Check.",
                     'Buka **Update Tahap** dan tekan **Periksa** pada baris Quality Check (semua produk yang dipesan harus sudah sampai tahap terakhirnya) untuk mengisi checklist QC layanan itu; pemeriksanya Leader, Store Manager, atau akses penuh, bukan orang yang mengerjakan unit. Semua butir harus dijawab dan butir yang tidak lulus wajib diberi catatan. Kalau lulus, tahap Quality Check tertandai otomatis, booking ditandai **Siap Diambil**, dan pelanggan diberi tahu. Kalau tidak lulus, tahap tidak berubah dan serah terima belum terbuka.',
                     'Serah terima unit (baru terbuka setelah QC lulus; server menolak pencatatan sebelum itu): catat bahwa petunjuk perawatan sudah disampaikan. Untuk PPF dan Kaca Film tanda tangan basah di kertas wajib diterima (untuk Detailing dan Premium Wash opsional); sistem hanya mencatat bahwa tanda tangan sudah diterima. Foto akhir dan catatan boleh ditambahkan. Dicatat sekali per booking.',
                     'Terakhir, **Selesaikan Booking**. Status menjadi **Completed** dan tercatat di riwayat booking pelanggan. Syaratnya tahap Quality Check sudah ditandai.',
-                    'Setelah selesai, kasir atau admin mencatat penjualannya di panel lewat **Catat Penjualan** (lihat panduan Penjualan).',
+                    'Setelah selesai dan invoice terbit, nilai penjualan booking ikut invoice (lihat panduan Penjualan).',
                 ],
                 'tips' => [
                     'Kewajiban lulus QC dan mencatat serah terima sebelum booking boleh diselesaikan bisa dinyalakan admin sistem. Kalau menyala dan syaratnya belum terpenuhi, tombol Selesaikan Booking menolak dengan pesan yang menjelaskan apa yang kurang.',
@@ -341,7 +341,7 @@ class GuideCatalog
                     'Tekan **Periksa** pada baris Quality Check di **Update Tahap**, lalu isi checklist QC PPF. Butir bawaannya: tidak ada gelembung atau debu di bawah film, tepi dan sudut rapi dan menempel kuat, tidak ada kerutan atau potongan salah, bodi dan kaca bersih dari sisa larutan, tidak ada baret baru pada cat. Akses penuh bisa mengubah butirnya di menu **Checklist QC**.',
                     'Serah terima: sampaikan petunjuk perawatan dan terima tanda tangan basah di kertas (wajib untuk PPF), lalu **Selesaikan Booking**.',
                     'Buat **Garansi** (atau minta pelanggan mendaftarkannya di aplikasi): pilih kategori PPF, isi plat nomor, tipe mobil, seri produk, **Posisi Pemasangan** (penuh atau sebagian, dengan keterangan area), dan **Kode Gulungan** (isi kode kedua kalau satu gulungan tidak cukup). Isi **Kuota Maintenance** dan **Interval Maintenance** kalau garansi menawarkan maintenance.',
-                    'Garansi dari pelanggan menunggu **review**; setelah disetujui, jadwal maintenance berjalan otomatis (lihat panduan Garansi dan Maintenance PPF). Penjualannya dicatat lewat **Catat Penjualan** dengan baris layanan PPF.',
+                    'Garansi dari pelanggan menunggu **review**; setelah disetujui, jadwal maintenance berjalan otomatis (lihat panduan Garansi dan Maintenance PPF). ' . ('Penjualannya mengikuti invoice booking dengan baris layanan PPF.'),
                 ],
                 'tips' => [
                     'Booking PPF + Kaca Film: Quality Check baru bisa ditandai setelah KEDUA produk sampai tahap terakhirnya.',
@@ -363,7 +363,7 @@ class GuideCatalog
                     'Tekan **Periksa** pada baris Quality Check di **Update Tahap**, lalu isi checklist QC Kaca Film. Butir bawaannya: tidak ada gelembung, debu, atau goresan pada film, tepi film rapi dan merata di semua kaca, kaca bersih tanpa sisa larutan, semua kaca naik-turun normal, defogger dan sensor tidak terganggu. Akses penuh bisa mengubah butirnya di menu **Checklist QC**.',
                     'Serah terima: sampaikan petunjuk perawatan dan terima tanda tangan basah di kertas (wajib untuk Kaca Film), lalu **Selesaikan Booking**.',
                     'Buat **Garansi** (atau minta pelanggan mendaftarkannya di aplikasi): pilih kategori Window Film, isi plat nomor, tipe mobil, dan seri produk. Di bagian Detail Instalasi isi **Kode Gulungan — Kaca Depan** dan, kalau mobil ini juga dipasang di posisi itu, **Kode Gulungan — Kaca Samping & Belakang**. Pilihan hanya menampilkan gulungan yang terdaftar untuk posisi itu.',
-                    'Garansi dari pelanggan menunggu **review**. Penjualannya dicatat lewat **Catat Penjualan** dengan baris layanan Kaca Film.',
+                    'Garansi dari pelanggan menunggu **review**. ' . ('Penjualannya mengikuti invoice booking dengan baris layanan Kaca Film.'),
                 ],
                 'tips' => [
                     'Satu gulungan kaca film dipakai untuk banyak mobil (sekitar 30) dan tetap muncul di pilihan garansi sampai ditandai habis lewat **Tandai Habis** di menu **Produk PPF/WF**.',
@@ -383,7 +383,7 @@ class GuideCatalog
                     'Detailing tidak punya tahap pengerjaan. Kabari pelanggan lewat **chat booking** kalau perlu (teks atau foto); setelah selesai dikerjakan, langsung tandai tahap **Quality Check**.',
                     'Isi checklist QC Detailing. Butir bawaannya: interior bersih dan kering, eksterior bersih tanpa sisa pasta atau compound, kaca bersih tanpa noda, velg dan ban bersih, tidak ada kerusakan baru. Akses penuh bisa mengubah butirnya di menu **Checklist QC**.',
                     'Serah terima: sampaikan petunjuk perawatan. Tanda tangan basah di kertas opsional untuk Detailing. Lalu **Selesaikan Booking**.',
-                    'Penjualannya dicatat lewat **Catat Penjualan** dengan baris layanan Detailing.',
+                    'Penjualannya mengikuti invoice booking dengan baris layanan Detailing.',
                 ],
                 'tips' => [
                     'Detailing tidak punya garansi atau jadwal maintenance di sistem; garansi hanya untuk PPF dan Kaca Film.',
@@ -404,7 +404,7 @@ class GuideCatalog
                     'Premium Wash tidak punya tahap pengerjaan. Setelah selesai dikerjakan, langsung tandai tahap **Quality Check**.',
                     'Isi checklist QC Premium Wash. Butir bawaannya: bodi bersih tanpa sisa sabun, kaca bersih tanpa noda, velg dan ban bersih, interior disedot dan dilap, tidak ada kerusakan baru. Akses penuh bisa mengubah butirnya di menu **Checklist QC**.',
                     'Serah terima: sampaikan petunjuk perawatan. Tanda tangan basah di kertas opsional untuk Premium Wash. Lalu **Selesaikan Booking**.',
-                    'Penjualannya dicatat lewat **Catat Penjualan** dengan baris layanan Premium Wash.',
+                    'Penjualannya mengikuti invoice booking dengan baris layanan Premium Wash.',
                 ],
                 'tips' => [
                     'Premium Wash tidak punya garansi atau jadwal maintenance di sistem; garansi hanya untuk PPF dan Kaca Film.',
@@ -414,24 +414,23 @@ class GuideCatalog
             ],
             [
                 'id' => 'penjualan',
-                'title' => 'Penjualan: Catat Penjualan, rincian harga, dan pelunasan',
-                'summary' => 'Mencatat nilai penjualan sebuah booking yang sudah selesai: harga per layanan, pembayaran yang diterima, DP, voucher, dan kode referral.',
-                'menus' => ['BookingResource', 'SalesResource'],
+                'title' => 'Penjualan: dari invoice, voucher, dan referral',
+                'summary' => 'Nilai penjualan booking mengikuti invoice yang diterbitkan spv finance di panel. Saat booking selesai, nilainya masuk ke laporan.',
                 'steps' => [
-                    'Syaratnya booking sudah **Completed**. Di panel, buka daftar Booking dan pilih aksi **Catat Penjualan** pada booking itu. Biasanya dikerjakan kasir atau admin, bukan installer. Pencatatan penjualan hanya lewat panel; aplikasi karyawan tidak punya aksi ini.',
-                    'Isi **Rincian Harga per Layanan**: satu baris per layanan atau produk (jenis layanan, produk, bagian atau keterangan, jumlah, harga satuan, potongan baris). Pendapatan per jenis layanan di laporan mengikuti nilai baris ini; tanpa rincian, nilai dibagi rata antar jenis layanan. Untuk booking yang wajib rincian, form menolak kalau belum ada baris bernilai.',
-                    'Isi **Nominal Transaksi**: angka bersih setelah voucher, promo, atau nego. Selisihnya dengan jumlah rincian dianggap potongan. Nominal ini juga dasar poin referral (1 poin per Rp10.000).',
-                    'Isi **Pembayaran diterima**. Boleh lebih dari satu baris (mis. sebagian tunai, sebagian transfer): pilih metode dan nominal. Jumlah pembayaran ditambah DP yang terpakai tidak boleh melebihi Nominal Transaksi; sisanya tercatat sebagai sisa tagihan (Belum Lunas) di booking. Hapus semua baris kalau belum ada pembayaran.',
-                    'Isi kalau ada: **Ukuran Kendaraan** (dasar menghitung nego harga), **Promo Total Pembelian**, **Kode Voucher** (otomatis ditandai Terpakai), dan **Kode Referral Partner**.',
-                    'Simpan. Untuk karyawan tanpa akses penuh, pengajuan menunggu persetujuan akses penuh dan belum berlaku (lihat panduan Approval). Untuk akses penuh, nominal dan tanggal penjualan tersimpan, lalu booking masuk ke laporan penjualan.',
+                    'Saat booking dikonfirmasi, invoice draf dibuat otomatis dari booking. Harga sengaja kosong karena dihitung di Accurate 5: spv finance atau akses penuh mengisinya di panel, menu **Invoice**.',
+                    'Isi harga tiap baris dan **Jenis Layanan** per baris (wajib kalau booking punya lebih dari satu layanan). Pendapatan per jenis layanan di laporan mengikuti baris ini.',
+                    'Isi kalau ada: **Voucher** (pilih dari voucher aktif milik pelanggan; nominalnya otomatis mengurangi total), **Kode Referral Partner**, dan **Ukuran Kendaraan**.',
+                    'Klik **Terbitkan**. Invoice menjadi **Belum Lunas**. Pembayaran dicatat lewat **Catat Pembayaran**: pilih **Uang Muka** atau **Pelunasan**, metode, nominal, dan tanggal. Invoice otomatis **Lunas** begitu sisa tagihan nol.',
+                    'Saat booking ditandai **Selesai**, nilai invoice disalin ke penjualan booking: nilai transaksi, uang diterima, rincian per layanan, dan tanggal jual. Voucher baru ditandai Terpakai dan poin referral diberikan pada saat itu.',
                 ],
                 'tips' => [
-                    "Nego harga hingga {$negotiationMax}% dari harga acuan matriks boleh tanpa persetujuan; lebih dari itu perlu persetujuan.",
-                    'Uang muka dicatat lewat **Catat Uang Muka (DP)** (isi nominal dan **Metode Pembayaran**); DP yang tidak terpakai dikembalikan lewat **Kembalikan Sisa DP**. DP yang terpakai otomatis mengurangi sisa tagihan saat Catat Penjualan.',
+                    'Booking baru tidak bisa Selesai sebelum SPK keluar, memo ditutup, dan invoice terbit. Kalau pelanggan harus pulang sebelum invoice terbit, store manager mencatat serah terima dengan alasan; booking menunggu invoice dan Selesai terbuka setelah invoice terbit.',
+                    'Invoice diubah setelah booking selesai? Nilainya disalin ulang. Invoice dibatalkan (Void): nilai penjualan dikosongkan dan voucher dilepas, tapi poin referral yang sudah diberikan tidak dicabut otomatis.',
                     'Refund dilakukan lewat **Proses Refund** pada booking; untuk karyawan tanpa akses penuh refund menunggu persetujuan.',
-                    'Sisa tagihan yang belum dibayar tampil di booking dan laporan penjualan; pelunasan dan pembukuannya dilakukan di Accurate.',
-                    'Salah mengisi kode referral? Kosongkan kolomnya lalu simpan untuk menghapusnya.',
+                    'Sisa tagihan yang belum dibayar tampil di tab **Piutang** pada daftar invoice; pelunasan dan pembukuannya dilakukan di Accurate.',
+                    'Booking lama yang nilainya sudah diisi dari pencatatan penjualan sebelumnya tidak berubah.',
                 ],
+                'menus' => ['BookingResource', 'SalesResource'],
             ],
             [
                 'id' => 'spk',
@@ -444,6 +443,7 @@ class GuideCatalog
                     'Di tab **Checklist** daftar Uraian Pekerjaan, Extra Services, dan Perlengkapan Kendaraan sudah terisi daftar bawaan (mis. PPF, Kaca Film, STNK, Ban Serep). Centang yang sesuai; tambah atau hapus baris kalau perlu.',
                     'Di tab **Kondisi Kendaraan** tandai kerusakan yang sudah ada pada diagram kendaraan dengan kode: C (cat luka atau belang), B (baret dalam), P (penyok), G (kaca baret atau retak), M (komponen hilang), OS (over spray), lengkap dengan catatan. Ini bukti kondisi unit sebelum dikerjakan.',
                     'Tab **Catatan** untuk keterangan tambahan.',
+                    'Setelah kondisi kendaraan diperiksa, di aplikasi karyawan tekan **Tetapkan Lama Pengerjaan** pada SPK (angkanya boleh disesuaikan dulu). Saat itulah pelanggan pertama kali diberi tahu lama pengerjaan dan perkiraan tanggal selesai; perubahan sesudahnya juga dikabarkan. Booking layanan ringan berdurasi tetap, jadi tidak melewati langkah ini.',
                     'Saat kendaraan keluar, isi **Jam Keluar** (SPK ditandai selesai). Untuk produk film yang diatur Wajib Lacak Roll, SPK baru bisa ditandai selesai setelah pemakaian roll dicatat di menu **Produk PPF/WF** lewat **Catat Pemakaian**.',
                     '**Cetak PDF** menghasilkan lembar kerja untuk ditandatangani basah. Setelah kendaraan keluar, **Cetak Ulang (Arsip)** menghasilkan salinan arsip.',
                 ],
@@ -486,7 +486,7 @@ class GuideCatalog
                 ],
                 'tips' => [
                     'Invoice hanya bisa diubah selama berstatus draft atau belum dibayar. Yang sudah Lunas atau Void tidak bisa diedit; koreksi lewat Void lalu buat invoice baru.',
-                    'Invoice adalah dokumen tagihan: tidak menghitung pajak atau PPN. Penjualan booking dicatat lewat **Catat Penjualan** (lihat panduan Penjualan).',
+                    'Invoice adalah dokumen tagihan: tidak menghitung pajak atau PPN. ' . ('Nilai penjualan booking mengikuti invoice saat booking selesai (lihat panduan Penjualan).'),
                     'Nomor invoice dibuat otomatis per toko dan hari.',
                     'Kaki invoice menampilkan nama perusahaan, NPWP, KLU, dan alamat dari menu **Profil Perusahaan** di Sistem (diisi akses penuh; NPWP 15 atau 16 angka dan disimpan dalam format baku). **Pratinjau Invoice** menunjukkan hasilnya sebelum disimpan, dan **Riwayat Perubahan** membuka siapa yang terakhir mengubahnya. Kalau kosong, hanya nama bawaan yang tampil. Invoice tetap bukan Faktur Pajak.',
                 ],
@@ -544,18 +544,19 @@ class GuideCatalog
             ],
             [
                 'id' => 'pengaturan-booking',
-                'title' => 'Pengaturan booking: Checklist QC dan Teks Aplikasi',
-                'summary' => 'Dua pengaturan yang memengaruhi alur booking dan hanya diubah akses penuh.',
-                'menus' => ['QcChecklistItemResource', 'AppSettingResource'],
+                'title' => 'Pengaturan booking: Checklist QC, Aturan Gagal Pasang, dan Teks Aplikasi',
+                'summary' => 'Pengaturan yang memengaruhi alur booking dan hanya diubah akses penuh.',
+                'menus' => ['QcChecklistItemResource', 'FailurePartRuleResource', 'AppSettingResource'],
                 'steps' => [
                     '**Checklist QC**: pilih **Layanan**, lalu tulis **Butir yang Diperiksa** sebagai pernyataan yang harus benar (mis. "Tepi film rapi dan menempel kuat"). Butir baru masuk di urutan paling akhir untuk layanannya. Untuk mengubah urutan, tekan **Urutkan Ulang** di atas daftar, seret barisnya ke posisi yang diinginkan, lalu tekan **Selesai Mengurutkan**.',
                     'Centang **Wajib Lulus** untuk butir yang menentukan: kalau butir wajib tidak lulus, Quality Check dinyatakan tidak lulus. Matikan **Dipakai** untuk berhenti memeriksa sebuah butir tanpa menghapus riwayatnya.',
+                    '**Aturan Gagal Pasang**: daftar bagian kendaraan yang boleh diajukan installer saat gagal pasang. **Perlu Persetujuan** menyalakan verifikasi leader installer dan persetujuan store manager; matikan **Dipakai** supaya sebuah bagian tidak bisa diajukan lagi. Bagian yang tidak ada di daftar (mis. spion) tidak bisa diajukan.',
                     '**Teks Aplikasi**: ubah **Isi Teks** (saat ini kebijakan pembatalan booking) yang tampil ke pelanggan. Perubahan langsung berlaku tanpa rilis aplikasi. Kunci teksnya tetap; tidak ada tambah atau hapus.',
                 ],
                 'tips' => [
                     'Perubahan Checklist QC berlaku untuk pemeriksaan berikutnya; hasil lama menyimpan salinan butirnya sendiri.',
                     'Teks kebijakan pembatalan bawaan netral ("Tidak ada biaya pembatalan"); ganti dengan aturan toko yang sebenarnya.',
-                    'Kedua menu ini hanya bisa diubah akses penuh.',
+                    'Menu pengaturan ini hanya bisa diubah akses penuh.',
                 ],
             ],
             [
@@ -593,7 +594,7 @@ class GuideCatalog
                     'Buka **Katalog Reward** dan buat reward baru. Pilih jenis **Barang/Layanan** (diproses karyawan) atau **Voucher Diskon**.',
                     'Untuk voucher, isi nominal diskon dan masa berlaku (hari sejak ditukar), lalu harga poin dan stok. Reward langsung muncul di katalog pelanggan.',
                     'Pelanggan menukar poin. Untuk voucher, kode unik (GNV-...) langsung terbit di **Voucher Saya**. Untuk barang, penukaran masuk ke **Klaim Reward** dan menunggu diproses.',
-                    'Saat pelanggan memakai voucher, pilih **Kode Voucher** di form **Catat Penjualan** pada booking (lihat panduan Penjualan). Nominal diskon dipotong dan voucher berstatus Terpakai.',
+                    'Saat pelanggan memakai voucher, pilih **Voucher** di form invoice booking (lihat panduan Penjualan). Nominal diskon mengurangi total tagihan dan voucher berstatus Terpakai saat booking selesai.',
                 ],
                 'tips' => [
                     'Voucher melekat ke akun yang menukarnya; tidak bisa dipakai di booking pelanggan lain.',
@@ -608,7 +609,7 @@ class GuideCatalog
                 'summary' => 'Aksi sensitif yang harus disetujui atasan sebelum berlaku.',
                 'menus' => ['TransactionApprovalRequestResource', 'FinanceTransactionApprovalRequestResource', 'FinanceTransactionResource', 'FinanceSettingsPage'],
                 'steps' => [
-                    'Karyawan mengajukan aksi (refund, Catat Penjualan, atau Catat Uang Muka). Pengajuan masuk ke **Persetujuan Transaksi** dengan status menunggu.',
+                    'Karyawan mengajukan refund. Pengajuan masuk ke **Persetujuan Transaksi** dengan status menunggu. Nilai penjualan dan uang muka tidak lagi diajukan di sini karena mengikuti invoice.',
                     'Atasan membuka daftar yang sesuai, memeriksa rinciannya, lalu **Setujui** atau **Tolak**.',
                     'Aksi baru dijalankan setelah disetujui. Yang ditolak tidak mengubah data apa pun.',
                 ],
@@ -636,7 +637,7 @@ class GuideCatalog
                     'Kategori nonaktif tidak muncul lagi di transaksi baru, tapi riwayat lamanya tetap utuh.',
                     'Data identik (nominal, kategori, toko, tanggal, keterangan) dari akun yang sama dalam 10 menit terakhir ditolak, untuk mencegah klik ganda. Cek daftar kalau sudah merasa mengirim.',
                     'Pengeluaran dari rekening Kas Kecil ditolak kalau nominalnya melebihi saldo kas kecil itu.',
-                    'Pencatatan nilai penjualan booking tidak dilakukan di sini; pakai Catat Penjualan (lihat panduan Penjualan).',
+                    'Nilai penjualan booking tidak dicatat di sini; nilainya mengikuti invoice (lihat panduan Penjualan).',
                     'Duplikat tidak melewati aturan lain: pengeluaran dari karyawan tetap masuk antrean persetujuan, dan data identik dalam 10 menit tetap ditolak.',
                 ],
             ],
@@ -762,13 +763,14 @@ class GuideCatalog
                 'id' => 'stok',
                 'title' => 'Stok dan Inventaris',
                 'summary' => 'Memantau stok, mengoreksi selisih, dan mencatat barang keluar atau terbuang.',
-                'menus' => ['InventoryItemResource', 'RawMaterialResource', 'ConsumableItemResource', 'StockBatchResource', 'StockOpnameResource', 'StockWriteOffResource', 'MaterialMemoResource'],
+                'menus' => ['InventoryItemResource', 'RawMaterialResource', 'SharedMaterialCycleResource', 'ConsumableItemResource', 'StockBatchResource', 'StockOpnameResource', 'StockWriteOffResource', 'MaterialMemoResource'],
                 'steps' => [
                     'Lihat posisi stok di **Produk PPF/WF** (gulungan film), **Daftar Bahan Baku**, dan **Barang Habis Pakai**, dan riwayat pergerakannya di halaman Riwayat (keluar/masuk, bahan baku, barang habis pakai).',
                     '**Batch Penerimaan** mengelompokkan barang yang masuk bersamaan, dan nomornya (BTH-tanggal-urutan) dibuat otomatis: satu import Excel, satu produk PPF/WF yang ditambahkan, atau satu **Catat Stok Masuk** bahan baku adalah satu batch. **Pemasok** dan **No. Faktur/Surat Jalan** boleh dikosongkan. Daftarnya ada di menu **Batch Penerimaan** (saring menurut Jenis PPF/WF atau Bahan Baku, Pemasok, dan tanggal), dan kolom **Batch** tampil di Produk PPF/WF serta batch bahan baku. Data lama sebelum fitur ini tidak punya batch. Nomor roll pabrik tetap diisi manual lewat **Kode Gulungan**.',
                     'Barang di **Produk PPF/WF** (kardus gulungan) berstatus Ada Stok atau Sudah Keluar. Mengeluarkannya dari gudang dicatat dengan **Catat Keluar** pada barangnya (akses penuh memilih **Toko Tujuan**; karyawan lain otomatis memakai tokonya), atau lewat scan QR di aplikasi karyawan. Gulungan terkait otomatis dialokasikan ke toko itu. **Catat Masuk** mengembalikannya ke gudang dan mengosongkan alokasinya. Tombol **Alokasi ke Toko** di Kode Gulungan hanya untuk gulungan yang belum terhubung ke barang gudang; gulungan milik barang yang masih Ada Stok dilewati.',
                     'Pengambilan atau pengembalian barang untuk pekerjaan dicatat lewat **Memo Pengambilan/Pengembalian**. Pilih barang dan jumlahnya; stok ikut berubah. Memo hanya untuk bahan baku: gulungan PPF/WF tidak lewat memo, keluar gudangnya dicatat dengan **Catat Keluar** dan pemakaiannya dengan **Catat Pemakaian** per SPK.',
-                    'Aturan pengambilan: pengambilan pertama dicatat staff gudang (memo pengajuan installer disetujui store manager dulu), lalu memo ditutup: lewat **Selesai Diserahkan** untuk memo pengajuan, atau **Tutup Memo** untuk memo langsung buatan akses penuh. Memo yang sudah ditutup terkunci. Pengambilan kedua dan seterusnya (tombol **Minta Tambahan**) harus disetujui, lalu dicatat, oleh admin atau spv finance (bukan store manager dan bukan staff gudang), kemudian ditutup lagi.',
+                    '**Bahan Pakai Bersama** untuk bahan yang tidak bisa diambil sedikit-sedikit dan pemakaiannya per mobil tidak pasti (tabung semprot, clay): nyalakan pilihannya di **Daftar Bahan Baku**. Stok tetap per kemasan. Installer mencentang bahan itu di SPK tiap pekerjaan yang memakainya. Menu **Siklus Kemasan** menampilkan satu kemasan melayani berapa **Booking Dilayani** sampai **Habis**, dan **Biaya per Booking** (biaya kemasan dibagi jumlah booking). Kemasan dianggap habis dengan dua cara: otomatis saat kemasan berikutnya diambil lewat memo, atau manual lewat aksi **Tandai Habis** di baris siklus (untuk kemasan yang sudah habis padahal kemasan berikutnya belum diambil). Siklus yang sudah ditandai habis tidak bisa dibuka lagi; kalau salah, koreksi lewat memonya. **Lihat Booking** menampilkan booking apa saja yang dilayani kemasan itu.',
+                    'Aturan pengambilan: pengambilan pertama dicatat staff gudang atau admin (memo pengajuan installer disetujui store manager dulu), lalu memo ditutup: lewat **Selesai Diserahkan** untuk memo pengajuan, atau **Tutup Memo** untuk memo langsung buatan akses penuh. Memo yang sudah ditutup terkunci. Pengambilan kedua dan seterusnya (tombol **Minta Tambahan**) memakai alur yang sama: disetujui store manager, lalu dicatat dan diserahkan staff gudang atau admin, kemudian ditutup lagi.',
                     'Memo dibuat dari SPK: di halaman SPK, tombol **Buat Memo Barang** membuka form memo yang sudah terisi nomor SPK, kendaraan, dan toko. Di form memo, cari SPK-nya di **SPK Terkait**; kalau tidak ada di daftar, ketik nomornya di **SPK No**. Memo yang tertaut tampil di halaman Lihat SPK.',
                     'Barang rusak, kedaluwarsa, atau hilang dicatat lewat **Catat Stok Terbuang** dengan alasan; untuk alasan **Hilang** dan **Lainnya**, catatan wajib diisi. Stok berkurang (alasan Kedaluwarsa mengurangi batch yang sudah lewat masa pakainya lebih dulu) dan jejaknya tercatat di menu **Stok Terbuang**, lengkap dengan ringkasan bulan ini. Nilai kerugian hanya terlihat oleh akses penuh atau pemegang izin Lihat. Salah catat dibatalkan akses penuh lewat tombol **Batalkan** (alasan wajib): stok dipulihkan, jurnal dibalik kalau ada, dan barisnya tetap tersimpan bertanda Dibatalkan. Di aplikasi karyawan, daftar Stok Terbuang dibuka dari ikon tempat sampah di layar riwayat bahan atau barang.',
                     'Hitung fisik berkala lewat **Stok Opname**, dalam dua tahap. Tahap 1: karyawan berizin Tambah menekan **Buat Sesi Stok Opname** (atau **Import Hasil Hitung** dari lembar Excel yang diunduh lewat **Download Lembar Hitung**) dan mengisi **Hasil Hitung Fisik**; stok sistem sengaja tidak ditampilkan (hitung buta) dan stok BELUM berubah, sesi tersimpan sebagai draf. Selisih besar wajib diberi **Catatan**. Tahap 2: akses penuh meninjau selisih di halaman sesi lalu menekan **Terapkan**; selisih diterapkan ke stok terkini, jadi barang yang keluar atau masuk setelah dihitung tidak merusak hasilnya. Draf yang tidak jadi dipakai dibuang lewat **Buang Draf**. Sesi yang sudah diterapkan tidak dibatalkan, tapi dikoreksi dengan menghitung ulang. Tanggal opname tidak boleh di masa depan. Di aplikasi karyawan, layar **Hitung** (ikon papan di menu Bahan Baku dan Barang Habis Pakai) mengirim hasil hitung sebagai draf yang sama, dan daftar sesinya ada di ikon daftar.',
@@ -878,9 +880,9 @@ class GuideCatalog
                 'steps' => [
                     'Cari pelanggan di **Daftar Pelanggan** lewat **Nama**, **Email**, atau **No. WhatsApp**. Kolom **Jumlah Booking** dan **Jumlah Garansi** memberi gambaran riwayatnya; **Setuju Promo** menunjukkan apakah ia bersedia menerima promosi.',
                     'Data tambahan seperti **Jenis Kelamin** dan **Alamat** diisi admin lewat aksi **Data Pribadi** di daftar.',
-                    '**Grup Pelanggan** mengelompokkan pelanggan untuk harga khusus produk. Buat grup dengan **Nama Grup**, **Deskripsi (opsional)**, dan **Urutan** (angka kecil tampil lebih dulu). **Diskon (%)** memotong harga normal produk bagi pelanggan grup itu; produk yang punya harga khusus (tab **Harga Khusus Produk** di halaman grup) memakai harga khusus, bukan diskon. Harga ini juga menjadi harga acuan saat Catat Penjualan, jadi diskon grup tidak dihitung sebagai negosiasi. Nonaktifkan grup supaya tidak muncul sebagai pilihan baru tanpa mengubah pelanggan yang sudah memakainya; grup yang masih dipakai pelanggan tidak bisa dihapus.',
+                    '**Grup Pelanggan** mengelompokkan pelanggan untuk harga khusus produk. Buat grup dengan **Nama Grup**, **Deskripsi (opsional)**, dan **Urutan** (angka kecil tampil lebih dulu). **Diskon (%)** memotong harga normal produk bagi pelanggan grup itu; produk yang punya harga khusus (tab **Harga Khusus Produk** di halaman grup) memakai harga khusus, bukan diskon. Nonaktifkan grup supaya tidak muncul sebagai pilihan baru tanpa mengubah pelanggan yang sudah memakainya; grup yang masih dipakai pelanggan tidak bisa dihapus.',
                     'Masukkan banyak pelanggan sekaligus ke grup: cari atau saring dulu, pilih beberapa baris, lalu **Atur Grup Pelanggan**; untuk satu pelanggan pakai aksi **Atur Grup** di barisnya. Kolom **Grup** dan filter **Grup Pelanggan** membantu menyaring. **Ubah No. WhatsApp** mengoreksi nomor yang salah ketik (email tidak bisa diubah admin). Halaman **Lihat** pelanggan menampilkan **Riwayat Booking** dan **Riwayat Garansi**.',
-                    'Pelanggan datang lewat ajakan teman atau mitra? Pakai **Set Referral**. Ini hanya penanda; poin baru diberikan lewat Catat Penjualan di Booking setelah pelanggan itu booking dan selesai.',
+                    'Pelanggan datang lewat ajakan teman atau mitra? Pakai **Set Referral**. Ini hanya penanda; poin baru diberikan saat booking pelanggan itu selesai dan invoice-nya sudah terbit.',
                     'Daftar bisa diunduh lewat **Export Excel**.',
                     'Penghapusan memakai **Hapus**: nama, email, dan nomor WhatsApp dihapus PERMANEN (dianonimkan) dan tidak bisa dipulihkan, sedangkan riwayat booking dan garansi tetap tersimpan tanpa identitas. Lakukan hanya atas permintaan pelanggan atau kebijakan perusahaan.',
                 ],
@@ -931,7 +933,7 @@ class GuideCatalog
                 'steps' => [
                     '**Laporan Penjualan** dihitung dari **invoice**, bukan dari booking: yang masuk adalah invoice berstatus **Belum Lunas** dan **Lunas**, menurut **tanggal terbit**; **Draf** dan **Void** tidak dihitung. Nilai penjualannya adalah **Total Tagihan**, dan **Terbayar** serta **Sisa Tagihan** ditampilkan terpisah. Kelompokkan per hari, minggu, atau bulan, lalu klik nomor invoice di daftar untuk membukanya.',
                     'Cara umum: pilih rentang lewat **Periode Cepat** atau **Dari** dan **Sampai**, lalu **Toko** atau **Toko** kalau tersedia. Karyawan toko hanya melihat tokonya; pilihan toko khusus akses penuh. Hampir semua laporan bisa diunduh lewat **Export ke Excel** atau **Export ke PDF**.',
-                    'Penjualan dihitung dari booking yang penjualannya sudah diproses lewat Catat Penjualan (tanggal penjualannya tercatat). Booking yang selesai tapi belum diproses tidak ikut; **Ringkasan Penjualan** menampilkan peringatan jumlah booking seperti itu dengan tautan langsung ke daftarnya.',
+                    'Penjualan dihitung dari booking selesai yang invoice-nya sudah diterbitkan (tanggal penjualannya tercatat). Booking yang selesai tapi invoice-nya belum terbit tidak ikut; **Ringkasan Penjualan** menampilkan peringatan jumlah booking seperti itu dengan tautan langsung ke daftarnya.',
                     '**Ringkasan Penjualan** menyusun penjualan kotor, biaya promosi (voucher dan promo total pembelian), pengembalian, sampai penjualan bersih; nominal penjualan kotor sudah setelah potongan promo. Pakai **Bandingkan Dengan** (periode sebelumnya yang sama panjang, atau periode yang sama tahun lalu) untuk melihat naik turunnya.',
                     '**Penjualan Per Periode** menampilkan satu baris per periode untuk melihat tren; atur dengan **Kelompokkan Per** (bawaannya Bulanan; bisa Harian atau Mingguan). Nyalakan **Sembunyikan periode tanpa transaksi** untuk memangkas baris kosong. Kolomnya: **Transaksi**, **Penjualan**, ' . (config('features.finance') ? '**Diterima**, **Piutang**, ' : '') . '**Pengembalian**, dan **Komisi**, dengan baris Total di bawahnya.',
                     '**Penjualan Outlet** membandingkan toko: **Penjualan (bersih)**, **Pengembalian**, ' . (config('features.finance') ? '**Rata-rata/Transaksi**, dan **Piutang** per outlet' : 'dan **Rata-rata/Transaksi** per outlet') . ', dengan baris Total di bawahnya. Outlet nonaktif hanya tampil kalau punya transaksi pada rentang itu.',
@@ -950,7 +952,7 @@ class GuideCatalog
                 'id' => 'laporan-operasional',
                 'title' => 'Laporan reservasi, kapasitas, durasi kerja, dan nomor seri',
                 'summary' => 'Membaca jadwal dan kapasitas toko, kecepatan konfirmasi, durasi pengerjaan, dan jejak pemakaian gulungan film.',
-                'menus' => ['ReservationReport', 'ReservationUtilizationReport', 'BookingServiceLevelReport', 'JobDurationReport', 'JobDurationByServiceReport', 'FixedCommissionReport', 'SerialNumberReport'],
+                'menus' => ['ReservationReport', 'ReservationUtilizationReport', 'BookingServiceLevelReport', 'JobDurationReport', 'JobDurationByServiceReport', 'FixedCommissionReport', 'SerialNumberReport', 'MonthlyJobReport'],
                 'steps' => [
                     '**Laporan Reservasi** mendaftar jadwal pemasangan berdasarkan **Tanggal Diinginkan**, termasuk yang masih menunggu konfirmasi dan belum tentu menjadi pendapatan. Saring dengan **Status**, **Periode Cepat**, dan **Toko**.',
                     '**Laporan Reservasi & Utilisasi** menghitung per toko: **Kapasitas/Hari**, **Total Kapasitas**, **Terpakai**, **Kosong**, **Dibatalkan**, **Tingkat Pembatalan**, dan **Utilisasi**. Kapasitas diambil dari pengaturan toko di Toko/Dealer.',
@@ -958,6 +960,7 @@ class GuideCatalog
                     '**Proses Order** menampilkan durasi tiap pekerjaan (satu SPK) dengan **Installer** dan **Jenis Layanan**. **Proses Produk** merangkumnya per jenis layanan: **Jumlah Job**, **Rata-rata**, **Tercepat**, dan **Terlama**. Dipakai untuk menilai waktu standar, bukan untuk menghitung komisi.',
                     '**Komisi Tetap** menampilkan komisi installer per periode: **Jumlah Pekerjaan**, **Penjualan**, **Skema Tarif**, dan **Total Komisi**. Komisi Ginnva berupa nominal tetap per pekerjaan; komisi bertingkat berdasarkan volume tidak ada. Nominal komisi diatur di data Installer.',
                     '**Laporan Serial Number** menelusuri gulungan film PPF dan kaca film: **Kode Serial**, **Produk**, **Panjang Total**, **Sisa Panjang**, tanggal alokasi dan habis, dan riwayat **Meter Dipakai** per pemakaian. Saring dengan **Status**.',
+                    '**Laporan Bulanan** meng-Export satu file Excel berisi tiga sheet dengan kunci **No Booking**: **Pekerjaan** (satu baris per booking), **Bahan** (satu baris per barang atau pemakaian roll, termasuk bahan terbuang karena gagal pasang), dan **Pembayaran**. Pilih **Bulan** dan **Acuan bulan** (tanggal selesai atau tanggal masuk SPK); kedua tanggal tetap tampil di tiap baris. Hanya booking yang sudah Selesai.',
                 ],
                 'tips' => [
                     'Ubah kapasitas dan jumlah slot di Toko/Dealer; laporan kapasitas tidak berarti kalau angkanya belum diisi.',
@@ -1084,7 +1087,7 @@ class GuideCatalog
                 'steps' => [
                     'Karyawan menekan **Absen Masuk** saat tiba dan **Absen Keluar** saat pulang di aplikasi karyawan. Absen memakai lokasi dan hanya bisa dilakukan di dalam radius toko (diatur di form Toko).',
                     'Karyawan yang belum bisa memakai aplikasi karyawan (mis. iPhone) bisa absen lewat **Absen Saya** di panel: ambil foto selfie, lalu tekan **Absen Masuk** atau **Absen Keluar** dan izinkan lokasi. Aturan radius toko dan selfie sama dengan aplikasi. Menu ini muncul kalau admin mencentang **Absen Saya** di Hak Akses pengguna itu.',
-                    'Halaman **Absen Saya** juga menjadi pintu masuk fitur karyawan bagi pengguna tanpa aplikasi, dengan tiga tab: **Absen**, **Pengajuan**, dan **Riwayat**. Di tab **Pengajuan** tersedia **Ajukan Izin / Cuti / Sakit** (jatah cuti tahun ini tampil di atasnya; sakit boleh susulan beberapa hari, izin dan cuti sebelum hari H, dan lampiran seperti surat dokter boleh diunggah), **Ajukan Izin Sebagian Hari** (terlambat masuk, keluar lingkungan kantor, atau pulang cepat), **Ajukan Dinas Luar** (sehari penuh, atau sebagian hari dengan jam mulai dan selesai), dan **Ajukan Koreksi Absensi** (isi minimal salah satu jam dan alasannya). Aturannya sama dengan aplikasi karyawan, dan pengajuan yang masih menunggu bisa dibatalkan dari daftar di bawah tiap tombol. Tab **Riwayat** menampilkan absensi sendiri per bulan beserta total telat dan pulang cepat, dan baris yang Alpha atau tidak lengkap punya tombol **Ajukan Koreksi**. Cukup hak **Absen Saya**: karyawan tidak perlu dicentang di menu Izin & Cuti, Dinas Luar, atau Koreksi Absensi, dan tidak melihat menu itu. Foto awal dan foto akhir dinas luar dikirim lewat tautan di baris pengajuan yang sudah disetujui.',
+                    'Halaman **Absen Saya** juga menjadi pintu masuk fitur karyawan bagi pengguna tanpa aplikasi, dengan tiga tab: **Absen**, **Pengajuan**, dan **Riwayat**. Di tab **Pengajuan** tersedia **Ajukan Izin / Cuti / Sakit** (jatah cuti tahun ini tampil di atasnya; izin dan cuti boleh diajukan untuk tanggal yang sudah lewat dan diperiksa atasan, sakit hanya sampai sehari sesudahnya, dan lampiran seperti surat dokter boleh diunggah), **Ajukan Izin Sebagian Hari** (terlambat masuk, keluar lingkungan kantor, atau pulang cepat), **Ajukan Dinas Luar** (sehari penuh, atau sebagian hari dengan jam mulai dan selesai), dan **Ajukan Koreksi Absensi** (isi minimal salah satu jam dan alasannya). Aturannya sama dengan aplikasi karyawan, dan pengajuan yang masih menunggu bisa dibatalkan dari daftar di bawah tiap tombol. Tab **Riwayat** menampilkan absensi sendiri per bulan beserta total telat dan pulang cepat, dan baris yang Alpha atau tidak lengkap punya tombol **Ajukan Koreksi**. Cukup hak **Absen Saya**: karyawan tidak perlu dicentang di menu Izin & Cuti, Dinas Luar, atau Koreksi Absensi, dan tidak melihat menu itu. Foto awal dan foto akhir dinas luar dikirim lewat tautan di baris pengajuan yang sudah disetujui.',
                     'Karyawan baru yang absensinya belum diwajibkan: isi **Mulai Wajib Absen** di form karyawan. Sebelum tanggal itu tidak ada Alpha otomatis, pengingat belum absen, atau potongan Alpha di Payroll. Kosong berarti wajib sejak **Tanggal Mulai Kerja**.',
                     'Keterlambatan dihitung dari jam buka toko, dengan toleransi keterlambatan yang diatur di form Toko. Semua karyawan mengikuti jam buka toko; Ginnva tidak memakai shift.',
                     'Kalau karyawan lupa absen, ia mengajukan koreksi di aplikasi karyawan; atasan menyetujui atau menolak di menu **Koreksi Absensi**.',
@@ -1376,7 +1379,7 @@ class GuideCatalog
                     'Absensi: koreksi absensi karyawan tokonya diputuskan di menu **Koreksi Absensi** di panel dengan **Setujui** atau **Tolak**. Koreksi yang diajukan sendiri tidak bisa disetujui sendiri. Izin dan cuti tokonya juga diputuskan di menu **Izin & Cuti** (kecuali milik sendiri).',
                     'Keuangan di aplikasi: layar **Keuangan** menampilkan Saldo Kas, ringkasan hari ini (pengeluaran tercatat), dan piutang lewat jatuh tempo. Catat pengeluaran lewat **Catat Pengeluaran** dan hitung kas laci lewat **Hitung Kas**. Pengajuan pengeluaran dari karyawan tokonya muncul di **Persetujuan Pengeluaran**; tekan **Setujui** atau **Tolak Pengajuan**. Pengajuan sendiri langsung naik ke direksi.',
                     'Batas persetujuan pengeluaran: secara bawaan setelah Store Manager setuju, pengajuan tetap naik ke direksi. Kalau akses penuh mengisi batas di **Pengaturan Keuangan**, pengeluaran sampai nominal itu langsung dicatat setelah Store Manager menyetujuinya. Pengajuan sendiri tidak boleh disetujui sendiri.',
-                    'Refund dan Catat Penjualan: bisa diajukan, tapi baru berlaku setelah akses penuh menyetujuinya di **Persetujuan Transaksi**. Yang terlihat hanya pengajuan tokonya.',
+                    'Refund: bisa diajukan, tapi baru berlaku setelah akses penuh menyetujuinya di **Persetujuan Transaksi**. Yang terlihat hanya pengajuan tokonya.',
                 ],
                 'tips' => [
                     'Semua keputusan tercatat di Riwayat Aktivitas dengan nama dan waktu.',
@@ -1435,13 +1438,13 @@ class GuideCatalog
                     'Admin/kasir toko adalah karyawan toko tanpa jabatan khusus: akun dengan menu Booking atau Invoice yang dicentang admin. Yang terlihat dibatasi ke toko sendiri, dan di chat booking nama tampil sebagai "Admin Toko" diikuti nama tokonya. Panduan ini muncul bagi akun yang menu Booking atau Invoice-nya dicentang eksplisit.',
                     'Pesanan masuk: booking dari aplikasi muncul sebagai Pending. Pelanggan dari WhatsApp, telepon, atau yang datang langsung dibuatkan booking-nya di panel (pilih layanan; Detailing dan Premium Wash wajib memilih jam; tanggal yang penuh atau toko libur tidak bisa dipilih). Respons booking Pending dalam batas jam yang ditetapkan sistem; pengingat otomatis dikirim kalau ada yang tertunda. Calon pelanggan yang meminta penawaran masuk di Quotation (Lead): hubungi, catat, dan tetapkan hasilnya.',
                     'Hari pelaksanaan: pantau status booking toko dan jawab pesan pelanggan di chat booking kalau punya akses menu Booking. Penugasan installer, Quality Check, dan serah terima dipegang Leader atau Store Manager (lihat panduan Booking).',
-                    'Setelah booking **Completed**, catat penjualannya lewat **Catat Penjualan**: isi rincian harga per layanan, nominal transaksi, pembayaran yang diterima, voucher, promo, dan kode referral. Karena bukan akses penuh, pengajuannya MENUNGGU persetujuan akses penuh dan belum berlaku sampai disetujui.',
-                    'Uang muka dicatat lewat **Catat Uang Muka (DP)** dan sisa yang tidak terpakai dikembalikan lewat **Kembalikan Sisa DP**. Sisa tagihan yang belum dibayar tampil sebagai Belum Lunas di booking; pelunasannya dibukukan di Accurate. Pelanggan yang meminta dokumen tagihan dibuatkan **Invoice**.',
-                    'Refund diajukan lewat **Proses Refund** pada booking; seperti Catat Penjualan, refund dari karyawan toko menunggu persetujuan akses penuh.',
+                    'Penjualan booking mengikuti **Invoice** yang diterbitkan spv finance di panel (harga, voucher, dan kode referral diisi di sana). Booking baru tidak bisa **Completed** sebelum invoice terbit.',
+                    'Uang muka dan pelunasan dicatat spv finance di invoice lewat **Catat Pembayaran**. Sisa tagihan yang belum dibayar tampil di tab **Piutang** pada daftar invoice; pembukuannya dilakukan di Accurate.',
+                    'Refund diajukan lewat **Proses Refund** pada booking; refund dari karyawan toko menunggu persetujuan akses penuh.',
                     'Yang TIDAK bisa dilakukan, karena sengaja dibatasi: membatalkan booking, menandai pelanggan tidak datang, dan mengoreksi tahap (Store Manager atau akses penuh), dan menghapus data. Di panel, hak Void (pembatalan) dan Hapus bisa diberikan admin sebagai hak tambahan di Hak Akses Detail. Kalau tombolnya tidak muncul, minta Store Manager.',
                 ],
                 'tips' => [
-                    'Salah mengisi Catat Penjualan? Pengajuan yang masih menunggu belum berlaku; hubungi akses penuh sebelum disetujui.',
+                    'Salah mengisi invoice? Hubungi spv finance atau akses penuh; invoice yang sudah terbit hanya bisa diubah akses penuh.',
                     'Panduan menu per menu ada di Booking: dari masuk sampai selesai, Penjualan, Invoice, Quotation (Lead), dan Approval.',
                 ],
             ],
@@ -1478,7 +1481,7 @@ class GuideCatalog
                     '**Booking** menampilkan Booking Hari Ini, Garansi Aktif, Menunggu Review QA, Garansi Hampir Kedaluwarsa, dan Quotation Baru (7 Hari). Grafik di bawahnya: Tren Pendapatan Harian (bulan ini dibanding bulan lalu), Pendapatan per Kategori dan per Metode Pembayaran (bulan ini), Tren Pengajuan Garansi, Garansi per Toko, Tren Quotation, Grafik Jenis Order, dan Grafik Penjualan Outlet.',
                     '**Dashboard Penjualan** (menu terpisah; perlu dicentang di Akses Menu karena memuat omzet) bisa diatur dengan tombol **Harian**, **Mingguan**, atau **Bulanan**, ditambah panah tanggal dan **Lompat ke**. Akses penuh juga bisa memilih toko. Badge persentase di tiap angka membandingkan dengan periode sebelumnya yang sama panjang.',
                     'Angka utamanya: **Total Penjualan** (bersih, yaitu penjualan tercatat dikurangi pengembalian), ' . (config('features.finance') ? '**Penjualan Belum Dibayar (Piutang)**, **Penjualan Terbayar**, ' : '') . '**Transaksi**, **Penjualan per Transaksi**, **Produk Terjual**, dan **Produk per Transaksi**. Di bawahnya **Indikator Penjualan** (Transaksi Multi-Layanan, Pelanggan Kembali, Potongan Diberikan), penjualan per jenis layanan dan per toko, **Akumulasi dari Awal Bulan** dan **Proyeksi Bulan Ini** (selalu bulan berjalan, tidak mengikuti periode yang dipilih), dan **Ranking Installer**.',
-                    'Kalau muncul peringatan kuning "booking sudah selesai tapi belum diproses ke pendapatan", nominalnya belum masuk angka. Proses dulu lewat Catat Penjualan (lihat panduan Penjualan). Untuk rincian dan export pakai tautan Lihat & Export di Ringkasan Penjualan, yang membawa rentang tanggal yang sama.',
+                    'Kalau muncul peringatan kuning "booking sudah selesai tapi belum diproses ke pendapatan", nominalnya belum masuk angka. Terbitkan dulu invoice booking itu (lihat panduan Penjualan). Untuk rincian dan export pakai tautan Lihat & Export di Ringkasan Penjualan, yang membawa rentang tanggal yang sama.',
                 ],
                 'tips' => [
                     'Dashboard memperbarui angka saat halaman dibuka atau filter diubah, tidak terus-menerus; muat ulang halaman untuk data terbaru.',

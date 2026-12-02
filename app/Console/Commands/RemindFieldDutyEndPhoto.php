@@ -65,13 +65,16 @@ class RemindFieldDutyEndPhoto extends Command
             }
 
             $both = blank($request->location_photo);
+            // Konsekuensi disebut sesuai aturan yang berlaku: foto awal selalu wajib, foto akhir baru wajib bila saklarnya menyala (audit 2026-11-30;
+            // sebelumnya pesannya selalu mengaku foto akhir menentukan kehadiran, padahal belum).
+            $endRequired = (bool) config('features.field_duty_end_photo_required');
 
             app(StaffNotifier::class)->toUsers(
                 [$request->user_id],
                 $both ? 'Jangan Lupa Foto Dinas Luar' : 'Jangan Lupa Foto Akhir Dinas',
                 $both
-                    ? 'Foto awal dan foto akhir dinas luar belum dikirim. Kirim dari layar Dinas Luar sebelum dinas selesai; tanpa foto, dinas sehari penuh tidak dihitung hadir.'
-                    : 'Dinas luar Anda hampir selesai. Kirim foto akhir dari layar Dinas Luar, pastikan GPS nyala; tanpa foto, dinas sehari penuh tidak dihitung hadir.',
+                    ? 'Foto awal dan foto akhir dinas luar belum dikirim. Kirim dari layar Dinas Luar sebelum dinas selesai; tanpa foto awal, dinas sehari penuh tidak dihitung hadir.'
+                    : 'Dinas luar hampir selesai. Kirim foto akhir dari layar Dinas Luar, pastikan GPS nyala' . ($endRequired ? '; tanpa foto akhir, dinas sehari penuh tidak dihitung hadir.' : '.'),
                 color: 'warning',
             );
             $reminded++;

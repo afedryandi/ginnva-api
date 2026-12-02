@@ -109,6 +109,17 @@ class BookingFilamentSmokeTest extends TestCase
         Livewire::test(EditBooking::class, ['record' => $this->confirmed->getKey()])->assertSuccessful();
     }
 
+    public function test_the_booking_can_be_printed_as_pdf_from_the_list_and_the_view_page(): void
+    {
+        Livewire::test(ListBookings::class)
+            ->callTableAction('print_booking', $this->confirmed)
+            ->assertFileDownloaded('Booking-' . str_replace(['/', ' '], '-', $this->confirmed->booking_number) . '.pdf');
+
+        Livewire::test(ViewBooking::class, ['record' => $this->confirmed->getKey()])
+            ->callAction('cetakBooking')
+            ->assertFileDownloaded('Booking-' . str_replace(['/', ' '], '-', $this->confirmed->booking_number) . '.pdf');
+    }
+
     public function test_booking_create_page_renders(): void
     {
         Livewire::test(CreateBooking::class)->assertSuccessful();
@@ -190,5 +201,30 @@ class BookingFilamentSmokeTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame('D 99 XY', $booking->fresh()->vehicle_plate);
+    }
+
+    public function test_the_admin_panel_cannot_confirm_a_booking_that_has_an_open_reschedule_request(): void
+    {
+        $pending = Booking::where('status', 'pending')->whereHas('rescheduleRequests', fn ($q) => $q->where('status', 'pending'))->firstOrFail();
+
+        Livewire::test(EditBooking::class, ['record' => $pending->getKey()])
+            ->fillForm(['status' => 'confirmed'])
+            ->call('save')
+            ->assertNotified('Ada pengajuan jadwal ulang');
+
+        $this->assertSame('pending', $pending->fresh()->status, 'Konfirmasi dari panel diblokir selama pengajuan jadwal ulang belum diputuskan.');
+
+        // Jalur lain (kode) juga dijaga di model.
+        try {
+            $pending->update(['status' => 'confirmed']);
+            $this->fail('Model harus menolak konfirmasi.');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('jadwal ulang', $e->getMessage());
+        }
+
+        // Setelah pengajuannya diputuskan, konfirmasi lewat model diizinkan.
+        $pending->rescheduleRequests()->where('status', 'pending')->update(['status' => 'rejected']);
+        $pending->fresh()->update(['status' => 'confirmed']);
+        $this->assertSame('confirmed', $pending->fresh()->status);
     }
 }

@@ -57,6 +57,70 @@ class InvoiceResource extends Resource
             && (auth()->user()?->hasModuleAction(static::class, 'create', true) ?? false);
     }
 
+    /** Isian "Catat Pembayaran": jenis (Uang Muka atau Pelunasan), metode, nominal, tanggal, dan catatan (Fase 3, 2026-11-28). */
+    public static function paymentFormFields(Invoice $record): array
+    {
+        return [
+            Forms\Components\Select::make('type')
+                ->label('Jenis')
+                ->options(\App\Models\InvoicePayment::TYPES)
+                ->default(fn () => $record->status === 'draft' || (float) $record->amount_paid <= 0 ? 'dp' : 'settlement')
+                ->required()
+                ->native(false),
+            Forms\Components\Select::make('method')
+                ->label('Metode')
+                ->options(\App\Models\Booking::PAYMENT_METHOD_LABELS)
+                ->default('transfer')
+                ->required()
+                ->native(false),
+            Forms\Components\TextInput::make('amount')
+                ->label('Nominal')
+                ->numeric()
+                ->minValue(0.01)
+                ->required()
+                ->prefix('Rp')
+                ->helperText('Sisa tagihan saat ini: Rp' . number_format($record->remainingAmount(), 0, ',', '.')),
+            Forms\Components\DatePicker::make('paid_at')
+                ->label('Tanggal Bayar')
+                ->default(now())
+                ->maxDate(now())
+                ->required(),
+            Forms\Components\TextInput::make('notes')->label('Catatan (opsional)')->maxLength(500),
+        ];
+    }
+
+    /** Menjalankan "Catat Pembayaran" dan memberi tahu hasilnya; true bila berhasil. */
+    public static function recordPaymentFromForm(Invoice $record, array $data): bool
+    {
+        try {
+            app(InvoiceService::class)->addPayment($record, $data['type'], $data['method'], (float) $data['amount'], $data['paid_at'] ?? null, $data['notes'] ?? null, auth()->id());
+        } catch (RuntimeException $e) {
+            Notification::make()->title('Gagal')->body($e->getMessage())->danger()->send();
+
+            return false;
+        }
+
+        Notification::make()->title('Pembayaran dicatat.')->success()->send();
+
+        return true;
+    }
+
+    /** Menerbitkan invoice draf (Draf menjadi Belum Lunas); true bila berhasil. */
+    public static function issueInvoice(Invoice $record): bool
+    {
+        try {
+            app(InvoiceService::class)->issue($record);
+        } catch (RuntimeException $e) {
+            Notification::make()->title('Gagal')->body($e->getMessage())->danger()->send();
+
+            return false;
+        }
+
+        Notification::make()->title('Invoice diterbitkan.')->success()->send();
+
+        return true;
+    }
+
     public static function canEdit($record): bool
     {
         return static::canViewAny()
@@ -201,6 +265,15 @@ class InvoiceResource extends Resource
                         ->email()
                         ->maxLength(255),
 
+                    Forms\Components\TextInput::make('vehicle_plate')
+                        ->label('Plat Nomor')
+                        ->maxLength(20)
+                        ->dehydrateStateUsing(fn (?string $state) => \App\Support\VehicleFormat::normalizePlate($state)),
+
+                    Forms\Components\TextInput::make('vehicle_name')
+                        ->label('Kendaraan')
+                        ->maxLength(160),
+
                     Forms\Components\Textarea::make('billing_address')
                         ->label('Alamat Penagihan')
                         ->rows(2),
@@ -260,13 +333,23 @@ class InvoiceResource extends Resource
                                 ->label('Harga')
                                 ->numeric()
                                 ->prefix('Rp')
-                                ->required(),
+                                ->required()
+                                ->columnSpan(['default' => 1, 'md' => 2]),
 
                             Forms\Components\TextInput::make('discount_percent')
                                 ->label('Diskon')
                                 ->numeric()
                                 ->suffix('%')
-                                ->default(0),
+                                ->default(0)
+                                ->columnSpan(['default' => 1, 'md' => 2]),
+
+                            Forms\Components\Select::make('service_type')
+                                ->label('Jenis Layanan')
+                                ->options(\App\Models\BookingSaleLine::SERVICE_TYPES)
+                                ->native(false)
+                                ->placeholder('Pilih jenis layanan')
+                                ->helperText('Dasar pembagian pendapatan per jenis layanan.')
+                                ->columnSpan(['default' => 2, 'md' => 2]),
 
                             Forms\Components\TextInput::make('note')
                                 ->label('Keterangan baris (opsional)')
@@ -298,7 +381,8 @@ class InvoiceResource extends Resource
                             };
                             $shipping = (float) $get('shipping_cost');
                             $other = (float) $get('other_cost');
-                            $total = max(0, $subtotal - $discount + $shipping + $other);
+                            $voucher = $get('voucher_claim_id') ? (float) (\App\Models\VoucherClaim::with('voucher:id,discount_amount')->find($get('voucher_claim_id'))?->faceValue() ?? 0) : 0.0;
+                            $total = max(0, $subtotal - $discount - $voucher + $shipping + $other);
                             $rp = fn (float $n) => 'Rp' . number_format($n, 0, ',', '.');
 
                             $row = fn (string $label, string $value, bool $strong = false) => '<div style="display:flex;justify-content:space-between;gap:1rem;padding:.35rem 0;'
@@ -347,6 +431,48 @@ class InvoiceResource extends Resource
                         ->prefix('Rp')
                         ->default(0)
                         ->live(onBlur: true),
+
+                    Forms\Components\Select::make('voucher_claim_id')
+                        ->label('Voucher (opsional)')
+                        ->native(false)
+                        ->searchable()
+                        ->live()
+                        ->placeholder('Tanpa voucher')
+                        ->options(function (Forms\Get $get, ?Invoice $record) {
+                            $customerId = $get('customer_id');
+                            $phone = $get('customer_phone');
+                            $selectedClaimId = $get('voucher_claim_id');
+
+                            return \App\Models\VoucherClaim::query()
+                                ->with('voucher:id,name,discount_amount')
+                                ->where(function ($q) use ($customerId, $phone, $record, $selectedClaimId) {
+                                    $q->where('status', 'active')
+                                        ->where(fn ($inner) => $inner
+                                            ->when($customerId, fn ($w) => $w->orWhere('customer_id', $customerId))
+                                            ->when($phone, fn ($w) => $w->orWhere('walkin_phone', $phone)));
+                                    if ($record?->voucher_claim_id) {
+                                        $q->orWhere('id', $record->voucher_claim_id);
+                                    }
+                                    // Voucher yang terisi dari booking harus tetap tampil di pilihan.
+                                    if ($selectedClaimId) {
+                                        $q->orWhere('id', $selectedClaimId);
+                                    }
+                                })
+                                ->get()
+                                ->mapWithKeys(fn ($claim) => [$claim->id => $claim->code . ' · ' . $claim->displayName() . ' (Rp' . number_format($claim->faceValue(), 0, ',', '.') . ')'])
+                                ->all();
+                        })
+                        ->helperText('Hanya voucher aktif milik pelanggan ini. Potongan mengurangi total tagihan; voucher baru ditandai terpakai saat booking selesai.'),
+
+                    Forms\Components\TextInput::make('referral_code')
+                        ->label('Kode Referral Partner (opsional)')
+                        ->maxLength(50)
+                        ->helperText('Poin diberikan ke partner pemilik kode saat booking selesai.'),
+
+                    Forms\Components\Select::make('vehicle_size')
+                        ->label('Ukuran Kendaraan (opsional)')
+                        ->options(array_combine(\App\Services\PriceCalculator::VEHICLE_SIZES, \App\Services\PriceCalculator::VEHICLE_SIZES))
+                        ->native(false),
 
                     Forms\Components\Textarea::make('notes')
                         ->label('Keterangan')
@@ -490,6 +616,17 @@ class InvoiceResource extends Resource
                 // total penuh), tidak ada cara mencatat pembayaran
                 // bertahap/DP padahal skema data (amount_paid) sudah
                 // mendukungnya. Lihat InvoiceService::recordPayment().
+                Tables\Actions\Action::make('issue')
+                    ->label('Terbitkan')
+                    ->icon('heroicon-o-paper-airplane')
+                    ->color('success')
+                    ->iconButton()
+                    ->tooltip('Terbitkan invoice')
+                    ->visible(fn (Invoice $r) => $r->status === 'draft')
+                    ->requiresConfirmation()
+                    ->modalDescription('Invoice menjadi Belum Lunas. Pastikan harga sudah diisi.')
+                    ->action(fn (Invoice $r) => static::issueInvoice($r)),
+
                 Tables\Actions\Action::make('record_payment')
                     ->label('Catat Pembayaran')
                     ->icon('heroicon-o-banknotes')
@@ -497,26 +634,8 @@ class InvoiceResource extends Resource
                     ->iconButton()
                     ->tooltip('Catat Pembayaran')
                     ->visible(fn (Invoice $r) => in_array($r->status, ['draft', 'unpaid'], true))
-                    ->form([
-                        Forms\Components\TextInput::make('amount')
-                            ->label('Nominal Dibayar')
-                            ->numeric()
-                            ->minValue(0.01)
-                            ->required()
-                            ->prefix('Rp')
-                            ->helperText(fn (Invoice $r) => 'Sisa tagihan saat ini: Rp' . number_format($r->remainingAmount(), 0, ',', '.')),
-                    ])
-                    ->action(function (Invoice $r, array $data) {
-                        try {
-                            app(InvoiceService::class)->recordPayment($r, (float) $data['amount']);
-                        } catch (RuntimeException $e) {
-                            Notification::make()->title('Gagal')->body($e->getMessage())->danger()->send();
-
-                            return;
-                        }
-
-                        Notification::make()->title('Pembayaran dicatat.')->success()->send();
-                    }),
+                    ->form(fn (Invoice $r) => static::paymentFormFields($r))
+                    ->action(fn (Invoice $r, array $data) => static::recordPaymentFromForm($r, $data)),
 
                 Tables\Actions\ActionGroup::make([
                 // BUG DIPERBAIKI 2026-09-25 (audit Invoice): canDelete()
@@ -529,25 +648,6 @@ class InvoiceResource extends Resource
                 // sebagai sumber otorisasi kalau tidak ada Policy class
                 // terdaftar untuk model Invoice).
                 Tables\Actions\DeleteAction::make(),
-
-                Tables\Actions\Action::make('mark_paid')
-                    ->label('Tandai Lunas')
-                    ->icon('heroicon-o-check-circle')
-                    ->color('success')
-                    ->visible(fn (Invoice $r) => in_array($r->status, ['draft', 'unpaid'], true))
-                    ->requiresConfirmation()
-                    ->modalDescription('Menandai LUNAS langsung mengisi sisa tagihan penuh. Kalau pembayarannya bertahap/DP, pakai "Catat Pembayaran" alih-alih ini.')
-                    ->action(function (Invoice $r) {
-                        try {
-                            app(InvoiceService::class)->markPaid($r);
-                        } catch (RuntimeException $e) {
-                            Notification::make()->title('Gagal')->body($e->getMessage())->danger()->send();
-
-                            return;
-                        }
-
-                        Notification::make()->title('Invoice ditandai Lunas.')->success()->send();
-                    }),
 
                 Tables\Actions\Action::make('void')
                     ->label('Void')
@@ -572,7 +672,7 @@ class InvoiceResource extends Resource
                     ->icon('heroicon-o-printer')
                     ->color('gray')
                     ->action(function (Invoice $r) {
-                        $r->loadMissing(['items', 'store']);
+                        $r->loadMissing(['items', 'store', 'payments']);
                         $pdf = Pdf::loadView('pdf.invoice', ['invoice' => $r])->setPaper('a4', 'portrait');
                         $filename = str_replace('/', '-', $r->invoice_number) . '.pdf';
 
@@ -641,6 +741,18 @@ class InvoiceResource extends Resource
                     \Filament\Infolists\Components\Section::make('Catatan')
                         ->icon('heroicon-o-pencil-square')
                         ->schema([
+                            \Filament\Infolists\Components\RepeatableEntry::make('payments')
+                                ->label('Pembayaran')
+                                ->columnSpanFull()
+                                ->columns(5)
+                                ->placeholder('Belum ada pembayaran')
+                                ->schema([
+                                    $entry::make('paid_at')->label('Tanggal')->date('d M Y'),
+                                    $entry::make('type')->label('Jenis')->formatStateUsing(fn ($state) => \App\Models\InvoicePayment::TYPES[$state] ?? $state),
+                                    $entry::make('method')->label('Metode')->formatStateUsing(fn ($state) => \App\Models\Booking::PAYMENT_METHOD_LABELS[$state] ?? $state),
+                                    $entry::make('amount')->label('Nominal')->formatStateUsing($money),
+                                    $entry::make('notes')->label('Catatan')->placeholder('—'),
+                                ]),
                             $entry::make('notes')->label('Keterangan')->placeholder('—'),
                             $entry::make('terms_conditions')->label('Syarat dan Ketentuan')->placeholder('—'),
                         ]),

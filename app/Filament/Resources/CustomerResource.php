@@ -173,7 +173,7 @@ class CustomerResource extends Resource
                 ->live()
                 ->disabled(fn (Forms\Get $get) => filled($get('referred_by_customer_id')))
                 ->dehydrated(true)
-                ->helperText('Hanya penanda. Poin baru diberikan lewat Catat Penjualan setelah pelanggan ini booking dan selesai. Kosongkan Direferensikan Pelanggan di atas kalau mau isi ini.'),
+                ->helperText('Hanya penanda. Poin baru diberikan saat booking pelanggan ini selesai dan invoice-nya sudah terbit. Kosongkan Direferensikan Pelanggan di atas kalau mau isi ini.'),
         ];
     }
 

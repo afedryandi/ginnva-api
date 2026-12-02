@@ -42,13 +42,14 @@ class MaterialMemoRequestService
             return false;
         }
 
-        // Pengambilan tambahan: admin atau spv finance (tidak dibatasi toko, karena akun kantor dipakai bersama), bukan store manager.
-        if ($memo->isAdditionRound()) {
-            return $user->canHandleMemoAdditions();
-        }
+        // Pengambilan pertama dan tambahan sama (2026-12-01): store manager tokonya atau akses penuh yang menyetujui; admin tidak.
+        return $user->isFullAccess() || ($user->isStoreManager() && (int) $user->store_id === (int) $memo->store_id);
+    }
 
-        // Pengambilan pertama: store manager tokonya; admin dan spv finance sebagai cadangan bila store manager tidak ada (2026-11-24).
-        return $user->canHandleMemoAdditions() || ($user->isStoreManager() && (int) $user->store_id === (int) $memo->store_id);
+    /** Admin (jabatan di memo.handover_roles) mencatat barang seperti staf gudang walau tanpa menu barangnya; akses penuh selalu boleh. */
+    private function isOfficeRecorder(User $user): bool
+    {
+        return $user->isFullAccess() || $user->isMemoHandoverOffice();
     }
 
     public function hasStockAccess(User $user, string $type): bool
@@ -64,11 +65,15 @@ class MaterialMemoRequestService
     /** Pengembalian dicatat gudang (pemegang menu jenis barangnya, pengaju yang gudang pun boleh) atau akses penuh. */
     public function canRecordReturnFor(User $user, string $type): bool
     {
-        return $user->isFullAccess() || $this->hasStockAccess($user, $type);
+        return $this->isOfficeRecorder($user) || $this->hasStockAccess($user, $type);
     }
 
     public function hasAnyStockAccess(User $user): bool
     {
+        if ($user->isMemoHandoverOffice()) {
+            return true;
+        }
+
         foreach (self::ITEM_TYPES as $type) {
             if ($this->hasStockAccess($user, $type)) {
                 return true;
@@ -86,12 +91,8 @@ class MaterialMemoRequestService
     {
         $isCreator = (int) $memo->created_by === (int) $user->id;
 
-        // Pengambilan tambahan dicatat admin atau spv finance (bukan pengaju, bukan staf gudang).
-        if ($memo->isAdditionRound() && ! $user->isFullAccess()) {
-            return ! $isCreator && $user->canHandleMemoAdditions();
-        }
-
-        if ($user->isFullAccess()) {
+        // Akses penuh dan admin mencatat memo orang lain, bukan memo yang diajukannya sendiri. Berlaku sama untuk pengambilan tambahan.
+        if ($this->isOfficeRecorder($user)) {
             return ! $isCreator;
         }
 
@@ -188,9 +189,7 @@ class MaterialMemoRequestService
             }
 
             if (! $this->canApprove($by, $locked)) {
-                throw new InvalidArgumentException($locked->isAdditionRound()
-                    ? 'Pengambilan tambahan hanya bisa disetujui admin atau spv finance (atau akses penuh), dan bukan oleh pengajunya sendiri.'
-                    : 'Memo ini hanya bisa disetujui store manager tokonya atau akses penuh, dan bukan oleh pengajunya sendiri.');
+                throw new InvalidArgumentException('Memo ini hanya bisa disetujui store manager tokonya atau akses penuh, dan bukan oleh pengajunya sendiri.');
             }
 
             $locked->update(['request_status' => MaterialMemo::REQ_APPROVED, 'approved_by' => $by->id, 'approved_at' => now()]);
@@ -217,9 +216,7 @@ class MaterialMemoRequestService
             }
 
             if (! $this->canApprove($by, $locked)) {
-                throw new InvalidArgumentException($locked->isAdditionRound()
-                    ? 'Pengambilan tambahan hanya bisa diputuskan admin atau spv finance (atau akses penuh), dan bukan oleh pengajunya sendiri.'
-                    : 'Memo ini hanya bisa diputuskan store manager tokonya atau akses penuh, dan bukan oleh pengajunya sendiri.');
+                throw new InvalidArgumentException('Memo ini hanya bisa diputuskan store manager tokonya atau akses penuh, dan bukan oleh pengajunya sendiri.');
             }
 
             $locked->update(['request_status' => MaterialMemo::REQ_REJECTED, 'rejected_by' => $by->id, 'rejected_at' => now(), 'reject_reason' => trim($reason)]);
@@ -250,7 +247,7 @@ class MaterialMemoRequestService
 
     /**
      * Tutup memo langsung: berpindah ke alur pengajuan dalam keadaan Sudah diserahkan dan terkunci, sehingga pengambilan berikutnya memakai
-     * aturan tambahan yang sama (Minta Tambahan, disetujui dan dicatat admin atau spv finance).
+     * aturan tambahan yang sama (Minta Tambahan, disetujui store manager, dicatat staf gudang atau admin).
      *
      * @throws InvalidArgumentException
      */
@@ -301,9 +298,7 @@ class MaterialMemoRequestService
         }
 
         if (! $this->canHandOver($by, $locked)) {
-            throw new InvalidArgumentException($locked->isAdditionRound()
-                ? 'Pengambilan tambahan hanya bisa dicatat admin atau spv finance (atau akses penuh), bukan staff gudang.'
-                : 'Hanya akun yang punya menu barangnya (dan bukan pengaju memo) yang bisa mencatat penyerahan.');
+            throw new InvalidArgumentException('Hanya staff gudang (pemegang menu barangnya) atau admin, dan bukan pengaju memo, yang bisa mencatat penyerahan.');
         }
 
         return $locked;
@@ -320,7 +315,7 @@ class MaterialMemoRequestService
             throw new InvalidArgumentException('Jenis barang ini tidak bisa dicatat.');
         }
 
-        if (! $by->isFullAccess() && ! $this->hasStockAccess($by, $type)) {
+        if (! $this->isOfficeRecorder($by) && ! $this->hasStockAccess($by, $type)) {
             throw new InvalidArgumentException('Akun ini tidak punya izin Ubah pada menu barang tersebut.');
         }
 
@@ -438,10 +433,10 @@ class MaterialMemoRequestService
      */
     public function setMeters(MaterialMemo $memo, MaterialMemoItem $item, User $by, float $meters): void
     {
-        $allowed = $by->isFullAccess() || $this->hasStockAccess($by, 'inventory_item');
+        $allowed = $this->isOfficeRecorder($by) || $this->hasStockAccess($by, 'inventory_item');
 
         if (! $allowed) {
-            throw new InvalidArgumentException('Meter gulungan diisi oleh staff gudang (pemegang menu Produk PPF/WF), bukan pengaju memo.');
+            throw new InvalidArgumentException('Meter gulungan diisi oleh staff gudang (pemegang menu Produk PPF/WF) atau admin, bukan pengaju memo.');
         }
 
         if (! in_array($memo->request_status, [MaterialMemo::REQ_APPROVED, MaterialMemo::REQ_FULFILLED], true) && $memo->isRequestFlow()) {

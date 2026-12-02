@@ -124,7 +124,147 @@ class SpkController extends Controller
             return response()->json(['success' => false, 'message' => 'SPK tidak ditemukan.'], 404);
         }
 
-        return response()->json(['success' => true, 'data' => $spk, 'duration' => $this->durationInfo($spk), 'vehicle' => $this->vehicleInfo($spk)]);
+        return response()->json(['success' => true, 'data' => $spk, 'duration' => $this->durationInfo($spk), 'vehicle' => $this->vehicleInfo($spk), 'services' => $this->servicesInfo($request, $spk)]);
+    }
+
+    /** Layanan yang boleh ditambahkan dari SPK saat pelanggan menambah pekerjaan di toko (PPF tidak ikut: butuh pilihan Eksterior/Interior dan cakupan). */
+    private const ADDABLE_SERVICES = ['kaca_film', 'detailing', 'premium_wash'];
+
+    /** Menambah layanan menyangkut harga dan jadwal, jadi hanya akses penuh, store manager, dan leader installer. */
+    private function mayAddServices(Request $request): bool
+    {
+        $user = $request->user('api');
+
+        return $user->isFullAccess() || $user->hasAnyRole(['store_manager', 'installer_leader']);
+    }
+
+    /** @return array{current: list<array<string, string>>, addable: list<array<string, string>>, can_add: bool}|null */
+    private function servicesInfo(Request $request, Spk $spk): ?array
+    {
+        $booking = $spk->booking_id ? Booking::find($spk->booking_id) : null;
+
+        if (! $booking) {
+            return null;
+        }
+
+        $label = fn (string $key) => ['key' => $key, 'label' => \App\Models\BookingServiceType::labelFor($key)];
+        $present = $booking->serviceKeys();
+        $may = $booking->status === 'confirmed' && $this->mayAddServices($request);
+        $addable = $may ? collect(self::ADDABLE_SERVICES)->reject(fn (string $key) => in_array($key, $present, true))->map($label)->values()->all() : [];
+
+        return [
+            'current' => array_map($label, $present),
+            'addable' => $addable,
+            'can_add' => $addable !== [],
+        ];
+    }
+
+    /**
+     * POST /api/staff/spks/{id}/services
+     * Pelanggan menambah layanan saat datang ke toko (mis. booking PPF jadi PPF + Kaca Film). Layanan ditulis ke booking (sumber data); Uraian Pekerjaan
+     * SPK ikut menyesuaikan, dan baris invoice draf bertambah (harga Rp 0, diisi manual). Hanya menambah, hanya saat booking dikerjakan. Lama pengerjaan
+     * dan kapasitas tidak diubah otomatis: respons memuat peringatan, staf menetapkan ulang lewat Tetapkan Lama Pengerjaan.
+     */
+    public function addServices(Request $request, int $id)
+    {
+        if (! $this->authorize($request)) {
+            return response()->json(['success' => false, 'message' => 'Akun ini tidak punya akses ke SPK.'], 403);
+        }
+
+        $spk = Spk::with('booking')->find($id);
+
+        if (! $spk || ! $this->canAccess($request, $spk)) {
+            return response()->json(['success' => false, 'message' => 'SPK tidak ditemukan.'], 404);
+        }
+
+        if (! $this->mayAddServices($request)) {
+            return response()->json(['success' => false, 'message' => 'Menambah layanan hanya untuk store manager, leader installer, atau akses penuh.'], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'services' => 'required|array|min:1',
+            'services.*' => 'required|string|in:' . implode(',', self::ADDABLE_SERVICES),
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'Pilih layanan yang ditambahkan.', 'errors' => $validator->errors()], 422);
+        }
+
+        $requested = array_values(array_unique($request->input('services')));
+        $warnings = [];
+        $invoiceNote = null;
+
+        try {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($spk, $request, $requested, &$warnings, &$invoiceNote) {
+                $booking = Booking::whereKey($spk->booking_id)->lockForUpdate()->first();
+
+                if (! $booking) {
+                    throw new \RuntimeException('SPK ini tidak terikat booking.');
+                }
+
+                if ($booking->status !== 'confirmed') {
+                    throw new \RuntimeException('Layanan hanya bisa ditambahkan selama booking dikerjakan.');
+                }
+
+                $new = array_values(array_diff($requested, $booking->serviceKeys()));
+
+                if ($new === []) {
+                    throw new \RuntimeException('Layanan itu sudah ada di booking ini.');
+                }
+
+                $wasLightOnly = $booking->isLightOnly();
+                $flags = [];
+
+                foreach ($new as $key) {
+                    $flags[\App\Models\BookingServiceType::FLAGS[$key]] = true;
+                }
+
+                $booking->update($flags);
+                $booking->update(['service_type' => \App\Filament\Resources\BookingResource::serviceTypeLabel($booking->fresh()->serviceKeys())]);
+                $booking = $booking->fresh();
+
+                activity()->performedOn($booking)->causedBy($request->user('api'))
+                    ->withProperties(['layanan_ditambahkan' => $new, 'dari' => 'SPK'])
+                    ->log('Layanan ditambahkan dari SPK: ' . implode(', ', array_map(fn ($k) => \App\Models\BookingServiceType::labelFor($k), $new)));
+
+                // Uraian Pekerjaan SPK mengikuti layanan booking.
+                app(\App\Services\SpkService::class)->syncWorkItemsFromBooking($spk->fresh());
+
+                // Invoice draf: tambah baris baru (harga Rp 0) tanpa menyentuh harga yang sudah diisi. Invoice yang sudah terbit tidak diubah.
+                $invoice = \App\Models\Invoice::withoutGlobalScopes()->where('booking_id', $booking->id)->where('status', '!=', 'void')->orderByDesc('id')->first();
+
+                if ($invoice && $invoice->status === 'draft') {
+                    $existing = $invoice->items()->orderBy('id')->get()->map(fn ($i) => [
+                        'film_product_id' => $i->film_product_id, 'service_type' => $i->service_type, 'name' => $i->name,
+                        'quantity' => $i->quantity, 'unit' => $i->unit, 'price' => $i->price, 'discount_percent' => $i->discount_percent, 'note' => $i->note,
+                    ])->all();
+
+                    app(\App\Services\InvoiceService::class)->update($invoice, [], array_merge($existing, \App\Services\InvoiceBookingPrefill::itemsForServices($booking, $new)));
+                    $invoiceNote = 'Baris layanan baru sudah ditambahkan ke invoice draf dengan harga Rp 0. Isi harganya.';
+                } elseif ($invoice) {
+                    $invoiceNote = 'Invoice sudah terbit dan tidak diubah otomatis. Sesuaikan lewat invoice.';
+                }
+
+                if (in_array('kaca_film', $new, true)) {
+                    $warnings[] = 'Kaca Film menambah pekerjaan. Periksa Lama Pengerjaan dan tetapkan ulang bila perlu.';
+                }
+
+                // Booking yang tadinya hanya layanan ringan kini memakai kapasitas harian toko.
+                if ($wasLightOnly && ! $booking->isLightOnly()
+                    && Booking::confirmedOverlapCount((int) $booking->store_id, $booking->preferred_date->copy(), $booking->id) >= Booking::capacityForDate((int) $booking->store_id, $booking->preferred_date->copy())) {
+                    $warnings[] = 'Kapasitas toko pada ' . $booking->preferred_date->toDateString() . ' sudah penuh; booking ini kini dihitung sebagai pekerjaan berat.';
+                }
+            });
+        } catch (\RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Layanan ditambahkan ke booking.',
+            'warnings' => $warnings,
+            'invoice_note' => $invoiceNote,
+        ]);
     }
 
     /**
@@ -141,6 +281,8 @@ class SpkController extends Controller
 
         return [
             'days' => (int) $booking->effective_duration_days,
+            // Sudah ditetapkan dari SPK? Sebelum itu pelanggan belum melihat angka hari; menetapkan boleh tanpa mengubah angkanya.
+            'confirmed' => $booking->duration_set_at !== null,
             'start_date' => $booking->preferred_date?->toDateString(),
             'end_date' => $booking->end_date?->toDateString(),
             'can_change' => in_array($booking->status, ['pending', 'confirmed'], true) && ! $booking->isLightOnly(),
@@ -173,7 +315,8 @@ class SpkController extends Controller
 
     /**
      * PUT /api/staff/spks/{id}/duration
-     * Atur lama pengerjaan booking setelah kondisi kendaraan diperiksa (keputusan 2026-11-27). Boleh oleh siapa pun yang bisa
+     * Tetapkan atau ubah lama pengerjaan booking setelah kondisi kendaraan diperiksa (keputusan 2026-11-27; penetapan pertama 2026-12-01, boleh
+     * dengan angka yang sama dan itulah saat pelanggan mulai melihatnya). Boleh oleh siapa pun yang bisa
      * membuka SPK ini, termasuk installer; pelanggan diberi tahu lewat push. Aturan & cek kapasitas di BookingDurationService.
      */
     public function updateDuration(Request $request, int $id, BookingDurationService $service)
@@ -199,15 +342,44 @@ class SpkController extends Controller
             return response()->json(['success' => false, 'message' => 'SPK ini belum terikat ke booking, jadi tidak ada lama pengerjaan yang bisa diatur.'], 422);
         }
 
+        $wasSet = $booking->duration_set_at !== null;
+
         try {
             $service->change($booking, (int) $data['duration_days'], $data['reason'] ?? null);
+        } catch (\App\Services\DurationNeedsApproval) {
+            // Hari tambahan penuh: dilewati dengan persetujuan store manager (store manager dan akses penuh langsung berlaku).
+            try {
+                $result = app(\App\Services\BookingDurationExtensionService::class)->extend($booking, (int) $data['duration_days'], $request->user('api'), $data['reason'] ?? null);
+            } catch (RuntimeException $e) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
+
+            $extension = $result['request'];
+            $proposal = ['id' => $extension->id, 'proposed_end_date' => $extension->proposed_end_date->toDateString(), 'paused_dates' => (array) $extension->paused_dates];
+
+            if ($result['status'] === 'applied') {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Lama pengerjaan diperpanjang melewati hari penuh (' . implode(', ', $proposal['paused_dates']) . '). Pelanggan diberi tahu.',
+                    'duration' => $this->durationInfo($spk->fresh()),
+                    'proposal' => $proposal,
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'status' => 'proposed',
+                'message' => 'Hari ' . implode(', ', $proposal['paused_dates']) . ' sudah penuh. Usulan perpanjangan (selesai sekitar ' . $proposal['proposed_end_date'] . ') dikirim ke store manager untuk disetujui.',
+                'duration' => $this->durationInfo($spk),
+                'proposal' => $proposal,
+            ], 202);
         } catch (RuntimeException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
 
         return response()->json([
             'success' => true,
-            'message' => 'Lama pengerjaan diubah. Pelanggan diberi tahu.',
+            'message' => $wasSet ? 'Lama pengerjaan diubah. Pelanggan diberi tahu.' : 'Lama pengerjaan ditetapkan. Pelanggan diberi tahu.',
             'duration' => $this->durationInfo($spk),
         ]);
     }
@@ -281,8 +453,8 @@ class SpkController extends Controller
             }
         }
 
-        // spk_number: nomor SPK manual (opsional, unik); kosong = nomor otomatis. Hanya saat membuat.
-        $validator = Validator::make($request->all(), $this->validationRules() + ['spk_number' => 'nullable|string|max:100|unique:spks,spk_number']);
+        // Nomor SPK selalu otomatis (nomor manual dihapus 2026-11-28, keputusan pemilik).
+        $validator = Validator::make($request->all(), $this->validationRules());
 
         if ($validator->fails()) {
             return response()->json([
@@ -331,8 +503,12 @@ class SpkController extends Controller
 
         $data = $this->extractSpkData($request);
         $data['booking_id'] = $bookingId;
+
+        // Lembar Penerimaan (Fase 1 rombakan alur): jam masuk terisi otomatis saat mobil diterima, tidak diketik.
+        if ($bookingId !== null && blank($data['checked_in_at'] ?? null)) {
+            $data['checked_in_at'] = now();
+        }
         $data['store_id'] = $storeId;
-        $data['spk_number'] = $request->input('spk_number');
 
         if ($installerIds !== null) {
             $data['installer_ids'] = $installerIds;
@@ -494,6 +670,208 @@ class SpkController extends Controller
             'message' => 'Kondisi kendaraan berhasil disimpan.',
             'data' => $spk,
         ]);
+    }
+
+    /**
+     * Konteks Produk per Bagian untuk sebuah SPK: layanan, Eksterior/Interior, dan cakupan PPF dibaca dari booking (isi sekali di booking).
+     *
+     * @return array{0: array<int,string>, 1: bool, 2: bool, 3: ?string}  [services, exterior, interior, scope]
+     */
+    private function filmPartsContext(Booking $booking): array
+    {
+        $services = $booking->serviceKeys();
+        $wantsPpf = in_array('ppf', $services, true);
+        $interior = $wantsPpf && $booking->ppfHasInterior();
+        $exterior = $wantsPpf && $booking->ppfHasExterior();
+        $scope = $exterior ? $booking->ppf_scope : null;
+
+        return [$services, $exterior, $interior, $scope];
+    }
+
+    /**
+     * GET /api/staff/spks/{id}/film-parts
+     * Daftar panel yang boleh diberi produk dan produk aktifnya, ditambah isian yang sudah ada. Daftar panel Part diisi di SPK (Lembar
+     * Penerimaan), karena panelnya baru jelas setelah mobil diperiksa (2026-11-28); datanya tetap di booking_film_products.
+     */
+    public function filmParts(Request $request, int $id)
+    {
+        if (! $this->authorize($request)) {
+            return response()->json(['success' => false, 'message' => 'Akun ini tidak punya akses ke SPK.'], 403);
+        }
+
+        $spk = Spk::with('booking.filmProducts')->find($id);
+
+        if (! $spk || ! $this->canAccess($request, $spk)) {
+            return response()->json(['success' => false, 'message' => 'SPK tidak ditemukan.'], 404);
+        }
+
+        $booking = $spk->booking;
+
+        if (! $booking) {
+            return response()->json(['success' => true, 'data' => ['applicable' => false, 'editable' => false, 'parts' => [], 'products' => (object) [], 'rows' => []]]);
+        }
+
+        [$services, $exterior, $interior, $scope] = $this->filmPartsContext($booking);
+
+        $parts = [];
+        foreach (\App\Filament\Resources\BookingResource::partOptions($services, $scope, $exterior, $interior) as $group => $labels) {
+            foreach (array_values($labels) as $label) {
+                $parts[] = ['position' => $label, 'group' => $group, 'product_type' => \App\Filament\Resources\BookingResource::productTypeForPart($label)];
+            }
+        }
+
+        $products = \App\Models\FilmProduct::query()->where('is_active', true)->orderBy('name')->get(['id', 'sku', 'name', 'product_type'])
+            ->groupBy('product_type')
+            ->map(fn ($rows) => $rows->map(fn ($p) => ['id' => $p->id, 'label' => "{$p->sku} — {$p->name}"])->values());
+
+        return response()->json(['success' => true, 'data' => [
+            'applicable' => $parts !== [],
+            'editable' => $booking->status === 'confirmed',
+            'scope' => $scope,
+            // Booking dari aplikasi pelanggan tidak punya cakupan PPF: staf menetapkannya di sini (Full Body atau Part).
+            'can_set_scope' => $this->canSetPpfScope($booking),
+            'parts' => $parts,
+            'products' => (object) $products->all(),
+            'rows' => $booking->filmProducts->map(fn ($p) => ['position' => $p->position, 'film_product_id' => $p->film_product_id])->values(),
+        ]]);
+    }
+
+    /** Cakupan PPF boleh ditetapkan dari SPK hanya bila booking sedang dikerjakan, punya PPF Eksterior, dan cakupannya belum pernah dipilih. */
+    private function canSetPpfScope(Booking $booking): bool
+    {
+        return $booking->status === 'confirmed'
+            && in_array('ppf', $booking->serviceKeys(), true)
+            && $booking->ppfHasExterior()
+            && blank($booking->ppf_scope);
+    }
+
+    /**
+     * PUT /api/staff/spks/{id}/ppf-scope
+     * Menetapkan cakupan PPF (full_body atau partial) untuk booking yang belum punya, mis. booking dari aplikasi pelanggan yang tidak memilihnya.
+     * Full Body otomatis menambahkan Detailing + Premium Wash ke booking (aturan model yang sama dengan form Booking). Cakupan yang sudah terisi
+     * tidak diganti dari sini; itu urusan akses penuh di panel.
+     */
+    public function updatePpfScope(Request $request, int $id)
+    {
+        if (! $this->authorize($request)) {
+            return response()->json(['success' => false, 'message' => 'Akun ini tidak punya akses ke SPK.'], 403);
+        }
+
+        $spk = Spk::with('booking')->find($id);
+
+        if (! $spk || ! $this->canAccess($request, $spk)) {
+            return response()->json(['success' => false, 'message' => 'SPK tidak ditemukan.'], 404);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'ppf_scope' => 'required|in:' . Booking::PPF_SCOPE_FULL_BODY . ',' . Booking::PPF_SCOPE_PARTIAL,
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'Pilih Full Body atau Part.', 'errors' => $validator->errors()], 422);
+        }
+
+        $result = \Illuminate\Support\Facades\DB::transaction(function () use ($spk, $request) {
+            $booking = Booking::whereKey($spk->booking_id)->lockForUpdate()->first();
+
+            if (! $booking) {
+                return 'SPK ini tidak terikat booking.';
+            }
+
+            if (! $this->canSetPpfScope($booking)) {
+                return 'Cakupan PPF tidak bisa ditetapkan dari SPK: booking harus sedang dikerjakan, punya PPF Eksterior, dan belum punya cakupan.';
+            }
+
+            $booking->update(['ppf_scope' => $request->input('ppf_scope')]);
+
+            activity()->performedOn($booking)->causedBy($request->user('api'))
+                ->withProperties(['ppf_scope' => $request->input('ppf_scope'), 'dari' => 'SPK'])
+                ->log('Cakupan PPF ditetapkan dari SPK');
+
+            return null;
+        });
+
+        if ($result !== null) {
+            return response()->json(['success' => false, 'message' => $result], 422);
+        }
+
+        return response()->json(['success' => true, 'message' => 'Cakupan PPF disimpan.']);
+    }
+
+    /**
+     * PUT /api/staff/spks/{id}/film-products
+     * Mengganti seluruh Produk per Bagian booking dari SPK. Aturan sama dengan Buat Booking: bagian harus sesuai layanan dan cakupan, tidak
+     * dobel, produk aktif dan sejenis dengan bagiannya. Hanya selama booking dikerjakan (terkonfirmasi).
+     */
+    public function updateFilmProducts(Request $request, int $id)
+    {
+        if (! $this->authorize($request)) {
+            return response()->json(['success' => false, 'message' => 'Akun ini tidak punya akses ke SPK.'], 403);
+        }
+
+        $spk = Spk::with('booking')->find($id);
+
+        if (! $spk || ! $this->canAccess($request, $spk)) {
+            return response()->json(['success' => false, 'message' => 'SPK tidak ditemukan.'], 404);
+        }
+
+        $booking = $spk->booking;
+
+        if (! $booking) {
+            return response()->json(['success' => false, 'message' => 'SPK ini tidak terikat booking.'], 422);
+        }
+
+        if ($booking->status !== 'confirmed') {
+            return response()->json(['success' => false, 'message' => 'Produk per bagian hanya bisa diubah selama booking dikerjakan.'], 422);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'film_products' => 'present|array|max:20',
+            'film_products.*.position' => 'required|string|max:120',
+            'film_products.*.film_product_id' => 'required|integer',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'Data yang dikirim tidak valid.', 'errors' => $validator->errors()], 422);
+        }
+
+        $rows = collect($request->input('film_products'))->values();
+        [$services, $exterior, $interior, $scope] = $this->filmPartsContext($booking);
+        $allowed = collect(\App\Filament\Resources\BookingResource::partOptions($services, $scope, $exterior, $interior))->flatten()->all();
+
+        if ($rows->pluck('position')->duplicates()->isNotEmpty()) {
+            return response()->json(['success' => false, 'message' => 'Satu bagian hanya boleh punya satu produk.'], 422);
+        }
+
+        $products = \App\Models\FilmProduct::whereIn('id', $rows->pluck('film_product_id'))->where('is_active', true)->get()->keyBy('id');
+
+        foreach ($rows as $row) {
+            $product = $products->get((int) $row['film_product_id']);
+
+            if (! in_array($row['position'], $allowed, true)) {
+                return response()->json(['success' => false, 'message' => 'Bagian "' . $row['position'] . '" tidak sesuai dengan layanan booking ini.'], 422);
+            }
+
+            if (! $product) {
+                return response()->json(['success' => false, 'message' => 'Produk tidak ditemukan atau sudah nonaktif.'], 422);
+            }
+
+            if ($product->product_type !== \App\Filament\Resources\BookingResource::productTypeForPart($row['position'])) {
+                return response()->json(['success' => false, 'message' => 'Produk ' . $product->name . ' bukan untuk bagian "' . $row['position'] . '".'], 422);
+            }
+        }
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($booking, $rows) {
+            $booking->filmProducts()->delete();
+
+            foreach ($rows as $row) {
+                $booking->filmProducts()->create(['position' => $row['position'], 'film_product_id' => (int) $row['film_product_id']]);
+            }
+
+            \App\Filament\Resources\BookingResource::syncMainProduct($booking->fresh());
+        });
+
+        return response()->json(['success' => true, 'message' => 'Produk per bagian disimpan.']);
     }
 
     private function canAccess(Request $request, Spk $spk): bool

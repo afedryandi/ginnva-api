@@ -46,7 +46,7 @@ class SecureTransportTest extends TestCase
         $response = $this->get('https://api.example.test/api/rewards');
 
         $response->assertSuccessful();
-        $response->assertHeader('Strict-Transport-Security', 'max-age=604800');
+        $response->assertHeader('Strict-Transport-Security', 'max-age=31536000');
         $response->assertHeader('X-Content-Type-Options', 'nosniff');
     }
 }

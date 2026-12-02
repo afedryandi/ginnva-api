@@ -134,6 +134,15 @@ return [
     // SPK dan Memo baru WAJIB terikat ke booking (rombakan alur Booking, SPK, Memo, Fase 0, keputusan pemilik 2026-11-27): SPK harus dibuat dari booking,
     // memo harus dibuat dari SPK atau booking. Mati bawaan sampai aplikasi staf dengan alur barunya beredar, supaya aplikasi lama tidak terkunci; isi
     // FEATURE_BOOKING_REQUIRED_FOR_SPK_MEMO=true setelah build baru dirilis. Data lama dibiarkan.
+    // Invoice draf dibuat otomatis saat booking dikonfirmasi (rombakan alur, Fase 3, keputusan pemilik 2026-12-16). Mati bawaan sampai aplikasi staf dengan
+    // layar Invoice beredar; isi FEATURE_INVOICE_AUTO_DRAFT=true setelah itu. Booking yang sudah dikonfirmasi sebelumnya tidak dibuatkan.
+    // Salin nilai invoice ke penjualan booking saat booking selesai (Fase 3, rancangan 2026-11-29): voucher, poin referral, dan rincian per layanan ikut
+    // invoice. Mati bawaan; nyalakan bersama FEATURE_INVOICE_AUTO_DRAFT setelah build aplikasi baru beredar.
+    // Checklist Selesai (Fase 4 rombakan alur): booking baru hanya bisa Selesai bila SPK sudah keluar, memo ditutup, dan invoice terbit. Berlaku untuk booking
+    // yang dibuat pada atau sesudah tanggal ini (Y-m-d); kosong = mati (bawaan). Booking lama dibiarkan. Isi FEATURE_COMPLETION_CHECKLIST_FROM dengan tanggal
+    // rilis build aplikasi baru.
+    'completion_checklist_from' => env('FEATURE_COMPLETION_CHECKLIST_FROM') ?: null,
+    'invoice_auto_draft' => (bool) env('FEATURE_INVOICE_AUTO_DRAFT', false),
     'booking_required_for_spk_memo' => (bool) env('FEATURE_BOOKING_REQUIRED_FOR_SPK_MEMO', false),
     // Koordinat GPS wajib saat foto di lokasi dinas luar dikirim dari aplikasi (keputusan pemilik 2026-12-18). Mati bawaan sampai aplikasi
     // dengan pembaca lokasi beredar, supaya versi lama tidak terkunci; isi FEATURE_FIELD_DUTY_COORDS_REQUIRED=true setelah build baru dirilis.

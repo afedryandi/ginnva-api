@@ -37,7 +37,7 @@ class LeaveRequest extends Model
 
     // Sakit sering mendadak dan baru bisa dilaporkan sesudahnya, jadi karyawan boleh mengajukannya susulan sampai sekian hari ke belakang
     // (tetap perlu persetujuan; keputusan 2026-11-13, diperketat jadi 1 hari pada 2026-11-23: hari H dan besoknya, lusa tidak bisa).
-    // Izin dan cuti tetap harus sebelum hari H. Disamakan di aplikasi (LeaveRequestForm).
+    // Izin dan cuti boleh diajukan susulan tanpa batas hari ke belakang (keputusan 2026-11-30); hanya sakit yang dibatasi. Disamakan di aplikasi (LeaveRequestForm).
     public const SICK_BACKDATE_DAYS = 1;
 
     protected $fillable = [
@@ -127,6 +127,37 @@ class LeaveRequest extends Model
     }
 
     /**
+     * Hari yang memotong jatah cuti tahunan pada sebuah rentang (keputusan pemilik 2026-11-30, pilihan b): hari kalender dikurangi hari toko
+     * tutup, yaitu hari libur mingguan toko (mis. Minggu) dan Tanggal Tidak Tersedia. Tanpa toko (data lama) dihitung hari kalender. Batas
+     * durasi per jenis (max_days) tetap hari kalender; hanya potongan jatah yang memakai hitungan ini.
+     */
+    public static function chargeableDaysBetween(?Store $store, Carbon $start, Carbon $end): int
+    {
+        $from = $start->copy()->startOfDay();
+        $to = $end->copy()->startOfDay();
+
+        if (! $store) {
+            return (int) $from->diffInDays($to) + 1;
+        }
+
+        $days = 0;
+
+        for ($day = $from->copy(); $day->lte($to); $day->addDay()) {
+            if (! $store->isClosedOn($day)) {
+                $days++;
+            }
+        }
+
+        return $days;
+    }
+
+    /** Hari pada pengajuan ini yang memotong jatah cuti tahunan (lihat chargeableDaysBetween()). */
+    public function chargeableDayCount(): int
+    {
+        return self::chargeableDaysBetween($this->store ?? Store::find($this->store_id), $this->start_date, $this->end_date);
+    }
+
+    /**
      * Jatah cuti untuk tahun $year — PROPORSIONAL dari join_date HANYA
      * selama tahun pertama masa kerja (1 hari per bulan kerja penuh sejak
      * join_date, dihitung TERUS-MENERUS dari join_date, BUKAN direset ke
@@ -179,8 +210,9 @@ class LeaveRequest extends Model
             ->where(fn ($q) => $q->whereNull('leave_type_id')->orWhereHas('leaveType', fn ($t) => $t->where('deducts_annual_quota', true)))
             ->whereYear('start_date', $year)
             ->when($excludeId, fn ($q) => $q->where('id', '!=', $excludeId))
+            ->with('store')
             ->get()
-            ->sum(fn (self $r) => $r->dayCount());
+            ->sum(fn (self $r) => $r->chargeableDayCount());
     }
 
     public static function remainingCutiFor(User $user, int $year): int
@@ -260,9 +292,11 @@ class LeaveRequest extends Model
 
             if ($leaveType ? $leaveType->deducts_annual_quota : (($data['type'] ?? null) === 'cuti')) {
                 $remaining = self::remainingCutiFor($user, Carbon::parse($data['start_date'])->year);
+                // Hari toko tutup tidak memotong jatah (2026-11-30).
+                $charged = self::chargeableDaysBetween(Store::find($data['store_id'] ?? $user->store_id), Carbon::parse($data['start_date']), Carbon::parse($data['end_date']));
 
-                if ($dayCount > $remaining) {
-                    throw new RuntimeException("Sisa jatah cuti tahun ini tinggal {$remaining} hari, tidak cukup untuk {$dayCount} hari yang diajukan.");
+                if ($charged > $remaining) {
+                    throw new RuntimeException("Sisa jatah cuti tahun ini tinggal {$remaining} hari, tidak cukup untuk {$charged} hari yang dipotong dari jatah.");
                 }
             }
 
@@ -300,9 +334,11 @@ class LeaveRequest extends Model
                 $year = $locked->start_date->year;
                 $remaining = max(0, self::annualQuotaFor($employee, $year) - self::usedCutiDaysFor($employee, $year, $locked->id));
 
-                if ($locked->dayCount() > $remaining) {
+                $charged = $locked->chargeableDayCount();
+
+                if ($charged > $remaining) {
                     throw new RuntimeException(
-                        "Jatah cuti {$employee->name} tahun {$year} tinggal {$remaining} hari, tidak cukup untuk {$locked->dayCount()} hari. Tolak pengajuan ini atau minta karyawan mengajukan ulang."
+                        "Jatah cuti {$employee->name} tahun {$year} tinggal {$remaining} hari, tidak cukup untuk {$charged} hari yang dipotong dari jatah. Tolak pengajuan ini atau minta karyawan mengajukan ulang."
                     );
                 }
             }

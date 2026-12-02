@@ -19,50 +19,11 @@ use RuntimeException;
  */
 class TransactionApprovalService
 {
-    /**
-     * @param  array{referral_code?: ?string, spend_promo_id?: ?int, spend_promo_discount?: ?float, voucher_claim_id?: ?int, payment_method?: ?string, vehicle_size?: ?string}  $extra
-     *         Field tambahan yang dibutuhkan supaya approve() nanti bisa
-     *         mereplikasi PERSIS langkah yang sama dengan jalur
-     *         full-access langsung di BookingResource (simpan promo +
-     *         kode referral, kasih poin referral) -- bukan cuma posting
-     *         nominal & jurnalnya saja.
-     */
-    public function submitBookingReferral(Booking $booking, float $transactionAmount, ?float $amountReceived, array $extra, int $requestedBy): TransactionApprovalRequest
-    {
-        $request = $this->createRequest($booking, 'booking_referral', array_merge([
-            'transaction_amount' => $transactionAmount,
-            'amount_received' => $amountReceived,
-        ], $extra), $requestedBy);
-
-        $this->notifyFullAccess($booking, $request);
-
-        return $request;
-    }
-
     public function submitRefund(Booking $booking, float $amount, ?string $reason, int $requestedBy, ?string $method = null): TransactionApprovalRequest
     {
         $request = $this->createRequest($booking, 'refund', [
             'amount' => $amount,
             'reason' => $reason,
-            'method' => $method,
-        ], $requestedBy);
-
-        $this->notifyFullAccess($booking, $request);
-
-        return $request;
-    }
-
-    /**
-     * DP (2026-09-19, Topik 2) IKUT diwajibkan approval full-access untuk
-     * staff non-full-access -- konsisten dengan Proses Referral/Refund
-     * (audit framework 2026-09-14, "semua nominal wajib approval"), DP
-     * tetap uang sungguhan yang keluar/masuk meskipun bukan pendapatan.
-     */
-    public function submitDownPayment(Booking $booking, float $amount, ?string $notes, int $requestedBy, ?string $method = null): TransactionApprovalRequest
-    {
-        $request = $this->createRequest($booking, 'booking_down_payment', [
-            'amount' => $amount,
-            'notes' => $notes,
             'method' => $method,
         ], $requestedBy);
 
@@ -89,14 +50,11 @@ class TransactionApprovalService
             // Payload di-WHITELIST per jenis (field liar tidak ikut tersimpan)
             // dan nominal divalidasi (audit Persetujuan Transaksi 2026-09-29).
             $allowed = [
-                'booking_referral' => ['transaction_amount', 'amount_received', 'referral_code', 'spend_promo_id', 'spend_promo_discount', 'voucher_claim_id', 'payment_method', 'vehicle_size', 'sale_lines', 'settlement_payments'],
                 'refund' => ['amount', 'reason', 'method'],
-                'booking_down_payment' => ['amount', 'notes', 'method'],
             ][$type] ?? [];
             $payload = array_intersect_key($payload, array_flip($allowed));
 
-            $amountKey = $type === 'booking_referral' ? 'transaction_amount' : 'amount';
-            if (! is_numeric($payload[$amountKey] ?? null) || (float) $payload[$amountKey] < 0 || ($type !== 'booking_referral' && (float) $payload[$amountKey] <= 0)) {
+            if (! is_numeric($payload['amount'] ?? null) || (float) $payload['amount'] <= 0) {
                 throw new RuntimeException('Nominal pengajuan tidak valid.');
             }
 
@@ -184,16 +142,8 @@ class TransactionApprovalService
         $p = $request->payload;
 
         $new = match ($request->type) {
-            'booking_referral' => $this->submitBookingReferral(
-                $booking,
-                (float) ($p['transaction_amount'] ?? 0),
-                isset($p['amount_received']) ? (float) $p['amount_received'] : null,
-                array_diff_key($p, array_flip(['transaction_amount', 'amount_received'])),
-                $actor->id
-            ),
             'refund' => $this->submitRefund($booking, (float) ($p['amount'] ?? 0), $p['reason'] ?? null, $actor->id, $p['method'] ?? null),
-            'booking_down_payment' => $this->submitDownPayment($booking, (float) ($p['amount'] ?? 0), $p['notes'] ?? null, $actor->id, $p['method'] ?? null),
-            default => throw new RuntimeException('Jenis pengajuan tidak dikenal.'),
+            default => throw new RuntimeException('Jenis pengajuan ini sudah tidak dipakai (penjualan dan uang muka kini mengikuti invoice booking), jadi tidak bisa diajukan ulang.'),
         };
 
         $request->update(['resubmitted_at' => now()]);
@@ -233,85 +183,10 @@ class TransactionApprovalService
 
             $booking = $locked->booking()->lockForUpdate()->firstOrFail();
 
-            if ($locked->type === 'booking_referral') {
-                $payload = $locked->payload;
-
-                // Nominal transaksi yang sudah punya refund tidak boleh
-                // ditimpa (sisa refund bisa jadi negatif) -- dicek ulang di
-                // dalam lock, bukan asumsi kondisi saat diajukan.
-                if ($booking->refunds()->exists()) {
-                    throw new RuntimeException('Booking ini sudah punya refund, nominal transaksinya tidak bisa diubah lewat pengajuan referral. Tolak pengajuan ini.');
-                }
-
-                // Gap ditutup 2026-09-26 (audit Voucher Promo) -- klaim
-                // voucher baru BENAR-BENAR ditandai "Terpakai" & dipotong
-                // dari nominal DI SINI (saat approve, bukan saat request
-                // diajukan) -- lihat catatan di BookingResource::process_referral.
-                // Direcheck ulang di dalam lock (VoucherService::applyToBooking())
-                // supaya kalau klaim ternyata sudah dipakai di transaksi
-                // lain sejak staff mengajukan request ini, approval gagal
-                // dengan pesan jelas alih-alih diam-diam menimpa.
-                $newVoucherClaimId = $payload['voucher_claim_id'] ?? null;
-                if ($booking->voucher_claim_id && $booking->voucher_claim_id !== $newVoucherClaimId) {
-                    app(VoucherService::class)->releaseFromBooking($booking->voucher_claim_id);
-                }
-                $voucherDiscount = $newVoucherClaimId
-                    ? app(VoucherService::class)->applyToBooking($newVoucherClaimId, $booking)
-                    : null;
-
-                $booking->update([
-                    'transaction_amount' => $payload['transaction_amount'],
-                    'amount_received' => $payload['amount_received'],
-                    'referral_code' => $payload['referral_code'] ?? null,
-                    'spend_promo_id' => $payload['spend_promo_id'] ?? null,
-                    'spend_promo_discount' => $payload['spend_promo_discount'] ?? null,
-                    'voucher_claim_id' => $newVoucherClaimId,
-                    'voucher_discount' => $newVoucherClaimId ? $voucherDiscount : null,
-                    'payment_method' => $payload['payment_method'] ?? null,
-                    'vehicle_size' => $payload['vehicle_size'] ?? null,
-                ]);
-
-                // Rincian harga per layanan (Penjualan Fase 1) disimpan SEBELUM jurnal dibuat ulang, supaya pembagian pendapatan memakainya.
-                if (array_key_exists('sale_lines', $payload)) {
-                    $saleLines = app(BookingSaleLineService::class);
-                    $saleLines->replace($booking, $saleLines->normalize((array) $payload['sale_lines']));
-                }
-
-                // Pembayaran yang diterima (Penjualan Fase 2) disimpan SEBELUM jurnal dibuat ulang, dan diperiksa ulang terhadap nominal.
-                if (array_key_exists('settlement_payments', $payload)) {
-                    $payments = app(BookingSettlementPaymentService::class);
-                    $rows = $payments->normalize((array) $payload['settlement_payments'], $booking->store_id ? (int) $booking->store_id : null);
-                    $payments->assertWithinNominal($booking, $rows, (float) $payload['transaction_amount']);
-                    $payments->replace($booking, $rows, $approvedBy);
-                    $booking->update([
-                        'amount_received' => $payments->amountReceived($booking, $rows, (float) $payload['transaction_amount']),
-                        'payment_method' => BookingSettlementPaymentService::primaryMethod($rows),
-                    ]);
-                }
-
-                app(BookingPostingService::class)->sync($booking->refresh());
-
-                // Kasih poin referral SETELAH nominal ter-posting --
-                // sama urutan dengan jalur full-access langsung di
-                // BookingResource. Kegagalan di sini TIDAK membatalkan
-                // approval (nominal/jurnal sudah sah), tapi TIDAK lagi
-                // ditelan diam-diam: dilaporkan ke log/Sentry dan
-                // dikembalikan sebagai peringatan (audit 2026-09-29).
-                $referralService = app(ReferralPointService::class);
-                if (! empty($payload['referral_code'])) {
-                    try {
-                        $referralService->awardForBooking($booking->fresh());
-                    } catch (RuntimeException $e) {
-                        report($e);
-                        $warnings[] = 'Poin referral partner gagal diberikan: ' . $e->getMessage();
-                    }
-                }
-                try {
-                    $referralService->awardForCustomerReferral($booking->fresh());
-                } catch (RuntimeException $e) {
-                    report($e);
-                    $warnings[] = 'Poin referral pelanggan gagal diberikan: ' . $e->getMessage();
-                }
+            if (in_array($locked->type, ['booking_referral', 'booking_down_payment'], true)) {
+                // Jenis lama: nilai penjualan dan uang muka kini mengikuti invoice booking, jadi pengajuan seperti ini tidak lagi bisa disetujui.
+                // Yang masih menggantung hanya bisa ditolak.
+                throw new RuntimeException('Jenis pengajuan ini sudah tidak dipakai karena penjualan dan uang muka kini mengikuti invoice booking. Tolak pengajuan ini.');
             } elseif ($locked->type === 'refund') {
                 app(RefundService::class)->process(
                     $booking,
@@ -320,15 +195,6 @@ class TransactionApprovalService
                     $locked->requested_by, // pemohon asli tercatat sebagai created_by Refund
                     $locked->payload['method'] ?? null,
                     $approvedBy // penyetuju tercatat juga di Refund (approved_by), selain di decided_by request ini
-                );
-            } elseif ($locked->type === 'booking_down_payment') {
-                app(DownPaymentService::class)->receive(
-                    $booking,
-                    (float) $locked->payload['amount'],
-                    $locked->payload['notes'] ?? null,
-                    $locked->requested_by, // sama pola dengan refund di atas -- pemohon asli tercatat sebagai created_by DP
-                    null,
-                    $locked->payload['method'] ?? null
                 );
             }
 

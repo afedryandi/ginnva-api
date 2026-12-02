@@ -35,6 +35,8 @@ class Invoice extends Model
         'customer_name',
         'customer_phone',
         'customer_email',
+        'vehicle_plate',
+        'vehicle_name',
         'billing_address',
         'shipping_address',
         'issue_date',
@@ -45,6 +47,10 @@ class Invoice extends Model
         'transaction_discount_value',
         'shipping_cost',
         'other_cost',
+        'voucher_claim_id',
+        'voucher_discount',
+        'referral_code',
+        'vehicle_size',
         'total',
         'amount_paid',
         'notes',
@@ -59,6 +65,7 @@ class Invoice extends Model
         'transaction_discount_value' => 'decimal:2',
         'shipping_cost' => 'decimal:2',
         'other_cost' => 'decimal:2',
+        'voucher_discount' => 'decimal:2',
         'total' => 'decimal:2',
         'amount_paid' => 'decimal:2',
     ];
@@ -86,6 +93,11 @@ class Invoice extends Model
     public function items(): HasMany
     {
         return $this->hasMany(InvoiceItem::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(InvoicePayment::class)->orderBy('paid_at')->orderBy('id');
     }
 
     public function remainingAmount(): float

@@ -39,6 +39,12 @@ class ViewBooking extends ViewRecord
                 ->visible(fn () => $this->record->spk !== null)
                 ->url(fn () => $this->record->spk ? SpkResource::getUrl('edit', ['record' => $this->record->spk]) : null),
 
+            Actions\Action::make('cetakBooking')
+                ->label('Cetak Booking')
+                ->icon('heroicon-o-printer')
+                ->color('gray')
+                ->action(fn () => BookingResource::downloadBookingPdf($this->record)),
+
             // Setujui/Tolak pengajuan jadwal ulang customer (dipakai bersama
             // halaman Edit, lihat trait).
             ...$this->bookingInvoiceActions(),

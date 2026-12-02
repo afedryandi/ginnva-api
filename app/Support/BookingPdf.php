@@ -79,8 +79,6 @@ class BookingPdf
             'installerNames' => $booking->installers->pluck('name')->implode(', '),
             'stageLine' => $stageLine,
             'products' => $products->all(),
-            'printedBy' => auth()->user()?->name,
-            'printedAt' => now()->locale('id')->translatedFormat('d F Y H:i'),
         ])->setPaper('a4', 'portrait');
     }
 }

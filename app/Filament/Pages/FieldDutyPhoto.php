@@ -64,9 +64,16 @@ class FieldDutyPhoto extends Page
         return filled($this->pending()?->location_photo) ? 'end' : 'start';
     }
 
-    public function submitPhoto(): void
+    /**
+     * Koordinat GPS dikirim browser bersama foto (sama seperti aplikasi: latitude, longitude, akurasi). Tanpa koordinat foto tetap diterima kecuali
+     * saklar FEATURE_FIELD_DUTY_COORDS_REQUIRED menyala dan ini hari dinas; sebelumnya halaman ini tidak pernah mengirim lokasi sama sekali.
+     */
+    public function submitPhoto(?float $latitude = null, ?float $longitude = null, ?float $accuracy = null): void
     {
         abort_unless(static::canAccess(), 403);
+
+        $hasCoordinates = $latitude !== null && $longitude !== null
+            && $latitude >= -90 && $latitude <= 90 && $longitude >= -180 && $longitude <= 180;
 
         $this->validate(
             ['photo' => 'required|image|max:5120|dimensions:min_width=200,min_height=200'],
@@ -86,10 +93,18 @@ class FieldDutyPhoto extends Page
             return;
         }
 
+        if (! $hasCoordinates && $duty->locationPhotoNeedsCoordinates() && config('features.field_duty_coords_required')) {
+            Notification::make()->title('Lokasi belum terbaca')->body('Izinkan lokasi di browser, aktifkan Layanan Lokasi di HP, lalu tekan tombol absen lagi.')->danger()->send();
+
+            return;
+        }
+
+        $coordinates = $hasCoordinates ? ['latitude' => $latitude, 'longitude' => $longitude, 'accuracy' => $accuracy] : null;
+
         try {
             $service = app(FieldDutyRequestService::class);
             $isEnd = filled($duty->location_photo);
-            $isEnd ? $service->attachEndPhoto($duty, auth()->user(), $this->photo) : $service->attachLocationPhoto($duty, auth()->user(), $this->photo);
+            $isEnd ? $service->attachEndPhoto($duty, auth()->user(), $this->photo, $coordinates) : $service->attachLocationPhoto($duty, auth()->user(), $this->photo, $coordinates);
         } catch (\RuntimeException $e) {
             Notification::make()->title('Foto ditolak')->body($e->getMessage())->danger()->send();
 
@@ -100,7 +115,7 @@ class FieldDutyPhoto extends Page
 
         Notification::make()
             ->title($isEnd ? 'Foto akhir tersimpan' : 'Foto awal tersimpan')
-            ->body($isEnd ? 'Dinas luar Anda lengkap.' : 'Foto akhir dikirim saat dinas selesai.')
+            ->body(($isEnd ? 'Dinas luar lengkap.' : 'Foto akhir dikirim saat dinas selesai.') . ($hasCoordinates ? ' Lokasi tercatat.' : ' Lokasi tidak tercatat.'))
             ->success()
             ->send();
     }

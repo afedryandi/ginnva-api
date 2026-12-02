@@ -90,7 +90,7 @@ class MaterialMemoRequestController extends Controller
 
         $allowed = (int) $memo->created_by === (int) $user->id || $user->isFullAccess()
             || $this->service->canApprove($user, $memo) || $this->service->canHandOver($user, $memo)
-            // Staf gudang (pemegang menu barang) selalu boleh melihat, termasuk saat putaran tambahan yang dicatat admin atau spv finance.
+            // Staf gudang (pemegang menu barang) selalu boleh melihat, termasuk saat putaran tambahan yang dicatat admin.
             || $this->service->hasAnyStockAccess($user);
 
         if (! $allowed) {
@@ -116,7 +116,7 @@ class MaterialMemoRequestController extends Controller
             return $this->fail($e);
         }
 
-        return $this->ok('Memo ditutup. Pengambilan berikutnya perlu persetujuan admin atau spv finance.', $memo, $request);
+        return $this->ok('Memo ditutup. Pengambilan berikutnya perlu persetujuan store manager.', $memo, $request);
     }
 
     /** Ajukan ulang setelah ditolak, atau minta tambahan setelah selesai diserahkan. Body: {"note": "..."} (wajib untuk tambahan). */

@@ -27,6 +27,11 @@ class BookingController extends Controller
             'google_place_id',
         ]);
 
+        // Lama dan tanggal selesai baru terlihat setelah SPK menetapkannya (keputusan 2026-12-01): angka awal hanya perkiraan internal pemblokir kalender.
+        if (! $booking->isDurationKnownToCustomer()) {
+            $booking->makeHidden(['duration_days', 'end_date', 'paused_dates']);
+        }
+
         return $booking->makeHidden([
             'journal_entry_id', 'partner_id', 'amount_received', 'dpp_amount', 'ppn_amount',
         ]);
@@ -127,8 +132,28 @@ class BookingController extends Controller
                     'code' => $m->code,
                     'label' => \App\Models\Spk::DAMAGE_CODE_LABELS[$m->code] ?? $m->code,
                 ])->values(),
+                // Foto kondisi kendaraan saat diterima (empat sudut baku + foto kerusakan), hanya baca. Siapa yang memotret tidak dikirim.
+                'intake_photos' => $this->intakePhotosFor($booking),
             ],
         ]);
+    }
+
+    /** @return array{angles: list<array<string, mixed>>, damages: list<array<string, mixed>>} */
+    private function intakePhotosFor(\App\Models\Booking $booking): array
+    {
+        $photos = $booking->intakePhotos()->orderBy('id')->get();
+
+        return [
+            'angles' => collect(\App\Models\BookingIntakePhoto::ANGLES)
+                ->map(fn (string $label, string $key) => ['key' => $key, 'label' => $label, 'photo_url' => $photos->firstWhere('angle', $key)?->url()])
+                ->filter(fn (array $a) => $a['photo_url'] !== null)
+                ->values()
+                ->all(),
+            'damages' => $photos->where('angle', \App\Models\BookingIntakePhoto::DAMAGE)
+                ->map(fn ($p) => ['photo_url' => $p->url(), 'note' => $p->note])
+                ->values()
+                ->all(),
+        ];
     }
 
     /**

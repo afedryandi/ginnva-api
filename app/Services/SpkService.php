@@ -58,17 +58,12 @@ class SpkService
         $installerIds = $data['installer_ids'] ?? null;
         unset($data['installer_ids']);
 
-        // Nomor SPK boleh diketik manual (mis. mengikuti nomor di kertas SPK yang sudah berjalan); kosong = nomor otomatis. Nomor manual harus unik.
-        $manualNumber = trim((string) ($data['spk_number'] ?? ''));
+        // Nomor SPK selalu otomatis (nomor manual dihapus 2026-11-28, keputusan pemilik).
         unset($data['spk_number']);
 
-        if ($manualNumber !== '' && Spk::where('spk_number', $manualNumber)->exists()) {
-            throw new RuntimeException("Nomor SPK \"{$manualNumber}\" sudah dipakai SPK lain. Pakai nomor lain atau kosongkan untuk nomor otomatis.");
-        }
-
         try {
-            return DB::transaction(function () use ($data, $checklistItems, $createdBy, $damageMarks, $manualNumber, $installerIds) {
-                $spkNumber = $manualNumber !== '' ? $manualNumber : Spk::generateNumberForStore($data['store_id']);
+            return DB::transaction(function () use ($data, $checklistItems, $createdBy, $damageMarks, $installerIds) {
+                $spkNumber = Spk::generateNumberForStore($data['store_id']);
 
                 $spk = Spk::create(array_merge($data, [
                     'spk_number' => $spkNumber,
@@ -146,8 +141,9 @@ class SpkService
     }
 
     /**
-     * Mencentang butir Uraian Pekerjaan menurut booking, tetapi HANYA bila pemanggil belum mencentang satu pun (form mobile dan Filament mulai
-     * dari semua butir kosong). Bila staf sudah memilih sendiri, pilihannya dihormati apa adanya. Butir yang belum ada di daftar ditambahkan.
+     * Uraian Pekerjaan SPK dari booking selalu mengikuti booking (keputusan pemilik 2026-11-28, "diisi sekali"): bukan isian staf. Untuk SPK
+     * berbooking, butir pekerjaan yang dikirim klien diabaikan dan diganti daftar bawaan dengan centang sesuai produk booking. Extra Service dan
+     * Perlengkapan tetap isian staf. SPK tanpa booking (data lama) tidak disentuh.
      *
      * @param  array<string, mixed>  $data
      * @param  array<int, array{category:string, label:string, is_checked:bool}>  $items
@@ -159,29 +155,45 @@ class SpkService
             return $items;
         }
 
-        $anyChecked = collect($items)->contains(fn ($item) => ($item['category'] ?? null) === 'pekerjaan' && ! empty($item['is_checked']));
+        $booking = Booking::find($data['booking_id']);
 
-        $booking = $anyChecked ? null : Booking::find($data['booking_id']);
-        $labels = $booking ? self::workItemLabels($booking) : [];
-
-        if ($labels === []) {
+        if (! $booking) {
             return $items;
         }
 
-        $seen = [];
+        return array_merge(
+            self::workItemRows($booking),
+            array_values(array_filter($items, fn ($item) => ($item['category'] ?? null) !== 'pekerjaan'))
+        );
+    }
 
-        foreach ($items as $index => $item) {
-            if (($item['category'] ?? null) === 'pekerjaan' && in_array($item['label'] ?? null, $labels, true)) {
-                $items[$index]['is_checked'] = true;
-                $seen[] = $item['label'];
-            }
+    /**
+     * Baris Uraian Pekerjaan: semua butir bawaan, dicentang bila produknya ada di booking.
+     *
+     * @return array<int, array{category:string, label:string, is_checked:bool}>
+     */
+    public static function workItemRows(Booking $booking): array
+    {
+        $labels = self::workItemLabels($booking);
+
+        return array_map(
+            fn (string $label) => ['category' => 'pekerjaan', 'label' => $label, 'is_checked' => in_array($label, $labels, true)],
+            Spk::DEFAULT_CHECKLIST['pekerjaan']
+        );
+    }
+
+    /** Menyamakan Uraian Pekerjaan sebuah SPK dengan produk booking-nya (dipanggil saat produk booking berubah). */
+    public function syncWorkItemsFromBooking(Spk $spk): void
+    {
+        $booking = $spk->booking_id ? Booking::find($spk->booking_id) : null;
+
+        if (! $booking) {
+            return;
         }
 
-        foreach (array_diff($labels, $seen) as $label) {
-            $items[] = ['category' => 'pekerjaan', 'label' => $label, 'is_checked' => true];
-        }
+        $others = $spk->checklistItems()->where('category', '!=', 'pekerjaan')->get(['category', 'label', 'is_checked'])->toArray();
 
-        return $items;
+        $this->syncChecklistItems($spk, array_merge(self::workItemRows($booking), $others));
     }
 
     /**
@@ -203,6 +215,15 @@ class SpkService
         // Installer SPK manual diubah lewat kunci installer_ids (tidak ada = tidak disentuh).
         $installerIds = array_key_exists('installer_ids', $data) ? (array) $data['installer_ids'] : null;
         unset($data['installer_ids']);
+
+        // SPK berbooking: Uraian Pekerjaan tidak bisa diubah dari klien; butir yang sudah tersimpan dipertahankan (lihat withBookingWorkItems).
+        if ($spk->booking_id) {
+            $existing = $spk->checklistItems()->where('category', 'pekerjaan')->orderBy('sort_order')->get(['category', 'label', 'is_checked'])->toArray();
+            $checklistItems = array_merge(
+                $existing,
+                array_values(array_filter($checklistItems, fn ($item) => ($item['category'] ?? null) !== 'pekerjaan'))
+            );
+        }
 
         return DB::transaction(function () use ($spk, $data, $checklistItems, $damageMarks, $installerIds) {
             $spk->update($data);

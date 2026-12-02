@@ -12,7 +12,7 @@ class ListTransactionApprovalRequests extends ListRecords
     protected static string $resource = TransactionApprovalRequestResource::class;
 
     // Tidak ada Create -- permintaan cuma dibuat otomatis lewat
-    // TransactionApprovalService::submitBookingReferral()/submitRefund().
+    // TransactionApprovalService::submitRefund().
     protected function getHeaderActions(): array
     {
         return [];

@@ -176,7 +176,7 @@ class FinanceDisabledTest extends TestCase
             app(RefundService::class)->process($unprocessed, 100_000, 'Salah', null);
             $this->fail('Refund booking yang belum diproses seharusnya ditolak.');
         } catch (RuntimeException $e) {
-            $this->assertStringContainsString('belum diproses', $e->getMessage());
+            $this->assertStringContainsString('belum punya nilai penjualan', $e->getMessage());
         }
 
         $booking = $this->booking();

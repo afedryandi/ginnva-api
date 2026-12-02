@@ -234,11 +234,10 @@ class MaterialMemoRequestFlowTest extends TestCase
         $this->service->resubmit($memo, $this->installer, 'Cairan kurang');
         $this->assertSame('pending', $memo->fresh()->request_status);
         $this->assertSame(1, (int) $memo->fresh()->addition_round);
-        // Pengambilan tambahan (2026-11-24): disetujui dan dicatat admin atau spv finance, bukan store manager dan staf gudang.
-        $admin = $this->additionUser('admin');
-        $this->service->approve($memo, $admin);
-        $this->service->addItem($memo, $admin, 'raw_material', $this->material->id, 1.5, null);
-        $this->service->complete($memo, $admin);
+        // Pengambilan tambahan (2026-12-01): alur sama dengan yang pertama, disetujui store manager lalu dicatat staf gudang.
+        $this->service->approve($memo, $this->manager);
+        $this->service->addItem($memo, $this->warehouse, 'raw_material', $this->material->id, 1.5, null);
+        $this->service->complete($memo, $this->warehouse);
 
         $this->assertEquals(6.5, (float) $this->material->fresh()->current_stock);
         $this->assertTrue($memo->fresh()->isHandoverLocked());
@@ -272,105 +271,134 @@ class MaterialMemoRequestFlowTest extends TestCase
         $this->assertSame($this->warehouse->id, (int) $memo->fulfilled_by);
     }
 
-    public function test_an_additional_withdrawal_is_decided_and_recorded_only_by_admin_or_spv_finance(): void
+    /** Admin kantor: jabatan admin tanpa menu barang sama sekali. */
+    private function officeAdmin(): User
+    {
+        Role::findOrCreate('admin', 'web');
+
+        return $this->user('admin', null, [], []);
+    }
+
+    public function test_an_additional_withdrawal_follows_the_same_flow_as_the_first_store_manager_approves(): void
     {
         $memo = $this->closedFirstRound();
         $this->service->resubmit($memo, $this->installer, 'Cairan kurang');
         $memo = $memo->fresh();
-        $admin = $this->additionUser('admin');
-        $spv = $this->additionUser('spv_finance');
+        $admin = $this->officeAdmin();
 
         $this->assertTrue($memo->isAdditionRound());
 
-        // Yang tidak boleh memutuskan: store manager (bahkan toko yang sama), staf gudang, pengaju.
-        foreach ([$this->manager, $this->warehouse, $this->installer] as $outsider) {
-            $this->assertFalse($this->service->canApprove($outsider, $memo), 'Bukan penyetuju tambahan.');
+        // Yang tidak boleh memutuskan: admin, staf gudang, pengaju.
+        foreach ([$admin, $this->warehouse, $this->installer] as $outsider) {
+            $this->assertFalse($this->service->canApprove($outsider, $memo), 'Bukan penyetuju.');
             try {
                 $this->service->approve($memo, $outsider);
                 $this->fail('Seharusnya ditolak.');
             } catch (InvalidArgumentException $e) {
-                $this->assertStringContainsString('admin atau spv finance', $e->getMessage());
+                $this->assertStringContainsString('store manager', $e->getMessage());
             }
         }
 
-        $this->assertTrue($this->service->canApprove($admin, $memo));
-        $this->assertTrue($this->service->canApprove($spv, $memo));
+        $this->assertTrue($this->service->canApprove($this->manager, $memo));
         $this->assertTrue($this->service->canApprove($this->director, $memo), 'Akses penuh tetap boleh.');
+        $this->assertFalse($this->service->canApprove($this->user('store_manager', $this->other), $memo), 'Store manager toko lain tidak boleh.');
 
-        $this->service->approve($memo, $spv);
+        $this->service->approve($memo, $this->manager);
         $memo = $memo->fresh();
-        $this->assertSame($spv->id, (int) $memo->approved_by);
+        $this->assertSame($this->manager->id, (int) $memo->approved_by);
 
-        // Pencatat: admin atau spv finance; staf gudang tidak lagi.
-        $this->assertFalse($this->service->canHandOver($this->warehouse, $memo));
-        try {
-            $this->service->addItem($memo, $this->warehouse, 'raw_material', $this->material->id, 1, null);
-            $this->fail('Staf gudang tidak boleh mencatat pengambilan tambahan.');
-        } catch (InvalidArgumentException $e) {
-            $this->assertStringContainsString('bukan staff gudang', $e->getMessage());
-        }
+        // Pencatat: staf gudang dan admin sama-sama boleh, pengaju tidak.
+        $this->assertTrue($this->service->canHandOver($this->warehouse, $memo));
+        $this->assertTrue($this->service->canHandOver($admin, $memo));
+        $this->assertFalse($this->service->canHandOver($this->installer, $memo));
 
-        $this->service->addItem($memo, $admin, 'raw_material', $this->material->id, 1, null);
-        $this->service->complete($memo, $admin);
+        $this->service->addItem($memo, $this->warehouse, 'raw_material', $this->material->id, 1, null);
+        $this->service->complete($memo, $this->warehouse);
 
         $this->assertEquals(7.0, (float) $this->material->fresh()->current_stock);
         $this->assertTrue($memo->fresh()->isHandoverLocked(), 'Setelah semuanya dicatat, memo ditutup lagi.');
+    }
+
+    public function test_an_admin_without_stock_menus_records_and_hands_over_like_the_warehouse_in_both_rounds(): void
+    {
+        $admin = $this->officeAdmin();
+        $memo = $this->approved();
+
+        $this->assertTrue($this->service->canHandOver($admin, $memo));
+        $this->service->addItem($memo, $admin, 'raw_material', $this->material->id, 2, null);
+        $this->service->complete($memo, $admin);
+        $this->assertEquals(8, (float) $this->material->fresh()->current_stock);
         $this->assertSame($admin->id, (int) $memo->fresh()->fulfilled_by);
+
+        // Putaran tambahan: disetujui store manager, lagi-lagi dicatat admin.
+        $this->service->resubmit($memo, $this->installer, 'Kurang satu');
+        $this->service->approve($memo->fresh(), $this->manager);
+        $this->service->addItem($memo->fresh(), $admin, 'raw_material', $this->material->id, 1, null);
+        $this->service->complete($memo->fresh(), $admin);
+        $this->assertEquals(7, (float) $this->material->fresh()->current_stock);
+    }
+
+    public function test_an_admin_cannot_record_items_on_a_memo_they_requested_themselves(): void
+    {
+        $admin = $this->officeAdmin();
+        $memo = MaterialMemo::create(['memo_number' => 'MEMO-T-' . uniqid(), 'store_id' => $this->store->id, 'created_by' => $admin->id, 'vehicle_info' => 'Avanza']);
+        $this->service->submitNew($memo, 'Sendiri');
+        $this->service->approve($memo, $this->manager);
+
+        $this->assertFalse($this->service->canHandOver($admin, $memo->fresh()));
     }
 
     public function test_a_rejected_addition_stays_an_addition_and_a_second_addition_counts_again(): void
     {
         $memo = $this->closedFirstRound();
-        $admin = $this->additionUser('admin');
 
         $this->service->resubmit($memo, $this->installer, 'Tambah satu');
-        $this->service->reject($memo, $admin, 'Belum perlu');
+        $this->service->reject($memo, $this->manager, 'Belum perlu');
         $this->assertSame(1, (int) $memo->fresh()->addition_round);
 
         $this->service->resubmit($memo, $this->installer, 'Tetap perlu, kurang');
         $this->assertSame(1, (int) $memo->fresh()->addition_round, 'Diajukan ulang setelah ditolak bukan putaran baru.');
 
-        $this->service->approve($memo, $admin);
-        $this->service->addItem($memo, $admin, 'raw_material', $this->material->id, 1, null);
-        $this->service->complete($memo, $admin);
+        $this->service->approve($memo, $this->manager);
+        $this->service->addItem($memo, $this->warehouse, 'raw_material', $this->material->id, 1, null);
+        $this->service->complete($memo, $this->warehouse);
 
         $this->service->resubmit($memo, $this->installer, 'Tambahan lagi');
         $this->assertSame(2, (int) $memo->fresh()->addition_round);
-        $this->assertTrue($this->service->canApprove($admin, $memo->fresh()));
-        $this->assertFalse($this->service->canApprove($this->manager, $memo->fresh()));
+        $this->assertTrue($this->service->canApprove($this->manager, $memo->fresh()));
+        $this->assertFalse($this->service->canApprove($this->officeAdmin(), $memo->fresh()));
     }
 
-    public function test_the_approvers_and_recorders_of_an_addition_are_notified_not_the_store_manager(): void
+    public function test_an_addition_notifies_the_store_manager_to_approve_then_the_warehouse_and_admin_to_hand_over(): void
     {
         $memo = $this->closedFirstRound();
-        $admin = $this->additionUser('admin');
-        $spv = $this->additionUser('spv_finance');
+        $admin = $this->officeAdmin();
         $this->manager->notifications()->delete();
-        $this->warehouse->notifications()->delete();   // notifikasi putaran pertama tidak ikut dihitung
+        $this->warehouse->notifications()->delete();
+        $admin->notifications()->delete();
 
         $this->service->resubmit($memo, $this->installer, 'Cairan kurang');
 
         $titles = fn (User $u) => $u->notifications()->get()->pluck('data.title')->all();
-        $this->assertContains('Memo Barang Menunggu Persetujuan', $titles($admin));
-        $this->assertContains('Memo Barang Menunggu Persetujuan', $titles($spv));
-        $this->assertNotContains('Memo Barang Menunggu Persetujuan', $titles($this->manager), 'Store manager tidak lagi memutuskan tambahan.');
+        $this->assertContains('Memo Barang Menunggu Persetujuan', $titles($this->manager));
+        $this->assertNotContains('Memo Barang Menunggu Persetujuan', $titles($admin), 'Admin tidak memutuskan.');
 
-        $this->service->approve($memo->fresh(), $admin);
-        $this->assertContains('Memo Barang Siap Diserahkan', $titles($spv), 'Pencatat tambahan (admin dan spv finance) diberi tahu.');
-        $this->assertNotContains('Memo Barang Siap Diserahkan', $titles($this->warehouse));
+        $this->service->approve($memo->fresh(), $this->manager);
+        $this->assertContains('Memo Barang Siap Diserahkan', $titles($this->warehouse));
+        $this->assertContains('Memo Barang Siap Diserahkan', $titles($admin), 'Admin ikut diberi tahu sebagai pencatat.');
     }
 
-    public function test_the_addition_roles_can_be_changed_in_config(): void
+    public function test_the_handover_roles_can_be_changed_in_config(): void
     {
-        $memo = $this->closedFirstRound();
-        $this->service->resubmit($memo, $this->installer, 'Cairan kurang');
-        $office = $this->additionUser('kantor');
+        $memo = $this->approved();
+        Role::findOrCreate('kantor', 'web');
+        $office = $this->user('kantor', null, [], []);
 
-        $this->assertFalse($this->service->canApprove($office, $memo->fresh()));
+        $this->assertFalse($this->service->canHandOver($office, $memo));
 
-        config(['memo.addition_roles' => ['kantor']]);
-        $this->assertTrue($this->service->canApprove($office, $memo->fresh()));
-        $this->assertFalse($this->service->canApprove($this->additionUser('spv_finance'), $memo->fresh()));
+        config(['memo.handover_roles' => ['kantor']]);
+        $this->assertTrue($this->service->canHandOver($office, $memo));
+        $this->assertFalse($this->service->canHandOver($this->officeAdmin(), $memo));
     }
 
     public function test_a_roll_is_handed_over_without_meters_and_the_meters_are_filled_in_after_the_job(): void

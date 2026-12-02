@@ -114,7 +114,8 @@ class SpkApiFlowTest extends TestCase
         $this->assertStringStartsWith("SPK/{$this->store->id}/", $spk->spk_number);
         $this->assertSame($this->store->id, $spk->store_id);
         $this->assertSame('B 1234 XYZ', $spk->vehicle_plate);
-        $this->assertCount(2, $spk->checklistItems);
+        // Uraian Pekerjaan: 4 butir bawaan (dari booking), ditambah perlengkapan yang dikirim.
+        $this->assertCount(5, $spk->checklistItems);
         $this->assertCount(1, $spk->damageMarks);
         $this->assertSame('B', $spk->damageMarks->first()->code);
     }
@@ -195,7 +196,7 @@ class SpkApiFlowTest extends TestCase
         $this->assertArrayNotHasKey('notes', $data);
     }
 
-    public function test_staff_can_type_the_spk_number_manually(): void
+    public function test_a_typed_spk_number_is_ignored_because_numbers_are_always_automatic(): void
     {
         $booking = $this->booking();
 
@@ -203,25 +204,9 @@ class SpkApiFlowTest extends TestCase
             ->postJson('/api/staff/spks', $this->payload($booking, ['spk_number' => 'SPK-MANUAL-001']))
             ->assertStatus(201);
 
-        $this->assertSame('SPK-MANUAL-001', Spk::findOrFail($response->json('data.id'))->spk_number);
-    }
-
-    public function test_a_manual_spk_number_that_is_already_used_is_rejected(): void
-    {
-        $user = $this->staff('store_manager');
-        $first = $this->booking();
-        $second = $this->booking();
-
-        $this->actingAs($user, 'api')
-            ->postJson('/api/staff/spks', $this->payload($first, ['spk_number' => 'SPK-DUP']))
-            ->assertStatus(201);
-
-        $this->actingAs($user, 'api')
-            ->postJson('/api/staff/spks', $this->payload($second, ['spk_number' => 'SPK-DUP']))
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['spk_number']);
-
-        $this->assertDatabaseMissing('spks', ['booking_id' => $second->id]);
+        $number = Spk::findOrFail($response->json('data.id'))->spk_number;
+        $this->assertNotSame('SPK-MANUAL-001', $number);
+        $this->assertStringStartsWith("SPK/{$this->store->id}/", $number);
     }
 
     public function test_a_blank_spk_number_still_gets_an_automatic_one(): void
@@ -233,21 +218,6 @@ class SpkApiFlowTest extends TestCase
             ->assertStatus(201);
 
         $this->assertStringStartsWith("SPK/{$this->store->id}/", Spk::findOrFail($response->json('data.id'))->spk_number);
-    }
-
-    public function test_the_service_refuses_a_duplicate_manual_number_with_a_friendly_message(): void
-    {
-        $booking = $this->booking();
-        Spk::create(['spk_number' => 'SPK-ADA', 'booking_id' => $this->booking()->id, 'store_id' => $this->store->id, 'customer_name' => 'X']);
-
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('sudah dipakai');
-
-        app(\App\Services\SpkService::class)->create(
-            ['booking_id' => $booking->id, 'store_id' => $this->store->id, 'customer_name' => 'Budi', 'spk_number' => 'SPK-ADA'],
-            [],
-            null
-        );
     }
 
     public function test_spk_cannot_be_created_for_pending_booking_or_twice(): void
@@ -447,14 +417,18 @@ class SpkApiFlowTest extends TestCase
         $this->actingAs($kasir, 'api')->putJson("/api/staff/spks/{$spk->id}", [
             'customer_name'   => 'Budi Revisi',
             'address'         => 'Jl. Revisi 9',
-            'checklist_items' => [['category' => 'pekerjaan', 'label' => 'Kaca Film', 'is_checked' => true]],
+            'checklist_items' => [
+                ['category' => 'pekerjaan', 'label' => 'Kaca Film', 'is_checked' => true], // diabaikan: mengikuti booking
+                ['category' => 'extra_service', 'label' => 'Glass Cleaning', 'is_checked' => true],
+            ],
         ])->assertSuccessful();
 
         $fresh = $spk->fresh(['checklistItems', 'damageMarks']);
         $this->assertSame('Jl. Revisi 9', $fresh->address, 'Alamat milik SPK, bisa diubah.');
         $this->assertSame('Budi', $fresh->customer_name, 'Nama pelanggan dibaca dari booking, bukan dari isian SPK.');
-        $this->assertCount(1, $fresh->checklistItems);
-        $this->assertSame('Kaca Film', $fresh->checklistItems->first()->label);
+        $this->assertSame(['Glass Cleaning'], $fresh->checklistItems->where('category', 'extra_service')->pluck('label')->all(), 'Extra Service diganti penuh.');
+        $this->assertSame([], $fresh->checklistItems->where('category', 'perlengkapan')->pluck('label')->all(), 'Perlengkapan yang tidak dikirim terhapus.');
+        $this->assertSame(['PPF'], $fresh->checklistItems->where('category', 'pekerjaan')->where('is_checked', true)->pluck('label')->all(), 'Uraian Pekerjaan tetap mengikuti booking.');
         $this->assertCount(1, $fresh->damageMarks);
 
         // Dengan damage_marks kosong: titik dihapus.

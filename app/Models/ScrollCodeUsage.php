@@ -12,6 +12,7 @@ class ScrollCodeUsage extends Model
         'booking_id',
         'spk_id',
         'spk_number',
+        'install_failure_request_id',
         'meters',
         'note',
         'user_id',
@@ -24,6 +25,12 @@ class ScrollCodeUsage extends Model
     public function scrollCode(): BelongsTo
     {
         return $this->belongsTo(ScrollCode::class);
+    }
+
+    /** Pengajuan gagal pasang yang menjadi dasar pengambilan bahan ini (Fase 2c); kosong untuk pemakaian roll biasa. */
+    public function installFailure(): BelongsTo
+    {
+        return $this->belongsTo(InstallFailureRequest::class, 'install_failure_request_id');
     }
 
     public function user(): BelongsTo

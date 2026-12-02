@@ -141,6 +141,14 @@ class BookingQcController extends Controller
                     } catch (\Throwable $e) {
                         report($e);
                     }
+
+                    // Spv finance diberi tahu supaya invoice bisa diterbitkan sebelum serah terima (rombakan alur, Fase 3).
+                    try {
+                        $financeIds = \App\Models\User::where('is_active', true)->role('spv_finance')->pluck('id');
+                        app(PushNotificationService::class)->sendToUsers($financeIds, 'QC lolos: terbitkan invoice', "Booking {$bookingNumber} lolos Quality Check. Invoice siap diterbitkan.", ['type' => 'invoice_ready', 'booking_id' => $locked->id]);
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
                 });
             }
 

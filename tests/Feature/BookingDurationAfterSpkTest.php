@@ -94,8 +94,8 @@ class BookingDurationAfterSpkTest extends TestCase
 
         $this->assertSame(6, (int) $booking->fresh()->duration_days);
 
-        $note = CustomerNotification::where('customer_id', $this->customer->id)->where('title', 'Estimasi Pengerjaan Berubah')->first();
-        $this->assertNotNull($note, 'Pelanggan diberi tahu estimasi baru.');
+        $note = CustomerNotification::where('customer_id', $this->customer->id)->where('title', 'Lama Pengerjaan Ditetapkan')->first();
+        $this->assertNotNull($note, 'Pelanggan diberi tahu lama pengerjaan saat pertama ditetapkan dari SPK.');
         $this->assertStringContainsString('6 hari kerja', $note->body);
         $this->assertStringContainsString('Cat kusam', $note->body);
     }
@@ -109,7 +109,7 @@ class BookingDurationAfterSpkTest extends TestCase
         $this->assertSame(4, (int) $booking->fresh()->duration_days);
     }
 
-    public function test_shortening_always_works_but_extending_into_a_full_day_is_refused(): void
+    public function test_shortening_always_works_and_extending_into_a_full_day_skips_that_day_instead_of_refusing(): void
     {
         $this->store->update(['install_capacity_per_day' => 1]);
         $mine = $this->booking(['duration_days' => 2, 'preferred_date' => now()->addDays(3)->toDateString()]);
@@ -118,9 +118,14 @@ class BookingDurationAfterSpkTest extends TestCase
         $spk = $this->spkFor($mine);
         $manager = $this->staff('store_manager');
 
-        $this->actingAs($manager, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 3])
-            ->assertStatus(422);
-        $this->assertSame(2, (int) $mine->fresh()->duration_days, 'Tidak berubah saat kapasitas penuh.');
+        // Hari ke-3 penuh: sejak 2026-11-28 hari itu dilewati (bukan ditolak). Store manager memperpanjang langsung; installer mengusulkan (lihat
+        // BookingDurationExtensionTest).
+        $this->actingAs($manager, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 3])->assertOk();
+        $this->assertSame(3, (int) $mine->fresh()->duration_days);
+        $this->assertNotEmpty($mine->fresh()->paused_dates, 'Hari penuh tercatat sebagai dilewati.');
+
+        $this->actingAs($manager, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 2])->assertOk();
+        $this->assertSame(2, (int) $mine->fresh()->duration_days);
 
         $this->actingAs($manager, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 1])->assertOk();
         $this->assertSame(1, (int) $mine->fresh()->duration_days);
@@ -145,14 +150,92 @@ class BookingDurationAfterSpkTest extends TestCase
         }
     }
 
-    public function test_the_same_or_out_of_range_duration_is_rejected(): void
+    public function test_the_same_duration_is_rejected_once_it_has_been_set_and_out_of_range_always(): void
     {
         $booking = $this->booking();
         $spk = $this->spkFor($booking);
         $manager = $this->staff('store_manager');
 
+        // Penetapan pertama dengan angka yang sama diterima; mengulang angka yang sama sesudahnya ditolak.
+        $this->actingAs($manager, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 4])->assertOk();
         $this->actingAs($manager, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 4])->assertStatus(422);
         $this->actingAs($manager, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 0])->assertStatus(422);
         $this->actingAs($manager, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 15])->assertStatus(422);
+    }
+
+    public function test_setting_the_same_number_from_the_spk_tells_the_customer_and_reveals_the_duration(): void
+    {
+        $booking = $this->booking();
+        $installer = $this->staff('installer');
+        $booking->installers()->attach($installer->id);
+        $spk = $this->spkFor($booking);
+
+        $this->actingAs($installer, 'api')->getJson("/api/staff/spks/{$spk->id}")->assertJsonPath('duration.confirmed', false);
+        $this->assertNull($booking->fresh()->duration_set_at);
+        $this->assertSame(0, CustomerNotification::where('customer_id', $this->customer->id)->where('title', 'Lama Pengerjaan Ditetapkan')->count());
+
+        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 4])
+            ->assertOk()
+            ->assertJsonPath('duration.confirmed', true)
+            ->assertJsonPath('message', 'Lama pengerjaan ditetapkan. Pelanggan diberi tahu.');
+
+        $this->assertNotNull($booking->fresh()->duration_set_at);
+        $note = CustomerNotification::where('customer_id', $this->customer->id)->where('title', 'Lama Pengerjaan Ditetapkan')->firstOrFail();
+        $this->assertStringContainsString('4 hari kerja', $note->body);
+
+        // Perubahan sesudahnya memakai judul "Berubah".
+        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 5])->assertOk();
+        $this->assertSame(1, CustomerNotification::where('customer_id', $this->customer->id)->where('title', 'Lama Pengerjaan Berubah')->count());
+    }
+
+    public function test_the_customer_does_not_see_the_duration_or_end_date_until_the_spk_sets_it(): void
+    {
+        $booking = $this->booking();
+        $spk = $this->spkFor($booking);
+        $installer = $this->staff('installer');
+        $booking->installers()->attach($installer->id);
+
+        $hidden = $this->actingAs($this->customer, 'customer')->getJson('/api/customer/bookings')->assertOk()->json('data.0');
+        $this->assertArrayNotHasKey('duration_days', $hidden);
+        $this->assertArrayNotHasKey('end_date', $hidden);
+        $this->assertArrayNotHasKey('paused_dates', $hidden);
+
+        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 4])->assertOk();
+
+        $shown = $this->actingAs($this->customer, 'customer')->getJson('/api/customer/bookings')->assertOk()->json('data.0');
+        $this->assertSame(4, $shown['duration_days']);
+        $this->assertNotNull($shown['end_date']);
+    }
+
+    public function test_confirming_the_booking_still_blocks_the_calendar_without_telling_the_customer(): void
+    {
+        $this->store->update(['install_capacity_per_day' => 1]);
+        $booking = $this->booking(['status' => 'pending', 'duration_days' => 4]);
+        $manager = $this->staff('store_manager');
+
+        $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/confirm", ['duration_days' => 3])->assertOk();
+
+        $this->assertSame(3, (int) $booking->fresh()->duration_days);
+        $this->assertNull($booking->fresh()->duration_set_at, 'Konfirmasi belum menetapkan lama pengerjaan untuk pelanggan.');
+        $this->assertSame(0, CustomerNotification::where('customer_id', $this->customer->id)->where('title', 'like', 'Lama Pengerjaan%')->count());
+    }
+
+    public function test_a_pending_booking_with_an_open_reschedule_request_cannot_be_confirmed_until_it_is_decided(): void
+    {
+        $booking = $this->booking(['status' => 'pending', 'duration_days' => 3, 'preferred_date' => now()->addDays(5)->toDateString()]);
+        $manager = $this->staff('store_manager');
+        $request = \App\Models\BookingRescheduleRequest::create([
+            'booking_id' => $booking->id, 'customer_id' => $this->customer->id, 'requested_date' => now()->addDays(9)->toDateString(), 'reason' => 'Ada keperluan', 'status' => 'pending',
+        ]);
+
+        $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/confirm", ['duration_days' => 3])
+            ->assertStatus(422)
+            ->assertSee('jadwal ulang');
+        $this->assertSame('pending', $booking->fresh()->status);
+
+        // Setelah pengajuan ditolak, konfirmasi berjalan seperti biasa.
+        $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/reschedule-request/{$request->id}/reject", ['note' => 'Tanggal itu penuh'])->assertOk();
+        $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/confirm", ['duration_days' => 3])->assertOk();
+        $this->assertSame('confirmed', $booking->fresh()->status);
     }
 }

@@ -29,38 +29,36 @@ class ViewInvoice extends ViewRecord
                 ->icon('heroicon-o-printer')
                 ->color('gray')
                 ->action(function () {
-                    $record = $this->record->loadMissing(['items', 'store']);
+                    $record = $this->record->loadMissing(['items', 'store', 'payments']);
                     $pdf = Pdf::loadView('pdf.invoice', ['invoice' => $record])->setPaper('a4', 'portrait');
 
                     return response()->streamDownload(fn () => print($pdf->output()), str_replace('/', '-', $record->invoice_number) . '.pdf');
                 }),
 
             // Aksi yang paling sering dipakai setelah melihat tagihan: mencatat pembayaran.
+            Actions\Action::make('issue')
+                ->label('Terbitkan')
+                ->icon('heroicon-o-paper-airplane')
+                ->color('success')
+                ->visible(fn () => $this->record->status === 'draft')
+                ->requiresConfirmation()
+                ->modalDescription('Invoice menjadi Belum Lunas. Pastikan harga sudah diisi.')
+                ->action(function () {
+                    if (\App\Filament\Resources\InvoiceResource::issueInvoice($this->record)) {
+                        $this->record->refresh();
+                    }
+                }),
+
             Actions\Action::make('record_payment')
                 ->label('Catat Pembayaran')
                 ->icon('heroicon-o-banknotes')
                 ->color('info')
                 ->visible(fn () => in_array($this->record->status, ['draft', 'unpaid'], true))
-                ->form([
-                    TextInput::make('amount')
-                        ->label('Nominal Dibayar')
-                        ->numeric()
-                        ->minValue(0.01)
-                        ->required()
-                        ->prefix('Rp')
-                        ->helperText(fn () => 'Sisa tagihan saat ini: Rp' . number_format($this->record->remainingAmount(), 0, ',', '.')),
-                ])
+                ->form(fn () => \App\Filament\Resources\InvoiceResource::paymentFormFields($this->record))
                 ->action(function (array $data) {
-                    try {
-                        app(InvoiceService::class)->recordPayment($this->record, (float) $data['amount']);
-                    } catch (RuntimeException $e) {
-                        Notification::make()->title('Gagal')->body($e->getMessage())->danger()->send();
-
-                        return;
+                    if (\App\Filament\Resources\InvoiceResource::recordPaymentFromForm($this->record, $data)) {
+                        $this->record->refresh();
                     }
-
-                    Notification::make()->title('Pembayaran dicatat.')->success()->send();
-                    $this->record->refresh();
                 }),
 
             Actions\EditAction::make(),

@@ -175,7 +175,7 @@ class TransactionApprovalRequestResource extends Resource
             ])
             ->defaultSort('created_at', 'desc')
             ->emptyStateHeading('Belum ada pengajuan')
-            ->emptyStateDescription('Pengajuan Catat Penjualan, Refund, dan Catat DP dari staff muncul di sini.')
+            ->emptyStateDescription('Pengajuan Refund dari staff muncul di sini. Pengajuan Catat Penjualan dan DP lama tidak lagi dibuat.')
             ->filters([
                 Tables\Filters\SelectFilter::make('status')
                     ->options(TransactionApprovalRequest::STATUS_LABELS),

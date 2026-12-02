@@ -27,7 +27,7 @@ class FinanceSetting extends Model
     public const COMPANY_KLU = 'company_klu';
 
     /** Nama yang dipakai sebelum profil diisi (sebelumnya tertulis langsung di tampilan invoice). */
-    public const DEFAULT_COMPANY_NAME = 'Ginnva Shield Indonesia';
+    public const DEFAULT_COMPANY_NAME = 'PT Ginnva Shield Indonesia';
 
     protected $fillable = ['key', 'value'];
 

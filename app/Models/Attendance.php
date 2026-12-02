@@ -56,6 +56,8 @@ class Attendance extends Model
         'clock_out_longitude',
         'clock_out_is_mocked',
         'clock_out_photo',
+        'client_platform',
+        'check_flags',
         'late_minutes',
         'early_leave_minutes',
         // Gap ditutup 2026-09-26 (audit Absensi Karyawan) -- lihat
@@ -75,11 +77,72 @@ class Attendance extends Model
         'clock_out_latitude'   => 'float',
         'clock_out_longitude'  => 'float',
         'clock_out_is_mocked'  => 'boolean',
+        'check_flags'          => 'array',
         'late_minutes'         => 'integer',
         'early_leave_minutes'  => 'integer',
         'forgotten_clockout_notified_at' => 'datetime',
         'reviewed_at'          => 'datetime',
     ];
+
+    /** Penanda "Perlu Dicek" (audit Absensi 2026-11-30): absen tetap tercatat, hanya diberi tanda supaya admin menengok fotonya. */
+    public const FLAG_MOCK_UNREPORTED = 'mock_unreported';
+    public const FLAG_SAME_COORDINATES = 'same_coordinates';
+
+    public const FLAG_LABELS = [
+        self::FLAG_MOCK_UNREPORTED => 'Status lokasi palsu tidak terkirim dari HP Android',
+        self::FLAG_SAME_COORDINATES => 'Koordinat absen masuk sama persis dengan 2 absen sebelumnya',
+    ];
+
+    /** Jumlah absen sebelumnya yang dibandingkan, dan ketelitian koordinat (5 desimal = sekitar 1 meter; GPS asli hampir selalu bergeser). */
+    private const SAME_COORDINATE_HISTORY = 2;
+    private const SAME_COORDINATE_DECIMALS = 5;
+
+    public function hasCheckFlags(): bool
+    {
+        return ! empty($this->check_flags);
+    }
+
+    /**
+     * Kode penanda untuk satu absen. $checkCoordinates hanya untuk absen masuk: GPS asli selalu bergeser sedikit antar hari, jadi koordinat yang
+     * persis sama berhari-hari adalah ciri lokasi buatan. Aplikasi Android asli selalu mengirim status lokasi palsu; yang tidak mengirimnya patut dicek.
+     *
+     * @return list<string>
+     */
+    public static function suspicionFlags(User $user, float $lat, float $lng, ?bool $isMocked, ?string $platform, Carbon $date, bool $checkCoordinates): array
+    {
+        $flags = [];
+
+        if (strtolower(trim((string) $platform)) === 'android' && $isMocked === null) {
+            $flags[] = self::FLAG_MOCK_UNREPORTED;
+        }
+
+        if ($checkCoordinates) {
+            $previous = self::where('user_id', $user->id)
+                ->whereDate('date', '<', $date->toDateString())
+                ->whereNotNull('clock_in_latitude')
+                ->orderByDesc('date')
+                ->limit(self::SAME_COORDINATE_HISTORY)
+                ->get(['clock_in_latitude', 'clock_in_longitude']);
+
+            $d = self::SAME_COORDINATE_DECIMALS;
+
+            if ($previous->count() === self::SAME_COORDINATE_HISTORY && $previous->every(
+                fn (Attendance $a) => round((float) $a->clock_in_latitude, $d) === round($lat, $d) && round((float) $a->clock_in_longitude, $d) === round($lng, $d)
+            )) {
+                $flags[] = self::FLAG_SAME_COORDINATES;
+            }
+        }
+
+        return $flags;
+    }
+
+    /** Gabungkan penanda baru ke yang sudah ada (absen masuk dan keluar menyumbang penanda ke baris yang sama). */
+    private static function mergeFlags(?array $existing, array $new): ?array
+    {
+        $merged = array_values(array_unique(array_merge($existing ?? [], $new)));
+
+        return $merged === [] ? null : $merged;
+    }
 
     public function user(): BelongsTo
     {
@@ -133,11 +196,11 @@ class Attendance extends Model
      *
      * @throws \InvalidArgumentException kalau sudah ada clock-in hari ini, di luar radius toko, atau lokasi terdeteksi palsu.
      */
-    public static function clockIn(User $user, Store $store, float $lat, float $lng, ?bool $isMocked = null, ?string $photoPath = null): self
+    public static function clockIn(User $user, Store $store, float $lat, float $lng, ?bool $isMocked = null, ?string $photoPath = null, ?string $platform = null): self
     {
         $today = Carbon::today();
 
-        return DB::transaction(function () use ($user, $store, $lat, $lng, $isMocked, $photoPath, $today) {
+        return DB::transaction(function () use ($user, $store, $lat, $lng, $isMocked, $photoPath, $today, $platform) {
             $existing = self::where('user_id', $user->id)->where('date', $today->toDateString())
                 ->lockForUpdate()->first();
 
@@ -162,6 +225,8 @@ class Attendance extends Model
                 'clock_in_is_mocked'        => $isMocked,
                 'clock_in_photo'            => $photoPath,
                 'late_minutes'              => $lateMinutes,
+                'client_platform'           => $platform !== null ? strtolower(substr(trim($platform), 0, 10)) : null,
+                'check_flags'               => self::mergeFlags($existing?->check_flags, self::suspicionFlags($user, $lat, $lng, $isMocked, $platform, $today, true)),
             ];
 
             if ($existing) {
@@ -306,11 +371,11 @@ class Attendance extends Model
     /**
      * @throws \InvalidArgumentException kalau belum absen masuk, sudah absen keluar hari ini, di luar radius toko, atau lokasi terdeteksi palsu.
      */
-    public static function clockOut(User $user, float $lat, float $lng, ?bool $isMocked = null, ?string $photoPath = null): self
+    public static function clockOut(User $user, float $lat, float $lng, ?bool $isMocked = null, ?string $photoPath = null, ?string $platform = null): self
     {
         $today = Carbon::today();
 
-        return DB::transaction(function () use ($user, $lat, $lng, $isMocked, $photoPath, $today) {
+        return DB::transaction(function () use ($user, $lat, $lng, $isMocked, $photoPath, $today, $platform) {
             $attendance = self::where('user_id', $user->id)->where('date', $today->toDateString())
                 ->lockForUpdate()->first();
 
@@ -348,6 +413,7 @@ class Attendance extends Model
                 'clock_out_longitude'  => $lng,
                 'clock_out_is_mocked'  => $isMocked,
                 'clock_out_photo'      => $photoPath,
+                'check_flags'          => self::mergeFlags($attendance->check_flags, self::suspicionFlags($user, $lat, $lng, $isMocked, $platform, $today, false)),
                 'early_leave_minutes'  => self::calculateEarlyLeaveMinutes($user, $attendance->store, $today, $now),
             ]);
 

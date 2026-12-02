@@ -327,6 +327,17 @@ class AttendanceResource extends Resource
                     ->weight(fn (Attendance $record) => $record->isOutsideRadius() ? 'bold' : 'normal')
                     ->toggleable(),
 
+                Tables\Columns\TextColumn::make('check_flags')
+                    ->label('Perlu Dicek')
+                    ->badge()
+                    ->color('warning')
+                    ->getStateUsing(fn (Attendance $record) => $record->hasCheckFlags() ? 'Cek foto' : null)
+                    ->tooltip(fn (Attendance $record) => $record->hasCheckFlags()
+                        ? collect($record->check_flags)->map(fn ($code) => Attendance::FLAG_LABELS[$code] ?? $code)->implode('; ')
+                        : null)
+                    ->placeholder('—')
+                    ->toggleable(),
+
                 Tables\Columns\IconColumn::make('reviewed_at')
                     ->label('Ditinjau')
                     ->boolean()
@@ -418,6 +429,7 @@ class AttendanceResource extends Resource
                         ->where(fn ($q) => $q->where('late_minutes', '>', 0)
                             ->orWhere('early_leave_minutes', '>', 0)
                             ->orWhere('entry_type', 'alpha')
+                            ->orWhereNotNull('check_flags')
                             ->orWhere(fn ($q2) => $q2
                                 ->whereNotNull('clock_in_distance_meters')
                                 ->whereHas('store', fn (Builder $q3) => $q3->whereRaw(
@@ -426,6 +438,10 @@ class AttendanceResource extends Resource
                                 ))))
                         ->where(fn ($q) => $q->whereNull('reviewed_at')->orWhereColumn('reviewed_at', '<', 'updated_at'))
                     ),
+
+                Tables\Filters\Filter::make('has_check_flags')
+                    ->label('Perlu Dicek (Foto & Lokasi)')
+                    ->query(fn (Builder $query) => $query->whereNotNull('check_flags')),
 
                 Tables\Filters\Filter::make('is_late')
                     ->label('Telat')
@@ -466,6 +482,11 @@ class AttendanceResource extends Resource
                             \Filament\Infolists\Components\TextEntry::make('late_minutes')->label('Telat')->formatStateUsing(fn ($state) => $state > 0 ? "{$state} mnt" : '—'),
                             \Filament\Infolists\Components\TextEntry::make('early_leave_minutes')->label('Pulang Cepat')->formatStateUsing(fn ($state) => $state > 0 ? "{$state} mnt" : '—'),
                         ]),
+                        \Filament\Infolists\Components\Section::make('Perlu Dicek')->schema([
+                            \Filament\Infolists\Components\TextEntry::make('check_flags')->label('Alasan')->color('warning')
+                                ->getStateUsing(fn () => collect($record->check_flags)->map(fn ($code) => Attendance::FLAG_LABELS[$code] ?? $code)->all())
+                                ->listWithLineBreaks()->bulleted(),
+                        ])->visible($record->hasCheckFlags()),
                         \Filament\Infolists\Components\Section::make('Absen Masuk')->columns(3)->schema([
                             \Filament\Infolists\Components\ImageEntry::make('clock_in_photo')->label('Foto')->height(220)
                                 ->getStateUsing(fn () => \App\Support\SensitiveFiles::url($record->clock_in_photo))->placeholder('Tanpa foto'),
@@ -493,7 +514,7 @@ class AttendanceResource extends Resource
                     ->tooltip('Tandai Ditinjau')
                     ->color('gray')
                     ->visible(fn (Attendance $record) => ! $record->isAcknowledged()
-                        && ($record->late_minutes > 0 || $record->early_leave_minutes > 0 || $record->entry_type === 'alpha' || $record->isOutsideRadius()))
+                        && ($record->late_minutes > 0 || $record->early_leave_minutes > 0 || $record->entry_type === 'alpha' || $record->isOutsideRadius() || $record->hasCheckFlags()))
                     ->action(function (Attendance $record) {
                         $record->acknowledge(auth()->id());
                         Notification::make()->title('Ditandai sudah ditinjau')->success()->send();

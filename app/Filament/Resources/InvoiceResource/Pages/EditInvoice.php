@@ -32,10 +32,23 @@ class EditInvoice extends EditRecord
                 ->icon('heroicon-o-printer')
                 ->color('gray')
                 ->action(function () {
-                    $record = $this->record->loadMissing(['items', 'store']);
+                    $record = $this->record->loadMissing(['items', 'store', 'payments']);
                     $pdf = Pdf::loadView('pdf.invoice', ['invoice' => $record])->setPaper('a4', 'portrait');
 
                     return response()->streamDownload(fn () => print($pdf->output()), str_replace('/', '-', $record->invoice_number) . '.pdf');
+                }),
+
+            Actions\Action::make('issue')
+                ->label('Terbitkan')
+                ->icon('heroicon-o-paper-airplane')
+                ->color('success')
+                ->visible(fn () => $this->record->status === 'draft')
+                ->requiresConfirmation()
+                ->modalDescription('Invoice menjadi Belum Lunas. Pastikan harga sudah diisi.')
+                ->action(function () {
+                    if (\App\Filament\Resources\InvoiceResource::issueInvoice($this->record)) {
+                        $this->record->refresh();
+                    }
                 }),
 
             Actions\Action::make('record_payment')
@@ -43,26 +56,11 @@ class EditInvoice extends EditRecord
                 ->icon('heroicon-o-banknotes')
                 ->color('info')
                 ->visible(fn () => in_array($this->record->status, ['draft', 'unpaid'], true))
-                ->form([
-                    \Filament\Forms\Components\TextInput::make('amount')
-                        ->label('Nominal Dibayar')
-                        ->numeric()
-                        ->minValue(0.01)
-                        ->required()
-                        ->prefix('Rp')
-                        ->helperText(fn () => 'Sisa tagihan saat ini: Rp' . number_format($this->record->remainingAmount(), 0, ',', '.')),
-                ])
+                ->form(fn () => \App\Filament\Resources\InvoiceResource::paymentFormFields($this->record))
                 ->action(function (array $data) {
-                    try {
-                        app(InvoiceService::class)->recordPayment($this->record, (float) $data['amount']);
-                    } catch (RuntimeException $e) {
-                        Notification::make()->title('Gagal')->body($e->getMessage())->danger()->send();
-
-                        return;
+                    if (\App\Filament\Resources\InvoiceResource::recordPaymentFromForm($this->record, $data)) {
+                        $this->record->refresh();
                     }
-
-                    Notification::make()->title('Pembayaran dicatat.')->success()->send();
-                    $this->refreshFormData(['amount_paid', 'status']);
                 }),
 
             Actions\DeleteAction::make(),
@@ -78,6 +76,7 @@ class EditInvoice extends EditRecord
     {
         $data['items'] = $this->record->items()->get()->map(fn ($item) => [
             'film_product_id' => $item->film_product_id,
+            'service_type' => $item->service_type,
             'name' => $item->name,
             'quantity' => $item->quantity,
             'unit' => $item->unit,

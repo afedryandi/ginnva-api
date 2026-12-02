@@ -223,13 +223,13 @@ class ScrollCode extends Model
      *         atau gulungan ini belum punya total_length_meters (tidak bisa
      *         dilacak per meter).
      */
-    public function recordUsage(float $meters, ?int $userId = null, ?string $note = null, ?int $bookingId = null, ?int $spkId = null, ?string $spkNumber = null): void
+    public function recordUsage(float $meters, ?int $userId = null, ?string $note = null, ?int $bookingId = null, ?int $spkId = null, ?string $spkNumber = null, ?int $failureRequestId = null): void
     {
         if ($meters <= 0) {
             throw new \InvalidArgumentException('Jumlah meter harus lebih besar dari 0.');
         }
 
-        DB::transaction(function () use ($meters, $userId, $note, $bookingId, $spkId, $spkNumber) {
+        DB::transaction(function () use ($meters, $userId, $note, $bookingId, $spkId, $spkNumber, $failureRequestId) {
             $scrollCode = self::where('id', $this->id)->lockForUpdate()->firstOrFail();
 
             if ($scrollCode->remaining_length_meters === null) {
@@ -264,13 +264,26 @@ class ScrollCode extends Model
                     ->first();
             }
 
+            // Pengambilan bahan gagal pasang (Fase 2c): pengajuan yang disetujui diperiksa dan ditandai diambil di transaksi yang sama; booking dan SPK
+            // pemakaian mengikuti pengajuan.
+            $failure = null;
+            if ($failureRequestId) {
+                $failure = app(\App\Services\InstallFailureService::class)->claimForUsage(
+                    $failureRequestId,
+                    (string) $scrollCode->filmProduct?->product_type,
+                    $bookingId ?? $spk?->booking_id,
+                );
+                $spk = $failure->spk_id ? Spk::withoutGlobalScopes()->find($failure->spk_id) : $spk;
+            }
+
             $scrollCode->usages()->create([
                 'meters' => $meters,
                 'note' => $note,
                 'user_id' => $userId,
-                'booking_id' => $bookingId ?? $spk?->booking_id,
+                'booking_id' => $failure?->booking_id ?? $bookingId ?? $spk?->booking_id,
                 'spk_id' => $spk?->id,
                 'spk_number' => $spk?->spk_number ?? (filled($spkNumber) ? trim((string) $spkNumber) : null),
+                'install_failure_request_id' => $failure?->id,
             ]);
 
             $this->setRawAttributes($scrollCode->getAttributes());

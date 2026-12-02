@@ -55,6 +55,25 @@ class ViewSpk extends ViewRecord
                 ->action(function (array $data) {
                     try {
                         app(\App\Services\BookingDurationService::class)->change($this->record->booking, (int) $data['duration_days'], $data['reason'] ?? null);
+                    } catch (\App\Services\DurationNeedsApproval) {
+                        // Hari tambahan penuh: dilewati dengan persetujuan store manager (store manager dan akses penuh langsung berlaku).
+                        try {
+                            $result = app(\App\Services\BookingDurationExtensionService::class)->extend($this->record->booking, (int) $data['duration_days'], auth()->user(), $data['reason'] ?? null);
+                        } catch (\RuntimeException $e) {
+                            \Filament\Notifications\Notification::make()->title('Gagal mengubah lama pengerjaan')->body($e->getMessage())->danger()->send();
+
+                            return;
+                        }
+
+                        $extension = $result['request'];
+                        \Filament\Notifications\Notification::make()
+                            ->title($result['status'] === 'applied' ? 'Lama pengerjaan diperpanjang melewati hari penuh' : 'Usulan perpanjangan dikirim')
+                            ->body('Hari penuh dilewati: ' . implode(', ', (array) $extension->paused_dates) . '. Selesai sekitar ' . $extension->proposed_end_date->toDateString() . ($result['status'] === 'applied' ? '. Pelanggan diberi tahu.' : '. Menunggu persetujuan store manager.'))
+                            ->success()
+                            ->send();
+                        $this->record->refresh();
+
+                        return;
                     } catch (\RuntimeException $e) {
                         \Filament\Notifications\Notification::make()->title('Gagal mengubah lama pengerjaan')->body($e->getMessage())->danger()->send();
 

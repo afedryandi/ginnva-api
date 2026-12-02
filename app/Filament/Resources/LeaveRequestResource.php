@@ -179,8 +179,8 @@ class LeaveRequestResource extends Resource
                             $userId = $get('user_id');
                             $user = $userId ? User::find($userId) : null;
                             if (! $leaveType->deducts_annual_quota || ! $user) return $rule ?: null;
-                            $remaining = LeaveRequest::remainingCutiFor($user, today()->year) + ($record?->deductsAnnualQuota() ? $record->dayCount() : 0);
-                            return trim("Sisa jatah cuti {$user->name} tahun ini: {$remaining} hari. {$rule}");
+                            $remaining = LeaveRequest::remainingCutiFor($user, today()->year) + ($record?->deductsAnnualQuota() ? $record->chargeableDayCount() : 0);
+                            return trim("Sisa jatah cuti {$user->name} tahun ini: {$remaining} hari (hari toko tutup tidak dihitung). {$rule}");
                         }),
 
                     Forms\Components\Hidden::make('type')
@@ -227,9 +227,11 @@ class LeaveRequestResource extends Resource
 
                             if ($leaveType?->deducts_annual_quota) {
                                 $remaining = LeaveRequest::remainingCutiFor($user, Carbon::parse($get('start_date'))->year)
-                                    + ($record?->deductsAnnualQuota() ? $record->dayCount() : 0);
-                                if ($dayCount > $remaining) {
-                                    $fail("Sisa jatah cuti {$user->name} tahun ini tinggal {$remaining} hari, tidak cukup untuk {$dayCount} hari.");
+                                    + ($record?->deductsAnnualQuota() ? $record->chargeableDayCount() : 0);
+                                // Hari toko tutup tidak memotong jatah (2026-11-30).
+                                $charged = LeaveRequest::chargeableDaysBetween($user->store, Carbon::parse($get('start_date')), Carbon::parse($value));
+                                if ($charged > $remaining) {
+                                    $fail("Sisa jatah cuti {$user->name} tahun ini tinggal {$remaining} hari, tidak cukup untuk {$charged} hari yang dipotong dari jatah.");
                                 }
                             }
                         }),
@@ -508,7 +510,8 @@ class LeaveRequestResource extends Resource
         $e = fn (?string $text) => e($text ?? '');
         $lines = [
             '<strong>' . $e($record->user?->name) . '</strong> · ' . $e($record->leaveType?->name ?? ucfirst($record->type)),
-            $record->dayCount() . ' hari (' . $record->start_date->translatedFormat('d M Y') . ' – ' . $record->end_date->translatedFormat('d M Y') . ')',
+            $record->dayCount() . ' hari (' . $record->start_date->translatedFormat('d M Y') . ' – ' . $record->end_date->translatedFormat('d M Y') . ')'
+                . ($record->deductsAnnualQuota() && $record->chargeableDayCount() !== $record->dayCount() ? ', dipotong dari jatah ' . $record->chargeableDayCount() . ' hari (hari toko tutup tidak dihitung)' : ''),
             'Alasan: ' . $e($record->reason),
         ];
 

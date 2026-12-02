@@ -10,6 +10,7 @@
     @php
         $duty = $this->pending();
         $isEnd = $duty && filled($duty->location_photo);
+        $coordsRequired = $duty && $duty->locationPhotoNeedsCoordinates() && config('features.field_duty_coords_required');
     @endphp
 
     {{-- Kamera dibuka langsung di halaman (getUserMedia, kamera belakang diutamakan) dan fotonya diambil dari video, jadi tidak ada pilihan galeri.
@@ -18,8 +19,37 @@
         camOn: false,
         camError: null,
         uploading: false,
+        locating: false,
+        locError: null,
         previewUrl: null,
         stream: null,
+        // Lokasi GPS ikut terkirim bersama foto (sama seperti aplikasi): diminta saat tombol Absen ditekan, harus dari ketukan pengguna
+        // supaya Safari iPhone mau menampilkan izin lokasi.
+        send() {
+            this.locError = null;
+            if (! navigator.geolocation) {
+                this.locError = 'Browser ini tidak mendukung lokasi.';
+                return;
+            }
+            this.locating = true;
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    this.$wire.submitPhoto(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy).finally(() => { this.locating = false; });
+                },
+                (err) => {
+                    this.locating = false;
+                    this.locError = err.code === 1
+                        ? 'Izin lokasi ditolak. Di iPhone: Pengaturan > Privasi & Keamanan > Layanan Lokasi > Situs Web Safari, pilih Saat Menggunakan App; lalu di Safari ketuk aA di bilah alamat > Pengaturan Situs Web > Lokasi > Izinkan. Muat ulang halaman dan coba lagi.'
+                        : 'Lokasi belum bisa ditentukan. Pastikan Layanan Lokasi aktif dan pindah ke tempat terbuka, lalu coba lagi.';
+                },
+                { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+            );
+        },
+        sendWithoutLocation() {
+            this.locError = null;
+            this.locating = true;
+            this.$wire.submitPhoto().finally(() => { this.locating = false; });
+        },
         async openCam() {
             this.camError = null;
             if (! navigator.mediaDevices || ! navigator.mediaDevices.getUserMedia) {
@@ -112,8 +142,19 @@
                     @error('photo') <div class="pu-danger pu-small">{{ $message }}</div> @enderror
                 </div>
 
-                <div class="pu-row">
-                    <x-filament::button wire:click="submitPhoto" x-bind:disabled="uploading || ! $wire.photo">{{ $isEnd ? 'Absen Keluar Lokasi' : 'Absen Masuk Lokasi' }}</x-filament::button>
+                <div class="pu-stack">
+                    <div class="pu-row">
+                        <x-filament::button x-on:click="send()" x-bind:disabled="uploading || locating || ! $wire.photo">{{ $isEnd ? 'Absen Keluar Lokasi' : 'Absen Masuk Lokasi' }}</x-filament::button>
+                        <span x-show="locating" class="pu-muted pu-small">Mencari lokasi...</span>
+                    </div>
+                    <div class="pu-muted pu-small">Lokasi HP dicatat bersama foto. Izinkan lokasi saat browser menanyakan.</div>
+                    <div x-show="locError" x-text="locError" class="pu-danger pu-small"></div>
+                    @if (! $coordsRequired)
+                        {{-- Saklar koordinat wajib belum menyala: foto boleh dikirim tanpa lokasi bila lokasi benar-benar tidak bisa dibaca. --}}
+                        <div x-show="locError" class="pu-row">
+                            <x-filament::button color="gray" x-on:click="sendWithoutLocation()" x-bind:disabled="uploading || locating || ! $wire.photo">Kirim Tanpa Lokasi</x-filament::button>
+                        </div>
+                    @endif
                 </div>
             @endif
         </div>

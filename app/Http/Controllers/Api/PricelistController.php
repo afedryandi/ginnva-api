@@ -128,6 +128,96 @@ class PricelistController extends Controller
     }
 
     /**
+     * POST /api/pricelist/invoice
+     * Body: { brand, tipe, produk: {depan, samping, belakang, sunroof}, diskon }
+     *
+     * Membuat invoice DRAF di panel dari isian kalkulator (2026-12-01). Yang dikirim hanya pilihan: luas dan harga dihitung ulang di sini dari
+     * sumber yang sama dengan kalkulator, jadi angka tidak bisa diubah dari browser. Satu baris per posisi kaca (jumlah 1, harga = luas x harga per
+     * m2 seperti di layar). Masuk ke toko quotation (Ginnva House) dengan nama pelanggan sementara; staf melengkapinya, menerbitkan, dan mencetak
+     * dari menu Invoice.
+     */
+    public function createInvoice(Request $request)
+    {
+        $request->validate([
+            'brand' => 'required|string|max:120',
+            'tipe' => 'required|string|max:160',
+            'produk' => 'required|array',
+            'produk.depan' => 'nullable|string|max:20',
+            'produk.samping' => 'nullable|string|max:20',
+            'produk.belakang' => 'nullable|string|max:20',
+            'produk.sunroof' => 'nullable|string|max:20',
+            'diskon' => 'nullable|numeric|min:0|max:100',
+        ]);
+
+        return $this->withSheetsErrorHandling(function () use ($request) {
+            $brand = trim((string) $request->input('brand'));
+            $tipe = trim((string) $request->input('tipe'));
+            $sqm = $this->data->getCarSqm($brand, $tipe);
+
+            if ($sqm === null) {
+                return response()->json(['success' => false, 'message' => 'Data ukuran untuk mobil ini tidak ditemukan.'], 404);
+            }
+
+            $harga = $this->data->getHargaMap();
+            $positions = ['depan' => ['Depan', 'sqmDepan'], 'samping' => ['Samping', 'sqmSamping'], 'belakang' => ['Belakang', 'sqmBelakang'], 'sunroof' => ['Sun Roof', 'sqmSunroof']];
+            $items = [];
+
+            foreach ($positions as $key => [$label, $sqmKey]) {
+                $product = trim((string) $request->input("produk.{$key}", ''));
+                $area = (float) ($sqm[$sqmKey] ?? 0);
+
+                if ($product === '' || $area <= 0) {
+                    continue;
+                }
+
+                if (! isset($harga[$product])) {
+                    return response()->json(['success' => false, 'message' => "Produk {$product} tidak ada di daftar harga."], 422);
+                }
+
+                $perSqm = (float) $harga[$product];
+
+                $items[] = [
+                    'film_product_id' => null,
+                    'service_type' => 'kaca_film',
+                    'name' => "Kaca Film {$label} — {$product}",
+                    'quantity' => 1,
+                    'unit' => 'Unit',
+                    'price' => round($area * $perSqm),
+                    'discount_percent' => 0,
+                    'note' => rtrim(rtrim(number_format($area, 3, ',', '.'), '0'), ',') . ' m² × Rp' . number_format($perSqm, 0, ',', '.') . '/m²',
+                ];
+            }
+
+            if ($items === []) {
+                return response()->json(['success' => false, 'message' => 'Pilih produk dulu sampai harga muncul.'], 422);
+            }
+
+            $store = \App\Models\Store::forQuotations();
+
+            if (! $store) {
+                return response()->json(['success' => false, 'message' => 'Toko untuk invoice belum diatur. Hubungi admin Ginnva.'], 500);
+            }
+
+            $discount = (float) $request->input('diskon', 0);
+
+            $invoice = app(\App\Services\InvoiceService::class)->create([
+                'store_id' => $store->id,
+                'customer_name' => 'Pelanggan Price List',
+                // Mobil dari kalkulator; plat nomor diisi staf di panel.
+                'vehicle_name' => \App\Support\VehicleFormat::name($brand, $tipe),
+                'issue_date' => now()->toDateString(),
+                'transaction_discount_type' => $discount > 0 ? 'percent' : null,
+                'transaction_discount_value' => $discount,
+            ], $items, null, 'draft');
+
+            return response()->json([
+                'success' => true,
+                'data' => ['invoice_number' => $invoice->invoice_number, 'total' => (float) $invoice->total],
+            ], 201);
+        });
+    }
+
+    /**
      * GoogleSheetsService/PricelistDataService melempar RuntimeException
      * mentah (pesan HTTP Google Sheets API, mis. "HTTP 403") kalau gagal
      * baca sheet -- itu detail teknis yang TIDAK boleh ditampilkan ke

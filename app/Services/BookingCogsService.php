@@ -88,6 +88,9 @@ class BookingCogsService
             }
         }
 
+        // Bahan pakai bersama (kemasan): tidak dinilai per barang memo; bagiannya datang dari siklus kemasan (SharedMaterialCycleService).
+        $sharedIds = $rawMaterialIds ? RawMaterial::whereIn('id', array_unique($rawMaterialIds))->where('is_shared_pack', true)->pluck('id')->all() : [];
+
         $rawMaterialCosts = $rawMaterialIds
             ? RawMaterial::whereIn('id', array_unique($rawMaterialIds))->pluck('unit_cost', 'id')
             : collect();
@@ -102,6 +105,10 @@ class BookingCogsService
 
             /** @var MaterialMemoItem $item */
             foreach ($memo->items as $item) {
+                if ($item->item_type === 'raw_material' && in_array($item->item_id, $sharedIds, true)) {
+                    continue;
+                }
+
                 $effectiveQty = (float) ($item->qty_used ?? $item->qty_taken ?? 0);
                 if ($effectiveQty <= 0) {
                     continue;
@@ -119,6 +126,20 @@ class BookingCogsService
 
                 $result[$memo->booking_id]['cost'] += $effectiveQty * (float) $unitCost;
                 $result[$memo->booking_id]['parts'][$item->item_type === 'raw_material' ? 'raw' : 'consumable'] += $effectiveQty * (float) $unitCost;
+            }
+        }
+
+        // Bagian siklus kemasan bahan pakai bersama yang sudah ditutup (biaya kemasan dibagi jumlah booking yang dilayani).
+        foreach (app(SharedMaterialCycleService::class)->sharesForBookings(array_map('intval', $bookingIds)) as $bookingId => $share) {
+            if (! isset($result[$bookingId])) {
+                continue;
+            }
+
+            $result[$bookingId]['cost'] += $share['share'];
+            $result[$bookingId]['parts']['raw'] += $share['share'];
+
+            if ($share['missing_cost']) {
+                $result[$bookingId]['hasMissingCost'] = true;
             }
         }
 

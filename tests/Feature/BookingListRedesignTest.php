@@ -90,7 +90,7 @@ class BookingListRedesignTest extends TestCase
             ->assertTableActionExists('view')
             ->assertTableActionExists('edit')
             ->assertTableActionExists('quickCancel')
-            ->assertTableActionExists('receive_down_payment')
+            ->assertTableActionExists('print_invoice')
             ->assertTableActionExists('whatsapp');
     }
 

@@ -29,13 +29,30 @@ use Illuminate\Support\Carbon;
  */
 class MarkAbsences extends Command
 {
-    protected $signature = 'attendance:mark-absences';
+    protected $signature = 'attendance:mark-absences {--date= : Tanggal (Y-m-d) yang diproses; kosong = kemarin. Dipakai untuk mengisi hari yang terlewat saat server mati}';
 
     protected $description = 'Buat baris Attendance otomatis (Alpha/Izin) untuk karyawan yang kemarin tidak punya catatan kehadiran sama sekali';
 
     public function handle(): int
     {
         $yesterday = Carbon::yesterday();
+
+        if ($this->option('date')) {
+            try {
+                $yesterday = Carbon::createFromFormat('Y-m-d', (string) $this->option('date'))->startOfDay();
+            } catch (\Throwable) {
+                $this->error('Format tanggal harus Y-m-d, mis. 2026-11-12.');
+
+                return self::FAILURE;
+            }
+
+            // Hari ini belum selesai: menandai Alpha sebelum hari berakhir akan salah.
+            if (! $yesterday->lt(Carbon::today())) {
+                $this->error('Hanya tanggal sebelum hari ini yang bisa diproses.');
+
+                return self::FAILURE;
+            }
+        }
 
         // Dinas luar sebagian hari yang berlangsung sampai jam tutup: absen keluar yang masih kosong ditutup otomatis (karyawan tidak kembali ke toko).
         $closedByFieldDuty = app(\App\Services\FieldDutyRequestService::class)->closeCoveredRows($yesterday);
@@ -63,8 +80,11 @@ class MarkAbsences extends Command
                 ->attendanceStarted($yesterday)
                 ->get();
 
-            $alreadyRecorded = Attendance::where('store_id', $store->id)
+            // Per karyawan, bukan per toko: karyawan yang pindah toko bisa punya baris hari itu di toko lama. Satu baris per karyawan per hari
+            // dijamin unique index, jadi membuat baris kedua di toko baru menggagalkan seluruh perintah dan karyawan lain tidak terisi.
+            $alreadyRecorded = Attendance::withoutGlobalScopes()
                 ->where('date', $yesterday->toDateString())
+                ->whereIn('user_id', $employees->pluck('id'))
                 ->pluck('user_id');
 
             foreach ($employees as $user) {

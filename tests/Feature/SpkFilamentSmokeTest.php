@@ -104,13 +104,10 @@ class SpkFilamentSmokeTest extends TestCase
         Livewire::test(EditSpk::class, ['record' => $this->spk->getKey()])->assertSuccessful();
     }
 
-    public function test_the_spk_number_can_be_typed_on_create_but_not_changed_on_edit(): void
+    public function test_the_spk_number_is_automatic_and_not_a_form_field(): void
     {
-        Livewire::test(CreateSpk::class)
-            ->assertFormFieldExists('spk_number', fn ($field) => ! $field->isDisabled());
-
-        Livewire::test(EditSpk::class, ['record' => $this->spk->getKey()])
-            ->assertFormFieldExists('spk_number', fn ($field) => $field->isDisabled());
+        Livewire::test(CreateSpk::class)->assertFormFieldDoesNotExist('spk_number');
+        Livewire::test(EditSpk::class, ['record' => $this->spk->getKey()])->assertFormFieldDoesNotExist('spk_number');
     }
 
     public function test_spk_created_from_booking_prechecks_work_items(): void
@@ -144,7 +141,7 @@ class SpkFilamentSmokeTest extends TestCase
         $this->assertNotContains('PPF', $labels);
     }
 
-    public function test_creating_an_spk_checks_the_booked_services_unless_staff_already_chose(): void
+    public function test_creating_an_spk_always_checks_the_booked_services(): void
     {
         $booking = fn (array $flags) => Booking::create(array_merge([
             'booking_number' => 'BKG-TEST-' . uniqid(),
@@ -163,12 +160,12 @@ class SpkFilamentSmokeTest extends TestCase
         $checked = $spk->checklistItems->where('category', 'pekerjaan')->where('is_checked', true)->pluck('label')->sort()->values()->all();
         $this->assertSame(['Kaca Film', 'Premium Wash'], $checked);
 
-        // Staf sudah mencentang sendiri: pilihannya dihormati, tidak ditimpa booking.
+        // Staf mencoba mencentang sendiri: diabaikan, Uraian Pekerjaan selalu mengikuti booking (diisi sekali).
         $second = $booking(['product_ppf' => true]);
         $own = $blank;
         $own[0]['is_checked'] = true; // Full Detailing
         $spk = $service->create(['store_id' => $second->store_id, 'booking_id' => $second->id, 'customer_name' => 'Budi'], $own, null);
-        $this->assertSame(['Full Detailing'], $spk->checklistItems->where('category', 'pekerjaan')->where('is_checked', true)->pluck('label')->all());
+        $this->assertSame(['PPF'], $spk->checklistItems->where('category', 'pekerjaan')->where('is_checked', true)->pluck('label')->all());
     }
 
     public function test_spk_pdf_template_renders(): void
