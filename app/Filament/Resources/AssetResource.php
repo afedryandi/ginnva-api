@@ -360,7 +360,7 @@ class AssetResource extends Resource
                         default      => $state,
                     }),
 
-                Tables\Columns\TextColumn::make('disposed_at')
+                Tables\Columns\TextColumn::make('disposed_at')->alignEnd()
                     ->label('Tgl Pelepasan')
                     ->date('d M Y')
                     ->placeholder('—')
@@ -392,7 +392,7 @@ class AssetResource extends Resource
                     ->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('book_value')
+                Tables\Columns\TextColumn::make('book_value')->alignEnd()
                     ->label('Nilai Buku Saat Ini')
                     ->visible(fn () => static::canSeeCost())
                     ->state(fn (Asset $record) => $record->currentBookValue())

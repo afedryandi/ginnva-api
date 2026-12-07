@@ -409,7 +409,7 @@ class JournalEntryResource extends Resource
                     ->placeholder('Company-wide')
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('total_debit')
+                Tables\Columns\TextColumn::make('total_debit')->alignEnd()
                     ->label('Total')
                     ->state(fn (JournalEntry $record) => $record->totalDebit())
                     ->money('IDR', locale: 'id')

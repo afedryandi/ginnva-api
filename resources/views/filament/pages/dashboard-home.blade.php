@@ -1,8 +1,5 @@
 <x-filament-panels::page>
     @php
-        $storeOptions = $this->getStoreOptions();
-        $isFullAccess = auth()->user()?->isFullAccess() ?? false;
-        $canFilterStore = $isFullAccess && count($storeOptions) > 1;
         $storeKey = $storeId ?? 'all';
     @endphp
 
@@ -13,7 +10,7 @@
         berisi Perlu perhatian, status cadangan, dan Aktivitas terbaru, jadi hal yang perlu ditindak selalu terlihat di samping angka. Di layar
         sempit kolom samping naik ke atas. Tiap widget tetap dirender lewat @livewire() dengan canView() dicek manual (hak akses menu per staf
         dihormati persis seperti sebelumnya) dan storeId dikirim ke mount() widget yang memang punya filter toko. Kolom atau blok yang semua
-        widgetnya tersembunyi karena hak akses tidak ditampilkan sama sekali. Judul dan sapaan ada di kepala halaman (DashboardHome::getHeading).
+        widgetnya tersembunyi karena hak akses tidak ditampilkan sama sekali. Judul, sapaan, filter toko, dan tombol Booking Baru ada di kepala halaman (DashboardHome::getHeader).
     --}}
     @php
         $show = fn (string $widget) => $widget::canView();
@@ -39,33 +36,12 @@
     @endphp
 
     <div class="gd">
-        {{-- Filter toko (hanya untuk akses penuh dengan lebih dari satu toko aktif), rata kanan di bawah judul halaman. --}}
-        @if ($canFilterStore)
-            <div class="gd-toolbar">
-                <label class="gd-filter">
-                    <x-heroicon-o-building-storefront />
-                    <select wire:model.live="storeId" aria-label="Filter toko">
-                        <option value="">Semua toko</option>
-                        @foreach ($storeOptions as $id => $name)
-                            <option value="{{ $id }}">{{ $name }}</option>
-                        @endforeach
-                    </select>
-                    <span wire:loading wire:target="storeId" class="gd-spin" aria-hidden="true">
-                        <svg style="width: .875rem; height: .875rem; animation: spin 1s linear infinite;" viewBox="0 0 24 24" fill="none">
-                            <circle style="opacity: .25;" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                            <path style="opacity: .75;" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
-                        </svg>
-                    </span>
-                </label>
-            </div>
-        @endif
-
         <div class="gd-layout {{ $hasSide && $hasMain ? 'gd-layout--side' : '' }}">
             @if ($hasMain)
                 <div class="gd-col">
                     @if ($revenue || $bookings)
                         <section class="gd-block">
-                            <div class="gd-label"><x-heroicon-o-squares-2x2 /> Ringkasan</div>
+                            <h2 class="gd-title">Ringkasan</h2>
                             @if ($revenue)
                                 @livewire(\App\Filament\Widgets\BookingRevenueStatsWidget::class, ['storeId' => $storeId], key('dashboard-home-revenue-stats-' . $storeKey))
                             @endif
@@ -77,7 +53,7 @@
 
                     @if ($trend || $category || $payment || $layanan || $outlet)
                         <section class="gd-block">
-                            <div class="gd-label"><x-heroicon-o-chart-bar /> Tren penjualan</div>
+                            <h2 class="gd-title">Tren penjualan</h2>
                             @if ($trend)
                                 @livewire(\App\Filament\Widgets\BookingRevenueTrendChart::class, ['storeId' => $storeId], key('dashboard-home-revenue-trend-' . $storeKey))
                             @endif
@@ -103,7 +79,7 @@
 
                     @if ($warrantyTrend || $warrantyStore || $quotation || $marketing)
                         <section class="gd-block">
-                            <div class="gd-label"><x-heroicon-o-shield-check /> Garansi dan prospek</div>
+                            <h2 class="gd-title">Garansi dan prospek</h2>
                             @if ($warrantyTrend || $quotation)
                                 <div class="gd-grid gd-grid--2">
                                     @if ($warrantyTrend)
@@ -126,7 +102,7 @@
 
                     @if ($karyawan || $masterData)
                         <section class="gd-block">
-                            <div class="gd-label"><x-heroicon-o-users /> Tim dan data</div>
+                            <h2 class="gd-title">Tim dan data</h2>
                             @if ($karyawan)
                                 @livewire(\App\Filament\Widgets\KaryawanStatsWidget::class, ['storeId' => $storeId], key('dashboard-home-karyawan-stats-' . $storeKey))
                             @endif
@@ -142,7 +118,7 @@
             @if ($hasSide)
                 <aside class="gd-col gd-col--side">
                     <section class="gd-block">
-                        <div class="gd-label"><x-heroicon-o-bell-alert /> Perlu perhatian{{ $activity ? ' dan aktivitas' : '' }}</div>
+                        <h2 class="gd-title">Perlu perhatian{{ $activity ? ' dan aktivitas' : '' }}</h2>
                         @if ($attention)
                             @livewire(\App\Filament\Widgets\PerluPerhatianWidget::class, ['storeId' => $storeId], key('dashboard-home-perlu-perhatian-' . $storeKey))
                         @endif

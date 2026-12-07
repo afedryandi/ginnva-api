@@ -312,8 +312,8 @@ class InventoryMovementResource extends Resource
 
     public static function infolist(Infolist $infolist): Infolist
     {
-        return $infolist->schema([
-            Infolists\Components\Section::make('Pergerakan')->columns(3)->schema([
+        return $infolist->schema(\App\Support\FormLayout::twoOneInfo([
+            Infolists\Components\Section::make('Pergerakan')->columns(2)->schema([
                 Infolists\Components\TextEntry::make('created_at')->label('Waktu')->dateTime('d M Y, H:i'),
                 Infolists\Components\TextEntry::make('type')->label('Jenis')->badge()
                     ->color(fn (string $state) => match ($state) {
@@ -327,7 +327,8 @@ class InventoryMovementResource extends Resource
                 Infolists\Components\TextEntry::make('store.name')->label('Toko Pencatat')->placeholder('—'),
                 Infolists\Components\TextEntry::make('note')->label('Catatan')->placeholder('—')->columnSpanFull(),
             ]),
-            Infolists\Components\Section::make('Barang')->columns(3)->schema([
+        ], [
+            Infolists\Components\Section::make('Barang')->columns(1)->schema([
                 Infolists\Components\TextEntry::make('inventoryItem.code')->label('Kode Produk')->badge()->placeholder('—'),
                 Infolists\Components\TextEntry::make('inventoryItem.name')->label('Nama Produk')->placeholder('— (produk sudah dihapus)'),
                 Infolists\Components\TextEntry::make('inventoryItem.category')->label('Kategori')->placeholder('—'),
@@ -339,14 +340,14 @@ class InventoryMovementResource extends Resource
                     }),
                 Infolists\Components\TextEntry::make('inventoryItem.scrollCode.code')->label('Kode Gulungan')->placeholder('—'),
             ]),
-            Infolists\Components\Section::make('Pembatalan')->columns(3)
+            Infolists\Components\Section::make('Pembatalan')->columns(1)
                 ->visible(fn (InventoryMovement $record) => $record->reversed_at !== null)
                 ->schema([
                     Infolists\Components\TextEntry::make('reversed_at')->label('Dibatalkan Pada')->dateTime('d M Y, H:i'),
                     Infolists\Components\TextEntry::make('reverser.name')->label('Dibatalkan Oleh')->placeholder('—'),
                     Infolists\Components\TextEntry::make('reversed_reason')->label('Alasan')->placeholder('—'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function getPages(): array

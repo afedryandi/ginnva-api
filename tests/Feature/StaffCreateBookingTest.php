@@ -152,10 +152,10 @@ class StaffCreateBookingTest extends TestCase
             ->assertOk()->json('data');
 
         $positions = collect($options['parts'])->pluck('position')->all();
-        $this->assertContains('Seluruh Bagian PPF', $positions);
-        $this->assertContains('Seluruh Kaca', $positions);
+        $this->assertContains('Full Body', $positions);
+        $this->assertNotContains('Seluruh Kaca', $positions, 'Kaca dipilih satu per satu.');
         $this->assertContains('Kaca Depan', $positions);
-        $this->assertGreaterThan(2, count(array_filter($positions, fn ($p) => ! in_array($p, ['Seluruh Bagian PPF', 'Seluruh Kaca', 'Kaca Depan', 'Kaca Samping', 'Kaca Belakang', 'Sun Roof'], true))), 'PPF Part membuka panel satu per satu.');
+        $this->assertGreaterThan(2, count(array_filter($positions, fn ($p) => ! in_array($p, ['Full Body', 'Kaca Depan', 'Kaca Samping', 'Kaca Belakang', 'Sun Roof'], true))), 'PPF Part membuka panel satu per satu.');
         // Katalog bawaan migrasi ikut terdaftar, jadi yang dicek adalah produk uji ada di jenis yang benar dan tidak tertukar.
         $this->assertContains('PPF-1 — Produk PPF-1', array_column($options['products']['ppf'], 'label'));
         $this->assertNotContains('PPF-1 — Produk PPF-1', array_column($options['products']['window_film'], 'label'));
@@ -176,15 +176,15 @@ class StaffCreateBookingTest extends TestCase
         $id = $this->actingAs($this->staff('store_manager'), 'api')->postJson('/api/staff/bookings', $this->payload([
             'services' => ['kaca_film', 'ppf'], 'ppf_scope' => 'full_body',
             'film_products' => [
-                ['position' => 'Seluruh Kaca', 'film_product_id' => $wfAll->id],
-                ['position' => 'Seluruh Bagian PPF', 'film_product_id' => $ppf->id],
+                ['position' => 'Kaca Depan', 'film_product_id' => $wfAll->id],
+                ['position' => 'Full Body', 'film_product_id' => $ppf->id],
             ],
         ]))->assertStatus(201)->json('data.id');
 
         $booking = Booking::with('filmProducts')->findOrFail($id);
 
         $this->assertCount(2, $booking->filmProducts);
-        $this->assertSame(['Seluruh Kaca', 'Seluruh Bagian PPF'], $booking->filmProducts->pluck('position')->all());
+        $this->assertSame(['Kaca Depan', 'Full Body'], $booking->filmProducts->pluck('position')->all());
         $this->assertSame($wfAll->id, (int) $booking->film_product_id, 'Produk pertama menjadi produk utama booking.');
     }
 
@@ -197,13 +197,13 @@ class StaffCreateBookingTest extends TestCase
         $staff = $this->staff('store_manager');
         $post = fn (array $rows, array $services = ['kaca_film']) => $this->actingAs($staff, 'api')->postJson('/api/staff/bookings', $this->payload(['services' => $services, 'film_products' => $rows]));
 
-        $post([['position' => 'Seluruh Bagian PPF', 'film_product_id' => $ppf->id]])->assertStatus(422);            // bagian PPF tanpa layanan PPF
-        $post([['position' => 'Seluruh Kaca', 'film_product_id' => $ppf->id]])->assertStatus(422);                  // produk PPF di bagian kaca
-        $post([['position' => 'Seluruh Kaca', 'film_product_id' => $wf->id], ['position' => 'Seluruh Kaca', 'film_product_id' => $wf->id]])->assertStatus(422);
-        $post([['position' => 'Seluruh Kaca', 'film_product_id' => $off->id]])->assertStatus(422);                  // nonaktif
+        $post([['position' => 'Full Body', 'film_product_id' => $ppf->id]])->assertStatus(422);            // bagian PPF tanpa layanan PPF
+        $post([['position' => 'Kaca Depan', 'film_product_id' => $ppf->id]])->assertStatus(422);                  // produk PPF di bagian kaca
+        $post([['position' => 'Kaca Depan', 'film_product_id' => $wf->id], ['position' => 'Kaca Depan', 'film_product_id' => $wf->id]])->assertStatus(422);
+        $post([['position' => 'Kaca Depan', 'film_product_id' => $off->id]])->assertStatus(422);                  // nonaktif
 
         $this->assertSame(0, Booking::count(), 'Tidak ada booking tersimpan dari permintaan yang ditolak.');
-        $post([['position' => 'Seluruh Kaca', 'film_product_id' => $wf->id]])->assertStatus(201);
+        $post([['position' => 'Kaca Depan', 'film_product_id' => $wf->id]])->assertStatus(201);
     }
 
     public function test_installers_and_partners_cannot_create_bookings_and_full_access_must_pick_a_store(): void

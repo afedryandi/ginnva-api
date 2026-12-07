@@ -10,10 +10,23 @@ class EditQuotation extends EditRecord
 {
     protected static string $resource = QuotationResource::class;
 
+    // Judul memakai nama pelanggan, sama dengan halaman Lihat, bukan "Ubah Quotation" yang mengulang breadcrumb.
+    public function getTitle(): string
+    {
+        return $this->getRecord()->customer_name ?: parent::getTitle();
+    }
+
     protected function getHeaderActions(): array
     {
+        // Lihat di kepala halaman supaya staf bisa kembali ke ringkasan tanpa lewat daftar.
         return [
-            Actions\DeleteAction::make(),
+            Actions\ViewAction::make(),
+            \App\Support\ConfirmModal::delete(
+                Actions\DeleteAction::make(),
+                'quotation',
+                fn ($record) => $record->customer_name,
+                'Data lead, kebutuhan pelanggan, dan catatan follow-up ikut terhapus.',
+            ),
         ];
     }
 

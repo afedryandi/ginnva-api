@@ -69,7 +69,7 @@ class PanelCleanupPhaseSixTest extends TestCase
         config(['features.booking_required_for_spk_memo' => false]);
         $this->actingAs($manager, 'web');
         $this->assertTrue(SpkResource::canCreate(), 'Saklar mati: alur lama.');
-        $this->assertTrue(SpkResource::canEdit($spk));
+        $this->assertFalse(SpkResource::canEdit($spk), 'Edit SPK hanya akses penuh.');
 
         config(['features.booking_required_for_spk_memo' => true]);
         $this->assertFalse(SpkResource::canCreate());

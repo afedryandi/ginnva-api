@@ -71,11 +71,11 @@ class ConsumablesNeedingAttentionWidget extends BaseWidget
                 Tables\Columns\TextColumn::make('name')
                     ->label('Nama Barang'),
 
-                Tables\Columns\TextColumn::make('current_stock')
+                Tables\Columns\TextColumn::make('current_stock')->alignEnd()
                     ->label('Stok')
                     ->formatStateUsing(fn ($state, ConsumableItem $record) => number_format((float) $state, 2) . ' ' . $record->unit),
 
-                Tables\Columns\TextColumn::make('reorder_point')
+                Tables\Columns\TextColumn::make('reorder_point')->alignEnd()
                     ->label('Ambang Stok Menipis')
                     ->formatStateUsing(fn ($state, ConsumableItem $record) => number_format((float) $state, 2) . ' ' . $record->unit),
 
@@ -83,7 +83,7 @@ class ConsumablesNeedingAttentionWidget extends BaseWidget
                 // di atas ambang. '—' untuk baris yang di-flag karena dead
                 // stock saja (bukan low-stock) — reorder tidak relevan
                 // kalau stoknya justru berlebih tapi tidak terpakai.
-                Tables\Columns\TextColumn::make('reorder_suggestion')
+                Tables\Columns\TextColumn::make('reorder_suggestion')->alignEnd()
                     ->label('Saran Reorder')
                     ->state(fn (ConsumableItem $record) => $record->isLowStock()
                         ? '+' . number_format(max(0, (float) $record->reorder_point - (float) $record->current_stock), 2) . ' ' . $record->unit

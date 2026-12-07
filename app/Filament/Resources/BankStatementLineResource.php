@@ -112,7 +112,7 @@ class BankStatementLineResource extends Resource
                     ->searchable()
                     ->limit(50),
 
-                Tables\Columns\TextColumn::make('amount')
+                Tables\Columns\TextColumn::make('amount')->alignEnd()
                     ->label('Nominal')
                     ->money('IDR', locale: 'id')
                     ->color(fn (BankStatementLine $record) => $record->amount >= 0 ? 'success' : 'danger')

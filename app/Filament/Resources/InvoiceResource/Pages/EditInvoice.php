@@ -17,6 +17,12 @@ class EditInvoice extends EditRecord
     // Tombol Simpan dan Batal menempel di bawah layar saat form digulir.
     public static bool $formActionsAreSticky = true;
 
+    // Judul = nomor invoice, bukan "Ubah/Lihat Invoice" yang mengulang breadcrumb.
+    public function getTitle(): string
+    {
+        return $this->record->invoice_number ?: parent::getTitle();
+    }
+
     /** Konteks di bawah judul: pelanggan dan toko. */
     public function getSubheading(): ?string
     {
@@ -38,13 +44,11 @@ class EditInvoice extends EditRecord
                     return response()->streamDownload(fn () => print($pdf->output()), str_replace('/', '-', $record->invoice_number) . '.pdf');
                 }),
 
-            Actions\Action::make('issue')
+            \App\Filament\Resources\InvoiceResource::configureIssueModal(Actions\Action::make('issue')->record($this->record))
                 ->label('Terbitkan')
                 ->icon('heroicon-o-paper-airplane')
                 ->color('success')
                 ->visible(fn () => $this->record->status === 'draft')
-                ->requiresConfirmation()
-                ->modalDescription('Invoice menjadi Belum Lunas. Pastikan harga sudah diisi.')
                 ->action(function () {
                     if (\App\Filament\Resources\InvoiceResource::issueInvoice($this->record)) {
                         $this->record->refresh();
@@ -57,13 +61,23 @@ class EditInvoice extends EditRecord
                 ->color('info')
                 ->visible(fn () => in_array($this->record->status, ['draft', 'unpaid'], true))
                 ->form(fn () => \App\Filament\Resources\InvoiceResource::paymentFormFields($this->record))
+                ->modalHeading(fn () => 'Catat pembayaran ' . $this->record->invoice_number)
+                ->modalWidth('lg')
+                ->modalSubmitActionLabel('Simpan pembayaran')
+                // Tombol simpan di modal berwarna utama (merah Ginnva), bukan biru mengikuti warna tombol pemicunya.
+                ->modalSubmitAction(fn (\Filament\Actions\StaticAction $action) => $action->color('primary'))
                 ->action(function (array $data) {
                     if (\App\Filament\Resources\InvoiceResource::recordPaymentFromForm($this->record, $data)) {
                         $this->record->refresh();
                     }
                 }),
 
-            Actions\DeleteAction::make(),
+            \App\Support\ConfirmModal::delete(
+                Actions\DeleteAction::make(),
+                'invoice',
+                fn ($record) => $record->invoice_number,
+                'Hanya draf yang bisa dihapus. Baris produk dan pembayaran yang sudah tercatat di draf ini ikut terhapus.',
+            ),
         ];
     }
 

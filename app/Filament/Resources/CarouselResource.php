@@ -179,7 +179,7 @@ class CarouselResource extends Resource
                     ->label('Tampil')
                     ->boolean(),
 
-                Tables\Columns\TextColumn::make('click_count')
+                Tables\Columns\TextColumn::make('click_count')->alignEnd()
                     ->label('Klik')
                     ->numeric()
                     ->sortable(),

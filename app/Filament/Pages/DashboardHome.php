@@ -88,6 +88,24 @@ class DashboardHome extends Dashboard
         return $scope . ' · ' . now()->locale('id')->translatedFormat('l, j F Y');
     }
 
+    /**
+     * Kepala halaman satu baris (visual redesign 2026-12-03): sapaan dan ruang lingkup di kiri; filter toko dan tombol utama "Booking Baru" di
+     * kanan, sejajar. Filter ada di sini (bukan di badan halaman) supaya tidak mengambang sendirian di atas konten.
+     */
+    public function getHeader(): ?\Illuminate\Contracts\View\View
+    {
+        $options = $this->getStoreOptions();
+        $isFullAccess = auth()->user()?->isFullAccess() ?? false;
+
+        return view('filament.pages.dashboard-header', [
+            'heading' => $this->getHeading(),
+            'subheading' => $this->getSubheading(),
+            'storeOptions' => $options,
+            'canFilterStore' => $isFullAccess && count($options) > 1,
+            'newBookingUrl' => \App\Filament\Resources\BookingResource::canCreate() ? \App\Filament\Resources\BookingResource::getUrl('create') : null,
+        ]);
+    }
+
     /** Daftar toko untuk filter (full-access saja) — sama dengan SalesDashboard. */
     public function getStoreOptions(): array
     {

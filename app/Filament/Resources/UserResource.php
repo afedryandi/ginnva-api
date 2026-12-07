@@ -946,7 +946,7 @@ class UserResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Akun & Login')
                 ->columns(2)
                 ->schema([
@@ -1187,6 +1187,7 @@ class UserResource extends Resource
                 ]),
 
             // "Profil karyawan HRIS lengkap" (audit Majoo f54), dibangun
+        ], [
             // 2026-09-22. TERBATAS full-access — data personalia formal
             // (NIK/NPWP/BPJS/rekening) adalah data sensitif, sama
             // filosofi dgn komisi/gaji pokok. Semua field opsional,
@@ -1194,7 +1195,7 @@ class UserResource extends Resource
             Forms\Components\Section::make('Data Personalia (HRIS)')
                 ->description('Data formal untuk keperluan payroll & kepatuhan (BPJS/pajak) — opsional, diisi bertahap. Hanya bisa diubah full-access.')
                 ->collapsed()
-                ->columns(2)
+                ->columns(1)
                 ->schema([
                     Forms\Components\TextInput::make('nik')
                         ->label('NIK (KTP)')
@@ -1259,6 +1260,7 @@ class UserResource extends Resource
                         ->dehydrated(),
                 ]),
 
+        ], [
             // "Akses Menu" + "Hak Akses Detail" DIGABUNG jadi 1 tampilan
             // (keputusan user 2026-09-23) — SEBELUMNYA 2 section terpisah
             // (checklist ringkas "boleh lihat menu ini atau tidak", lalu
@@ -1291,7 +1293,7 @@ class UserResource extends Resource
                     self::hiddenAccessFields(),
                     [self::accessTabs()]
                 )),
-        ]);
+        ]));
     }
     public static function table(Table $table): Table
     {

@@ -287,7 +287,7 @@ class ConsumableItemResource extends Resource
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('current_stock')
+                Tables\Columns\TextColumn::make('current_stock')->alignEnd()
                     ->label('Stok')
                     ->numeric(decimalPlaces: 2)
                     ->sortable()
@@ -295,7 +295,7 @@ class ConsumableItemResource extends Resource
                     ->badge()
                     ->color(fn (ConsumableItem $record) => $record->isLowStock() ? 'danger' : 'success'),
 
-                Tables\Columns\TextColumn::make('reorder_point')
+                Tables\Columns\TextColumn::make('reorder_point')->alignEnd()
                     ->label('Ambang Menipis')
                     ->placeholder('—')
                     ->formatStateUsing(fn ($state, ConsumableItem $record) => $state !== null ? number_format((float) $state, 2) . ' ' . $record->unit : null)
@@ -306,7 +306,7 @@ class ConsumableItemResource extends Resource
                     ->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('unit_cost')
+                Tables\Columns\TextColumn::make('unit_cost')->alignEnd()
                     ->label('Harga/Satuan')
                     ->visible(fn () => static::canSeeCost())
                     ->money('IDR')
@@ -314,7 +314,7 @@ class ConsumableItemResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 // Nilai = stok x harga terakhir (barang habis pakai tidak punya batch); hanya bagi yang boleh melihat harga.
-                Tables\Columns\TextColumn::make('stock_value')
+                Tables\Columns\TextColumn::make('stock_value')->alignEnd()
                     ->label('Nilai Stok')
                     ->getStateUsing(fn (ConsumableItem $record) => $record->unit_cost !== null ? round((float) $record->current_stock * (float) $record->unit_cost, 2) : null)
                     ->money('IDR')

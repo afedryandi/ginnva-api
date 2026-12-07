@@ -43,7 +43,7 @@ class TechnicianResourceTest extends TestCase
         parent::setUp();
 
         Http::fake();
-        foreach (['store_manager', 'installer', 'kasir'] as $role) {
+        foreach (['store_manager', 'installer', 'installer_leader', 'kasir'] as $role) {
             Role::findOrCreate($role, 'web');
         }
         Filament::setCurrentPanel(Filament::getPanel('admin'));
@@ -275,6 +275,7 @@ class TechnicianResourceTest extends TestCase
         $pending = $this->user('installer');
         $inactive = $this->user('installer');
         $noTechnicianRow = $this->user('installer');
+        $leader = $this->user('installer_leader');
         $otherStoreInstaller = $this->user('installer', $this->otherStore->id);
 
         $this->technician(['user_id' => $good->id, 'level' => 'mentor']);
@@ -294,6 +295,7 @@ class TechnicianResourceTest extends TestCase
         $withoutRow = $installers->firstWhere('id', $noTechnicianRow->id);
         $this->assertNotNull($withoutRow, 'Installer tanpa baris installer tetap bisa dipilih.');
         $this->assertNull($withoutRow['level']);
+        $this->assertNotNull($installers->firstWhere('id', $leader->id), 'Leader installer boleh ditugaskan sebagai pengerja.');
         $this->assertNull($installers->firstWhere('id', $pending->id));
         $this->assertNull($installers->firstWhere('id', $inactive->id));
         $this->assertNull($installers->firstWhere('id', $otherStoreInstaller->id));

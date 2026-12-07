@@ -326,8 +326,8 @@ class StockWriteOffResource extends Resource
 
     public static function infolist(Infolist $infolist): Infolist
     {
-        return $infolist->schema([
-            Infolists\Components\Section::make('Stok Terbuang')->columns(3)->schema([
+        return $infolist->schema(\App\Support\FormLayout::twoOneInfo([
+            Infolists\Components\Section::make('Stok Terbuang')->columns(2)->schema([
                 Infolists\Components\TextEntry::make('write_off_number')->label('Nomor')->placeholder('—'),
                 Infolists\Components\TextEntry::make('created_at')->label('Tanggal')->dateTime('d M Y, H:i'),
                 Infolists\Components\TextEntry::make('reason')->label('Alasan')->badge()
@@ -351,14 +351,15 @@ class StockWriteOffResource extends Resource
                 Infolists\Components\TextEntry::make('store.name')->label('Toko')->placeholder('—'),
                 Infolists\Components\TextEntry::make('note')->label('Catatan')->placeholder('—')->columnSpanFull(),
             ]),
-            Infolists\Components\Section::make('Pembatalan')->columns(3)
+        ], [
+            Infolists\Components\Section::make('Pembatalan')->columns(1)
                 ->visible(fn (StockWriteOff $record) => $record->cancelled_at !== null)
                 ->schema([
                     Infolists\Components\TextEntry::make('cancelled_at')->label('Dibatalkan Pada')->dateTime('d M Y, H:i'),
                     Infolists\Components\TextEntry::make('canceller.name')->label('Dibatalkan Oleh')->placeholder('—'),
                     Infolists\Components\TextEntry::make('cancelled_reason')->label('Alasan')->placeholder('—'),
                 ]),
-        ]);
+        ]));
     }
 
     /** Log ekspor (audit Stok Terbuang 2026-09-30), konsisten dengan laporan lain. */

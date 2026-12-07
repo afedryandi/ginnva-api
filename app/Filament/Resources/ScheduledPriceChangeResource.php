@@ -71,7 +71,7 @@ class ScheduledPriceChangeResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Perubahan')
                 ->columns(2)
                 ->schema([
@@ -135,6 +135,7 @@ class ScheduledPriceChangeResource extends Resource
                         ->columnSpanFull(),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Peringatan')
                 ->visible(fn (Forms\Get $get, ?ScheduledPriceChange $record) => static::overlapText($get, $record) !== null)
                 ->schema([
@@ -185,7 +186,7 @@ class ScheduledPriceChangeResource extends Resource
                             );
                         }),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table
@@ -196,7 +197,7 @@ class ScheduledPriceChangeResource extends Resource
 
                 Tables\Columns\TextColumn::make('effective_date')->label('Berlaku Mulai')->date('d M Y')->sortable(),
 
-                Tables\Columns\TextColumn::make('percent')
+                Tables\Columns\TextColumn::make('percent')->alignEnd()
                     ->label('Persen')
                     ->formatStateUsing(fn ($state) => ((float) $state > 0 ? '+' : '') . rtrim(rtrim(number_format((float) $state, 2, ',', '.'), '0'), ',') . '%')
                     ->badge()

@@ -75,14 +75,14 @@ class QcChecklistItemResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->columns(1)->schema([
+        return $form->columns(1)->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Butir periksa')
                 ->description('Satu pernyataan yang harus benar saat Quality Check dilakukan.')
-                ->icon('heroicon-o-clipboard-document-check')
                 ->schema([
                     Forms\Components\Select::make('service_key')
                         ->label('Layanan')
                         ->options(fn () => BookingServiceType::catalog()->pluck('label', 'key')->all())
+                        ->native(false)
                         ->required(),
 
                     Forms\Components\TextInput::make('label')
@@ -92,9 +92,11 @@ class QcChecklistItemResource extends Resource
                         ->helperText('Tulis sebagai pernyataan yang harus benar, mis. "Tepi film rapi dan menempel kuat".'),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Aturan')
-                ->icon('heroicon-o-adjustments-horizontal')
-                ->columns(['default' => 1, 'md' => 2])
+                ->description('Menentukan pengaruh butir ini pada hasil Quality Check.')
+                ->extraAttributes(['class' => 'qt-aside'])
+                ->columns(1)
                 ->schema([
                     Forms\Components\Toggle::make('is_required')
                         ->label('Wajib Lulus')
@@ -106,7 +108,7 @@ class QcChecklistItemResource extends Resource
                         ->default(true)
                         ->helperText('Matikan untuk berhenti memeriksa butir ini tanpa menghapus riwayatnya.'),
                 ]),
-        ]);
+        ]));
     }
     public static function table(Table $table): Table
     {
@@ -129,8 +131,11 @@ class QcChecklistItemResource extends Resource
                     ->label('Layanan')
                     ->formatStateUsing(fn (string $state) => BookingServiceType::labelFor($state))
                     ->badge()
-                    ->sortable(),
-                Tables\Columns\TextColumn::make('label')->label('Butir')->weight('semibold')->wrap(),
+                    ->color('gray')
+                    ->sortable()
+                    // Judul grup di daftar sudah memuat nama layanan; kolom ini hanya berguna bila pengelompokan dimatikan.
+                    ->toggleable(isToggledHiddenByDefault: true),
+                Tables\Columns\TextColumn::make('label')->label('Butir')->weight('medium')->wrap(),
                 Tables\Columns\TextColumn::make('is_required')
                     ->label('Sifat')
                     ->badge()

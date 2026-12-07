@@ -83,11 +83,11 @@ class SharedMaterialCycleResource extends Resource
                 Tables\Columns\TextColumn::make('memoItem.memo.memo_number')->label('No Memo')->toggleable(),
                 Tables\Columns\TextColumn::make('opened_at')->label('Dibuka')->dateTime('d M Y')->sortable(),
                 Tables\Columns\TextColumn::make('closed_at')->label('Habis')->dateTime('d M Y')->placeholder('Masih dipakai')->sortable(),
-                Tables\Columns\TextColumn::make('quantity')->label('Isi Kemasan')->formatStateUsing(fn ($state, SharedMaterialCycle $record) => rtrim(rtrim(number_format((float) $state, 2, ',', '.'), '0'), ',') . ' ' . ($record->material?->unit ?? '')),
-                Tables\Columns\TextColumn::make('total_cost')->label('Biaya Kemasan')->money('IDR')->placeholder('Harga belum diisi')
+                Tables\Columns\TextColumn::make('quantity')->alignEnd()->label('Isi Kemasan')->formatStateUsing(fn ($state, SharedMaterialCycle $record) => rtrim(rtrim(number_format((float) $state, 2, ',', '.'), '0'), ',') . ' ' . ($record->material?->unit ?? '')),
+                Tables\Columns\TextColumn::make('total_cost')->alignEnd()->label('Biaya Kemasan')->money('IDR')->placeholder('Harga belum diisi')
                     ->visible(fn () => auth()->user()?->isFullAccess() || (auth()->user()?->hasModuleAction(static::class, 'view', false) ?? false)),
                 Tables\Columns\TextColumn::make('booking_count')->label('Booking Dilayani')->state(fn (SharedMaterialCycle $record) => $record->bookingCount())->badge()->color(fn ($state) => $state > 0 ? 'success' : 'gray'),
-                Tables\Columns\TextColumn::make('cost_per_booking')->label('Biaya per Booking')->state(fn (SharedMaterialCycle $record) => $record->costPerBooking())->money('IDR')->placeholder('Belum dibagi')
+                Tables\Columns\TextColumn::make('cost_per_booking')->alignEnd()->label('Biaya per Booking')->state(fn (SharedMaterialCycle $record) => $record->costPerBooking())->money('IDR')->placeholder('Belum dibagi')
                     ->visible(fn () => auth()->user()?->isFullAccess() || (auth()->user()?->hasModuleAction(static::class, 'view', false) ?? false)),
                 Tables\Columns\TextColumn::make('status')->label('Status')->state(fn (SharedMaterialCycle $record) => $record->isOpen() ? 'Masih dipakai' : 'Habis')->badge()->color(fn ($state) => $state === 'Habis' ? 'gray' : 'warning'),
             ])

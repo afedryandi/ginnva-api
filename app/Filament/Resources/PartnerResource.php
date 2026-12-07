@@ -255,7 +255,7 @@ class PartnerResource extends Resource
                     })
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('points_balance')
+                Tables\Columns\TextColumn::make('points_balance')->alignEnd()
                     ->label('Saldo Poin')
                     ->numeric()
                     ->sortable(),

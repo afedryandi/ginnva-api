@@ -19,11 +19,15 @@ class Panduan extends Page
     protected static ?string $navigationLabel = 'Panduan';
     protected static ?string $title = 'Panduan Penggunaan';
     protected static ?string $slug = 'panduan';
-    // Di dropdown "Lainnya" (sejajar Master Data / Notifikasi / Sistem). Percobaan pertama tanpa grup tidak terlihat di bar
-    // atas panel ini (2026-10-12). Tautan kedua ada di menu avatar (lihat AdminPanelProvider).
+    // Tidak tampil di bilah menu atas (2026-12-03, permintaan pemilik): akses lewat menu avatar (lihat AdminPanelProvider).
     protected static ?string $navigationGroup = null;
     protected static ?int $navigationSort = 70;
     protected static string $view = 'filament.pages.panduan';
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
 
     public static function canAccess(): bool
     {

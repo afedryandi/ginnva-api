@@ -167,7 +167,7 @@ class InvoiceBookingPrefill
             ->filter(fn ($row) => in_array($row->position, [...Booking::PPF_PARTS, Booking::PPF_ALL], true))
             ->values();
 
-        // Beberapa varian (panel satu per satu, atau "Seluruh Bagian PPF" dengan lebih dari satu varian): satu baris per varian.
+        // Beberapa varian (panel satu per satu, atau "Full Body" dengan lebih dari satu varian): satu baris per varian.
         if ($parts->isNotEmpty()) {
             return $parts->map(fn ($row) => self::line(
                 $title . ' — ' . $row->position,
@@ -185,7 +185,7 @@ class InvoiceBookingPrefill
     private static function windowFilmItems(Booking $booking, string $label): array
     {
         $areas = $booking->filmProducts
-            ->filter(fn ($row) => in_array($row->position, [...Booking::WF_AREAS, Booking::WF_ALL], true))
+            ->filter(fn ($row) => in_array($row->position, Booking::WF_AREAS, true))
             ->values();
 
         if ($areas->isNotEmpty()) {

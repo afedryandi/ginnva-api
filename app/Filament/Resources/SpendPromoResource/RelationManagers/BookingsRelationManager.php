@@ -40,11 +40,11 @@ class BookingsRelationManager extends RelationManager
                     ->label('Toko')
                     ->placeholder('—'),
 
-                Tables\Columns\TextColumn::make('spend_promo_discount')
+                Tables\Columns\TextColumn::make('spend_promo_discount')->alignEnd()
                     ->label('Potongan')
                     ->money('IDR'),
 
-                Tables\Columns\TextColumn::make('transaction_amount')
+                Tables\Columns\TextColumn::make('transaction_amount')->alignEnd()
                     ->label('Nilai Transaksi (net)')
                     ->money('IDR'),
 

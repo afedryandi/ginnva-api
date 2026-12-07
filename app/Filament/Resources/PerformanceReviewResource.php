@@ -87,7 +87,7 @@ class PerformanceReviewResource extends Resource
                 Tables\Columns\TextColumn::make('user.name')->label('Karyawan')->searchable(),
                 Tables\Columns\TextColumn::make('period_label')->label('Periode')->searchable(),
                 Tables\Columns\TextColumn::make('reviewed_on')->label('Tanggal')->date('d M Y')->sortable(),
-                Tables\Columns\TextColumn::make('average')->label('Rata-rata')->state(fn (PerformanceReview $record) => number_format($record->average(), 2)),
+                Tables\Columns\TextColumn::make('average')->alignEnd()->label('Rata-rata')->state(fn (PerformanceReview $record) => number_format($record->average(), 2)),
                 Tables\Columns\TextColumn::make('reviewer.name')->label('Penilai')->placeholder('—')->toggleable(),
                 Tables\Columns\IconColumn::make('acknowledged_at')->label('Dibaca')->boolean()->getStateUsing(fn (PerformanceReview $record) => $record->acknowledged_at !== null),
             ])

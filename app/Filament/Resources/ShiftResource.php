@@ -226,7 +226,7 @@ class ShiftResource extends Resource
                         ? \Illuminate\Support\Carbon::parse($record->break_start_time)->format('H:i') . ' – ' . \Illuminate\Support\Carbon::parse($record->break_end_time)->format('H:i')
                         : null),
 
-                Tables\Columns\TextColumn::make('net_minutes')
+                Tables\Columns\TextColumn::make('net_minutes')->alignEnd()
                     ->label('Jam Kerja Bersih')
                     ->state(fn (Shift $record) => $record->netMinutes())
                     ->formatStateUsing(fn (int $state) => number_format($state / 60, 1, ',', '.') . ' jam'),

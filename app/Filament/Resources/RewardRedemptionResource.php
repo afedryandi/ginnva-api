@@ -143,7 +143,7 @@ class RewardRedemptionResource extends Resource
                     ->label('Reward')
                     ->searchable(),
 
-                Tables\Columns\TextColumn::make('points_spent')
+                Tables\Columns\TextColumn::make('points_spent')->alignEnd()
                     ->label('Poin')
                     ->numeric(),
 

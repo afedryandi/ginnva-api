@@ -146,12 +146,12 @@ class PayrollResource extends Resource
                     ->color(fn (Payroll $record) => blank($record->user?->bank_account_number) ? 'danger' : 'gray')
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('base_salary')
+                Tables\Columns\TextColumn::make('base_salary')->alignEnd()
                     ->label('Gaji Pokok')
                     ->money('IDR', locale: 'id')
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('prorated_base_salary')
+                Tables\Columns\TextColumn::make('prorated_base_salary')->alignEnd()
                     ->label('Gaji Berjalan')
                     ->money('IDR', locale: 'id')
                     ->description(fn (Payroll $record) => $record->prorated_base_salary < $record->base_salary
@@ -163,14 +163,14 @@ class PayrollResource extends Resource
                     ->formatStateUsing(fn (int $state) => $state > 0 ? "{$state} mnt" : '—')
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('late_violation_days')
+                Tables\Columns\TextColumn::make('late_violation_days')->alignEnd()
                     ->label('Blok Telat Terpotong')
                     ->formatStateUsing(fn (int $state, Payroll $record) => $state > 0 ? "{$state} blok x {$record->late_block_minutes} mnt" : '—')
                     ->description(fn (Payroll $record) => ($record->late_deduction ?? 0) > 0 ? '- Rp ' . number_format((float) $record->late_deduction, 0, ',', '.') : null)
                     ->color(fn (int $state) => $state > 0 ? 'danger' : 'gray')
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('alpha_days')
+                Tables\Columns\TextColumn::make('alpha_days')->alignEnd()
                     ->label('Hari Alpha')
                     ->formatStateUsing(fn (int $state) => $state > 0 ? "{$state} hari" : '—')
                     ->description(fn (Payroll $record) => $record->alpha_days > 0 && $record->alpha_hours !== null
@@ -179,20 +179,20 @@ class PayrollResource extends Resource
                     ->color(fn (int $state) => $state > 0 ? 'danger' : 'gray')
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('total_additions')
+                Tables\Columns\TextColumn::make('total_additions')->alignEnd()
                     ->label('Tambahan')
                     ->money('IDR', locale: 'id')
                     ->color(fn (Payroll $record) => $record->total_additions > 0 ? 'success' : 'gray')
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('total_item_deductions')
+                Tables\Columns\TextColumn::make('total_item_deductions')->alignEnd()
                     ->label('Potongan Komponen')
                     ->money('IDR', locale: 'id')
                     ->color(fn (Payroll $record) => $record->total_item_deductions > 0 ? 'danger' : 'gray')
                     ->description('BPJS, PPh 21, kasbon, dst.')
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('total_deduction')
+                Tables\Columns\TextColumn::make('total_deduction')->alignEnd()
                     ->label('Potongan Absensi')
                     ->money('IDR', locale: 'id')
                     ->color(fn (Payroll $record) => $record->total_deduction > 0 ? 'danger' : 'gray')
@@ -206,7 +206,7 @@ class PayrollResource extends Resource
                         return $parts ? implode(' · ', $parts) : null;
                     }),
 
-                Tables\Columns\TextColumn::make('total_commission')
+                Tables\Columns\TextColumn::make('total_commission')->alignEnd()
                     ->label('Komisi')
                     ->money('IDR', locale: 'id')
                     ->color(fn (Payroll $record) => $record->total_commission > 0 ? 'success' : 'gray')
@@ -215,7 +215,7 @@ class PayrollResource extends Resource
                         : null)
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('net_pay')
+                Tables\Columns\TextColumn::make('net_pay')->alignEnd()
                     ->label('Gaji Bersih')
                     ->money('IDR', locale: 'id')
                     ->weight('bold')

@@ -103,7 +103,7 @@ class CashTransferResource extends Resource
                 Tables\Columns\TextColumn::make('transfer_date')->label('Tanggal')->date('d M Y')->sortable(),
                 Tables\Columns\TextColumn::make('fromAccount.display_name')->label('Dari'),
                 Tables\Columns\TextColumn::make('toAccount.display_name')->label('Ke'),
-                Tables\Columns\TextColumn::make('amount')->label('Nominal')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('amount')->alignEnd()->label('Nominal')->money('IDR', locale: 'id'),
                 Tables\Columns\TextColumn::make('status')->label('Status')->badge()
                     ->state(fn (CashTransfer $record) => $record->isVoided() ? 'Dibatalkan' : 'Aktif')
                     ->color(fn (string $state) => $state === 'Aktif' ? 'success' : 'gray'),

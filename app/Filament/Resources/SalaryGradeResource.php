@@ -84,8 +84,8 @@ class SalaryGradeResource extends Resource
         return $table
             ->columns([
                 Tables\Columns\TextColumn::make('name')->label('Golongan/Jabatan')->searchable(),
-                Tables\Columns\TextColumn::make('min_salary')->label('Minimum')->money('IDR', locale: 'id'),
-                Tables\Columns\TextColumn::make('max_salary')->label('Maksimum')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('min_salary')->alignEnd()->label('Minimum')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('max_salary')->alignEnd()->label('Maksimum')->money('IDR', locale: 'id'),
                 Tables\Columns\TextColumn::make('users_count')->label('Karyawan')->counts('users'),
                 Tables\Columns\IconColumn::make('is_active')->label('Aktif')->boolean(),
             ])

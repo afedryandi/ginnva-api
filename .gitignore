@@ -29,3 +29,5 @@ yarn-error.log
 /.vscode
 /.zed
 .claude/worktrees/
+
+/public/storage_salinan_lama/

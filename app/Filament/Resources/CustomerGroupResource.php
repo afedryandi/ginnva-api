@@ -150,7 +150,7 @@ class CustomerGroupResource extends Resource
                     ->limit(50)
                     ->placeholder('—'),
 
-                Tables\Columns\TextColumn::make('discount_percent')
+                Tables\Columns\TextColumn::make('discount_percent')->alignEnd()
                     ->label('Diskon')
                     ->formatStateUsing(fn ($state) => (float) $state > 0 ? rtrim(rtrim(number_format((float) $state, 2, ',', '.'), '0'), ',') . '%' : '—')
                     ->sortable(),

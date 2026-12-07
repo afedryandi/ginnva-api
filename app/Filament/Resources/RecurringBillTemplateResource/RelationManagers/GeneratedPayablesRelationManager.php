@@ -27,8 +27,8 @@ class GeneratedPayablesRelationManager extends RelationManager
             ->columns([
                 Tables\Columns\TextColumn::make('payable_number')->label('No. Tagihan')->weight('bold'),
                 Tables\Columns\TextColumn::make('due_date')->label('Jatuh Tempo')->date('d M Y'),
-                Tables\Columns\TextColumn::make('amount')->label('Nominal')->money('IDR', locale: 'id'),
-                Tables\Columns\TextColumn::make('amount_paid')->label('Dibayar')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('amount')->alignEnd()->label('Nominal')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('amount_paid')->alignEnd()->label('Dibayar')->money('IDR', locale: 'id'),
                 Tables\Columns\BadgeColumn::make('status')
                     ->label('Status')
                     ->colors(['danger' => 'unpaid', 'warning' => 'partial', 'success' => 'paid', 'gray' => 'cancelled'])

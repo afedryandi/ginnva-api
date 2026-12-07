@@ -5,7 +5,7 @@
          (--gray-*, --primary-*) agar mengikuti warna primer dan mode gelap (.dark). Hanya tampilan: data, aksi setujui/tolak, dan hak akses tidak berubah. --}}
     @once
         <style>
-            .ap { --ap-surface: #fff; --ap-line: rgba(var(--gray-200), .7); --ap-title: rgb(var(--gray-900)); --ap-text: rgb(var(--gray-700)); --ap-muted: rgb(var(--gray-500)); --ap-hover: rgba(var(--gray-100), .8); --ap-soft: rgba(var(--primary-500), .08); --ap-accent: rgb(var(--primary-600)); --ap-warn-bg: rgba(245, 158, 11, .14); --ap-warn: #92400e; display: flex; flex-direction: column; gap: 1rem; font-variant-numeric: tabular-nums; }
+            .ap { --ap-surface: #fff; --ap-line: rgba(var(--gray-200), .8); --ap-title: rgb(var(--gray-900)); --ap-text: rgb(var(--gray-700)); --ap-muted: rgb(var(--gray-500)); --ap-hover: rgba(var(--gray-100), .8); --ap-soft: rgba(var(--primary-500), .08); --ap-accent: rgb(var(--primary-600)); --ap-warn-bg: rgba(245, 158, 11, .14); --ap-warn: #92400e; display: flex; flex-direction: column; gap: 1rem; font-variant-numeric: tabular-nums; }
             .dark .ap { --ap-surface: rgb(var(--gray-900)); --ap-line: rgba(255, 255, 255, .08); --ap-title: rgb(var(--gray-50)); --ap-text: rgb(var(--gray-200)); --ap-muted: rgb(var(--gray-400)); --ap-hover: rgba(255, 255, 255, .05); --ap-soft: rgba(var(--primary-400), .14); --ap-accent: rgb(var(--primary-300)); --ap-warn-bg: rgba(245, 158, 11, .18); --ap-warn: #fcd34d; }
 
             /* Tata letak 2:1: daftar di kiri (2/3), kolom samping di kanan (1/3) berisi ringkasan dan penyaring jenis. Di layar sempit kolom samping naik ke atas. */
@@ -36,7 +36,7 @@
 
             /* Daftar: satu kartu berisi baris-baris bersekat tipis. */
             .ap-list { background: var(--ap-surface); border: 1px solid var(--ap-line); border-radius: 1.25rem; overflow: hidden; }
-            .ap-row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; padding: 1rem 1.25rem; transition: background .15s ease; }
+            .ap-row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; padding: 1.125rem 1.5rem; transition: background .15s ease; }
             .ap-row + .ap-row { border-top: 1px solid var(--ap-line); }
             .ap-row:hover { background: var(--ap-hover); }
             .ap-icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 2.5rem; height: 2.5rem; border-radius: .75rem; background: var(--ap-soft); color: var(--ap-accent); }
@@ -48,6 +48,7 @@
             .ap-badge.is-warn { background: var(--ap-warn-bg); color: var(--ap-warn); }
             .ap-text { font-size: .875rem; line-height: 1.375rem; color: var(--ap-text); overflow-wrap: anywhere; }
             .ap-meta { font-size: .75rem; color: var(--ap-muted); }
+            .ap-age.is-stale { font-weight: 600; color: var(--ap-warn); }
             .ap-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; margin-left: auto; }
             .ap-view-only { font-size: .75rem; color: var(--ap-muted); }
             .ap-detail { font-size: .8125rem; font-weight: 600; color: var(--ap-accent); text-decoration: none; }
@@ -60,8 +61,18 @@
             .ap-empty-title { font-size: .9375rem; font-weight: 600; color: var(--ap-title); }
             .ap-empty-text { max-width: 26rem; font-size: .8125rem; color: var(--ap-muted); }
 
+            /* Layar sempit: ringkasan disembunyikan (jumlahnya sudah ada di subjudul halaman) dan penyaring jenis menjadi deretan yang bisa digeser,
+               supaya daftar pengajuan langsung terlihat tanpa menggulir melewati dua kartu. */
+            @media (max-width: 1023px) {
+                .ap-side .ap-card:first-child { display: none; }
+                .ap-side .ap-card { padding: .75rem; }
+                .ap-side .ap-card-title { display: none; }
+                .ap-filter { flex-direction: row; gap: .5rem; overflow-x: auto; scrollbar-width: none; }
+                .ap-filter::-webkit-scrollbar { display: none; }
+                .ap-pill { width: auto; flex-shrink: 0; white-space: nowrap; }
+            }
             @media (max-width: 640px) {
-                .ap-row { padding: .875rem 1rem; }
+                .ap-row { padding: .875rem 1rem; } .ap-body { flex-basis: 10rem; }
                 .ap-actions { width: 100%; justify-content: flex-start; margin-left: 0; }
             }
         </style>
@@ -88,14 +99,12 @@
                             <div class="ap-head">
                                 <span class="ap-who">{{ $item->who }}</span>
                                 <span class="ap-badge">{{ $item->typeLabel }}</span>
-                                @if ($item->isStale())
-                                    <span class="ap-badge is-warn">Lebih dari sehari</span>
-                                @endif
                             </div>
                             <span class="ap-text">{{ $item->summary }}</span>
+                            {{-- Usia pengajuan: teks amber hanya untuk yang sudah lewat sehari, supaya yang perlu didahulukan terbaca tanpa lencana di tiap baris. --}}
                             <span class="ap-meta">
                                 @if ($item->store) {{ $item->store }} · @endif
-                                diajukan {{ $item->submittedAt?->locale('id')->diffForHumans() ?? '—' }}
+                                <span class="{{ $item->isStale() ? 'ap-age is-stale' : '' }}">diajukan {{ $item->submittedAt?->locale('id')->diffForHumans() ?? '—' }}</span>
                             </span>
                         </div>
 

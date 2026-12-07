@@ -37,11 +37,11 @@ class PurchaseRequestsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('fulfilled_at')->label('Diterima')->date('d M Y')->sortable(),
                 Tables\Columns\TextColumn::make('request_number')->label('No. Permohonan')->searchable(),
                 Tables\Columns\TextColumn::make('item_name')->label('Barang')->searchable(),
-                Tables\Columns\TextColumn::make('quantity_received')->label('Jumlah')
+                Tables\Columns\TextColumn::make('quantity_received')->alignEnd()->label('Jumlah')
                     ->formatStateUsing(fn ($state, $record) => rtrim(rtrim(number_format((float) $state, 2, ',', '.'), '0'), ',') . ($record->unit ? " {$record->unit}" : '')),
-                Tables\Columns\TextColumn::make('actual_cost')->label('Total Biaya')->money('IDR')->placeholder('—')
+                Tables\Columns\TextColumn::make('actual_cost')->alignEnd()->label('Total Biaya')->money('IDR')->placeholder('—')
                     ->visible(fn () => PurchaseRequestResource::canSeeCost()),
-                Tables\Columns\TextColumn::make('unit_price')->label('Harga Satuan')
+                Tables\Columns\TextColumn::make('unit_price')->alignEnd()->label('Harga Satuan')
                     ->state(fn ($record) => $record->actual_cost !== null && (float) $record->quantity_received > 0 ? (float) $record->actual_cost / (float) $record->quantity_received : null)
                     ->money('IDR')->placeholder('—')
                     ->visible(fn () => PurchaseRequestResource::canSeeCost()),

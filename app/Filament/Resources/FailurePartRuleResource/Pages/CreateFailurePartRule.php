@@ -10,6 +10,18 @@ class CreateFailurePartRule extends CreateRecord
 {
     protected static string $resource = FailurePartRuleResource::class;
 
+    public static bool $formActionsAreSticky = true;
+
+    public function getTitle(): string
+    {
+        return 'Tambah aturan bagian';
+    }
+
+    public function getSubheading(): ?string
+    {
+        return 'Bagian baru ditaruh di urutan terakhir untuk jenis produknya.';
+    }
+
     // Bagian baru ditaruh di urutan paling akhir untuk jenis produknya.
     protected function mutateFormDataBeforeCreate(array $data): array
     {

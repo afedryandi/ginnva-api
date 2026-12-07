@@ -41,7 +41,7 @@ class BatchesRelationManager extends RelationManager
                     ->color('gray')
                     ->description(fn ($record) => $record->stockBatch?->supplier?->name ?: null),
 
-                Tables\Columns\TextColumn::make('quantity')
+                Tables\Columns\TextColumn::make('quantity')->alignEnd()
                     ->label('Sisa Kuantitas')
                     // Satuan diambil dari owner record (RawMaterial induk),
                     // bukan $record->rawMaterial->unit — semua baris batch
@@ -63,7 +63,7 @@ class BatchesRelationManager extends RelationManager
                         default => 'gray',
                     }),
 
-                Tables\Columns\TextColumn::make('unit_cost')
+                Tables\Columns\TextColumn::make('unit_cost')->alignEnd()
                     ->label('Harga/Satuan')
                     ->money('IDR')
                     ->placeholder('—')

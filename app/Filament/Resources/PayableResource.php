@@ -241,7 +241,7 @@ class PayableResource extends Resource
                     ->placeholder('Company-wide')
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('amount')
+                Tables\Columns\TextColumn::make('amount')->alignEnd()
                     ->label('Total Tagihan')
                     ->money('IDR', locale: 'id')
                     ->sortable()
@@ -252,12 +252,12 @@ class PayableResource extends Resource
                             ->money('IDR', locale: 'id')
                     ),
 
-                Tables\Columns\TextColumn::make('amount_paid')
+                Tables\Columns\TextColumn::make('amount_paid')->alignEnd()
                     ->label('Sudah Dibayar')
                     ->money('IDR', locale: 'id')
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('remaining')
+                Tables\Columns\TextColumn::make('remaining')->alignEnd()
                     ->label('Sisa')
                     ->state(fn (Payable $record) => $record->remainingAmount())
                     ->money('IDR', locale: 'id')

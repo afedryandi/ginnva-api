@@ -101,14 +101,14 @@ class NotificationCampaignResource extends Resource
                     ->wrap()
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('recipients')->label('Penerima')->placeholder('—')->numeric(),
-                Tables\Columns\TextColumn::make('skipped')->label('Dilewati')->numeric()->toggleable(),
-                Tables\Columns\TextColumn::make('devices_sent')->label('Diterima Expo')->numeric()->toggleable(),
-                Tables\Columns\TextColumn::make('delivered_count')
+                Tables\Columns\TextColumn::make('recipients')->alignEnd()->label('Penerima')->placeholder('—')->numeric(),
+                Tables\Columns\TextColumn::make('skipped')->alignEnd()->label('Dilewati')->numeric()->toggleable(),
+                Tables\Columns\TextColumn::make('devices_sent')->alignEnd()->label('Diterima Expo')->numeric()->toggleable(),
+                Tables\Columns\TextColumn::make('delivered_count')->alignEnd()
                     ->url(fn (NotificationCampaign $r) => \App\Filament\Resources\NotificationDeliveryResource::getUrl('index', ['tableFilters' => ['campaign_id' => ['value' => $r->id]]]))->label('Terkirim')->numeric()->color('success'),
-                Tables\Columns\TextColumn::make('waiting_count')
+                Tables\Columns\TextColumn::make('waiting_count')->alignEnd()
                     ->url(fn (NotificationCampaign $r) => \App\Filament\Resources\NotificationDeliveryResource::getUrl('index', ['tableFilters' => ['campaign_id' => ['value' => $r->id]]]))->label('Menunggu Kuitansi')->numeric()->toggleable(),
-                Tables\Columns\TextColumn::make('problem_count')
+                Tables\Columns\TextColumn::make('problem_count')->alignEnd()
                     ->url(fn (NotificationCampaign $r) => \App\Filament\Resources\NotificationDeliveryResource::getUrl('index', ['tableFilters' => ['campaign_id' => ['value' => $r->id]]]))->label('Gagal / Token Mati')->numeric()->color(fn ($state) => $state > 0 ? 'danger' : null),
                 Tables\Columns\TextColumn::make('read_count')
                     ->label('Dibaca')

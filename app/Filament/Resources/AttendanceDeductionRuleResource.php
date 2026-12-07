@@ -197,8 +197,8 @@ class AttendanceDeductionRuleResource extends Resource
                         ? 'Terkunci: sudah dipakai slip yang diajukan/dibayar. Buat aturan baru untuk mengubah.'
                         : null),
                 Tables\Columns\TextColumn::make('late_block_minutes')->label('Blok Telat')->suffix(' menit'),
-                Tables\Columns\TextColumn::make('late_deduction_per_block')->label('Potongan per Blok')->money('IDR', locale: 'id'),
-                Tables\Columns\TextColumn::make('alpha_fine_per_day')->label('Denda Alpha / Hari')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('late_deduction_per_block')->alignEnd()->label('Potongan per Blok')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('alpha_fine_per_day')->alignEnd()->label('Denda Alpha / Hari')->money('IDR', locale: 'id'),
                 Tables\Columns\TextColumn::make('notes')->label('Catatan')->placeholder('—')->limit(40)->toggleable(),
             ])
             ->defaultSort('effective_from', 'desc')

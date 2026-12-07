@@ -154,7 +154,7 @@ class SalesResource extends Resource
                 // di sini tidak kelihatan "tidak sinkron" dibanding PDF
                 // Cetak Invoice yang sudah lebih dulu tampilkan baris
                 // ini (lihat BookingResource::downloadInvoicePdf()).
-                Tables\Columns\TextColumn::make('spend_promo_discount')
+                Tables\Columns\TextColumn::make('spend_promo_discount')->alignEnd()
                     ->label('Potongan Promo')
                     ->formatStateUsing(fn (?string $state) => $state && (float) $state > 0 ? 'Rp' . number_format((float) $state, 0, ',', '.') : '—')
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -164,13 +164,13 @@ class SalesResource extends Resource
                 // menampilkan nilai transaction_amount, bukan '—'
                 // polos — supaya tidak terbaca seolah belum ada
                 // pembayaran sama sekali.
-                Tables\Columns\TextColumn::make('amount_received')
+                Tables\Columns\TextColumn::make('amount_received')->alignEnd()
                     ->label('Diterima')
                     ->visible(fn () => (bool) config('features.finance'))
                     ->formatStateUsing(fn (?string $state, Booking $record) => 'Rp' . number_format((float) ($state ?? $record->transaction_amount), 0, ',', '.'))
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('outstanding')
+                Tables\Columns\TextColumn::make('outstanding')->alignEnd()
                     ->label('Sisa Tagihan')
                     ->visible(fn () => (bool) config('features.finance'))
                     ->state(function (Booking $record) {

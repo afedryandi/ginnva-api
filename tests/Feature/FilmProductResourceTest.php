@@ -308,6 +308,36 @@ class FilmProductResourceTest extends TestCase
         $this->assertSame('HIST-1', $roll->fresh()->filmProduct->sku, 'Roll (yang sudah habis dipakai) tetap menampilkan produknya.');
     }
 
+    public function test_the_per_size_prices_keep_their_sizes_when_the_edit_form_loads_and_saves(): void
+    {
+        $this->admin();
+        $product = $this->product('SIZES-1', 'ppf', 36_000_000);
+
+        foreach (['S' => 35_000_000, 'M' => 36_000_000, 'L' => 39_000_000] as $size => $price) {
+            FilmProductPrice::create(['film_product_id' => $product->id, 'vehicle_size' => $size, 'price' => $price]);
+        }
+
+        $component = Livewire::test(EditFilmProduct::class, ['record' => $product->getKey()]);
+
+        // Regresi 2026-12-02: query resource memuat harga tanpa kolom vehicle_size, jadi ukuran terbaca kosong dan menimpa data saat disimpan.
+        $this->assertSame(['S', 'M', 'L'], collect($component->get('data.prices'))->pluck('vehicle_size')->values()->all());
+
+        $component->call('save')->assertHasNoFormErrors();
+
+        $this->assertSame(['S', 'M', 'L'], $product->prices()->orderBy('id')->pluck('vehicle_size')->all());
+        $this->assertEquals([35_000_000, 36_000_000, 39_000_000], $product->prices()->orderBy('id')->pluck('price')->map(fn ($p) => (float) $p)->all());
+    }
+
+    public function test_the_view_page_shows_the_size_of_each_price(): void
+    {
+        $this->admin();
+        $product = $this->product('SIZES-2', 'ppf', 36_000_000);
+        FilmProductPrice::create(['film_product_id' => $product->id, 'vehicle_size' => 'XL', 'price' => 42_000_000]);
+
+        Livewire::test(\App\Filament\Resources\FilmProductResource\Pages\ViewFilmProduct::class, ['record' => $product->getKey()])
+            ->assertSee('XL');
+    }
+
     public function test_the_edit_page_header_can_delete_the_product(): void
     {
         $this->admin();
@@ -483,13 +513,15 @@ class FilmProductResourceTest extends TestCase
         FilmProductPrice::create(['film_product_id' => $sized->id, 'vehicle_size' => 'L', 'price' => 1200000]);
         $same = $this->product('TST-SAME', 'ppf', 0);
         FilmProductPrice::create(['film_product_id' => $same->id, 'vehicle_size' => 'M', 'price' => 900000]);
-        $flat = $this->product('TST-FLAT', 'window_film', 150000);
+        $flat = $this->product('TST-FLAT', 'ppf', 150000);
         $none = $this->product('TST-NONE', 'ppf', 0);
+        $wf = $this->product('TST-WF', 'window_film', 0);
 
         Livewire::test(ListFilmProducts::class)
             ->assertTableColumnStateSet('price_range', 'Rp800.000 – Rp1.200.000', $sized)
             ->assertTableColumnStateSet('price_range', 'Rp900.000', $same)
             ->assertTableColumnStateSet('price_range', 'Rp150.000', $flat)
+            ->assertTableColumnStateSet('price_range', 'Dari kalkulator', $wf)
             ->assertTableColumnStateSet('price_range', '—', $none);
     }
 

@@ -64,7 +64,7 @@ class ProductClaimResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Klaim')
                 ->columns(2)
                 ->schema([
@@ -94,9 +94,10 @@ class ProductClaimResource extends Resource
                         ->helperText('Contoh: "61%" atau "10 tahun". Tulis persis seperti yang akan tampil.'),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Bukti')
                 ->description('Arsip internal, tidak tampil di web. Angka bisa disetujui kalau ada berkas bukti atau catatan sumber. Mengubah klaim yang sudah disetujui mengembalikannya ke draft.')
-                ->columns(2)
+                ->columns(1)
                 ->schema([
                     Forms\Components\FileUpload::make('evidence_path')
                         ->openable()
@@ -120,7 +121,7 @@ class ProductClaimResource extends Resource
                 ]),
 
             Forms\Components\Hidden::make('created_by')->default(fn () => auth()->id()),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table

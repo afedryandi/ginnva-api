@@ -78,7 +78,7 @@ class BookingPpfFullBodyTest extends TestCase
     {
         $R = \App\Filament\Resources\BookingResource::class;
 
-        // Full Body dan Interior: hanya "Seluruh Bagian PPF" (untuk menambah lebih dari satu varian), tanpa panel satu per satu.
+        // Full Body dan Interior: hanya "Full Body" (untuk menambah lebih dari satu varian), tanpa panel satu per satu.
         $this->assertSame([Booking::PPF_ALL], array_keys($R::partOptions(['ppf'], Booking::PPF_SCOPE_FULL_BODY, true, false)['PPF']));
         // Interior saja: tanpa panel eksterior, tetapi ada bagian "Interior" untuk varian produk interior.
         $this->assertSame([Booking::PPF_ALL, Booking::PPF_INTERIOR_PART], array_keys($R::partOptions(['ppf'], Booking::PPF_SCOPE_PARTIAL, false, true)['PPF']));
@@ -86,11 +86,11 @@ class BookingPpfFullBodyTest extends TestCase
         $this->assertCount(2 + count(Booking::PPF_PARTS), $R::partOptions(['ppf'], Booking::PPF_SCOPE_PARTIAL, true, true)['PPF']);
         $this->assertCount(1 + count(Booking::PPF_PARTS), $R::partOptions(['ppf'], Booking::PPF_SCOPE_PARTIAL, true, false)['PPF']);
         $this->assertSame(['Window Film'], array_keys($R::partOptions(['kaca_film'], null)));
-        $this->assertContains(Booking::WF_ALL, array_keys($R::partOptions(['kaca_film'], null)['Window Film']));
+        $this->assertSame(Booking::WF_AREAS, array_keys($R::partOptions(['kaca_film'], null)['Window Film']), 'Kaca dipilih satu per satu, tanpa "seluruh kaca".');
         $this->assertSame(['PPF', 'Window Film'], array_keys($R::partOptions(['ppf', 'kaca_film'], Booking::PPF_SCOPE_PARTIAL, true, false)));
         $this->assertSame([], $R::partOptions(['detailing'], null));
         $this->assertSame('window_film', $R::productTypeForPart('Kaca Depan'));
-        $this->assertSame('window_film', $R::productTypeForPart(Booking::WF_ALL));
+        $this->assertSame('window_film', $R::productTypeForPart('Sun Roof'));
         $this->assertSame('ppf', $R::productTypeForPart('Kap Mesin'));
         $this->assertSame('ppf', $R::productTypeForPart(Booking::PPF_ALL));
     }

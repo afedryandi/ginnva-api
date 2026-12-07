@@ -335,7 +335,7 @@ class ChartOfAccountResource extends Resource
                     ->color(fn (string $state) => $state === 'debit' ? 'info' : 'warning')
                     ->formatStateUsing(fn (string $state, ChartOfAccount $record) => ucfirst($state) . ($record->is_contra ? ' · kontra' : '')),
 
-                Tables\Columns\TextColumn::make('saldo')
+                Tables\Columns\TextColumn::make('saldo')->alignEnd()
                     ->label('Saldo')
                     ->state(fn (ChartOfAccount $record) => $record->normal_balance === 'debit'
                         ? (float) $record->debit_total - (float) $record->credit_total

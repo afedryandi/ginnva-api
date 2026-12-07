@@ -191,12 +191,12 @@ class RewardResource extends Resource
                     ->formatStateUsing(fn (?string $state): string => $state === Reward::TYPE_VOUCHER ? 'Voucher' : 'Barang/Layanan')
                     ->color(fn (?string $state): string => $state === Reward::TYPE_VOUCHER ? 'info' : 'gray'),
 
-                Tables\Columns\TextColumn::make('voucher_discount')
+                Tables\Columns\TextColumn::make('voucher_discount')->alignEnd()
                     ->label('Diskon Voucher')
                     ->money('IDR', locale: 'id')
                     ->placeholder('—'),
 
-                Tables\Columns\TextColumn::make('points_cost')
+                Tables\Columns\TextColumn::make('points_cost')->alignEnd()
                     ->label('Harga Poin')
                     ->numeric()
                     ->sortable(),

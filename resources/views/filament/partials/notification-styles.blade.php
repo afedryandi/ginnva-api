@@ -11,7 +11,7 @@
 --}}
 <style>
     .fi-modal-window:has(.fi-no-notification) {
-        --nt-line: rgba(var(--gray-200), .7);
+        --nt-line: rgba(var(--gray-200), .8);
         --nt-ink: rgb(var(--gray-950));
         --nt-muted: rgb(var(--gray-500));
         --nt-body: rgb(var(--gray-600));
@@ -20,7 +20,7 @@
         --nt-soft-hover: rgba(var(--primary-500), .14);
         --nt-soft-text: rgb(var(--primary-700));
         border-radius: 1.5rem 0 0 1.5rem;
-        box-shadow: -16px 0 40px -20px rgba(var(--gray-950), .16);
+        box-shadow: -12px 0 32px -24px rgba(var(--gray-950), .14);
         --tw-ring-shadow: 0 0 #0000; --tw-ring-color: transparent;
     }
     .dark .fi-modal-window:has(.fi-no-notification) {
@@ -41,10 +41,9 @@
     .fi-modal-window:has(.fi-no-notification) .fi-modal-header .fi-link {
         font-size: .75rem; font-weight: 500; padding: .25rem .625rem; border-radius: .5rem; transition: background-color .12s ease;
     }
-    .fi-modal-window:has(.fi-no-notification) .fi-modal-header .fi-link:hover { background: rgba(var(--gray-500), .1); }
-    .fi-modal-window:has(.fi-no-notification) .fi-modal-header .fi-link.fi-color-primary { color: var(--nt-soft-text); background: var(--nt-soft); }
-    .fi-modal-window:has(.fi-no-notification) .fi-modal-header .fi-link.fi-color-primary:hover { background: var(--nt-soft-hover); }
-    .fi-modal-window:has(.fi-no-notification) .fi-modal-header .fi-link.fi-color-danger { color: var(--nt-muted); }
+    .fi-modal-window:has(.fi-no-notification) .fi-modal-header .fi-link { border: 1px solid var(--nt-line); color: var(--nt-body); }
+    .fi-modal-window:has(.fi-no-notification) .fi-modal-header .fi-link:hover { background: rgba(var(--gray-500), .08); }
+    .fi-modal-window:has(.fi-no-notification) .fi-modal-header .fi-link.fi-color-primary { color: var(--nt-soft-text); }
 
     /* Daftar: tiap notifikasi berupa kartu terpisah (sudut halus, garis tipis, jarak lega) di atas latar redup, bukan baris bersambung. */
     .fi-modal-window:has(.fi-no-notification) .fi-modal-content { background: rgba(var(--gray-50), .6); }
@@ -54,10 +53,12 @@
         border: 1px solid var(--nt-line) !important; border-radius: 1.125rem; overflow: hidden; background: #fff; position: relative;
     }
     .dark .fi-modal-window:has(.fi-no-notification) .divide-y > * { background: rgb(var(--gray-900)); }
-    /* Belum dibaca: latar putih dengan semburat primer sangat tipis dan penanda garis pendek di kiri (bukan blok merah penuh). */
-    .fi-modal-window:has(.fi-no-notification) [class*="before:bg-primary-600"] { background-image: linear-gradient(var(--nt-unread), var(--nt-unread)); }
+    /* Belum dibaca: kartu putih dengan titik primer kecil di kiri judul. Sudah dibaca: kartu transparan dengan judul lebih redup, sehingga
+       yang belum ditangani langsung menonjol tanpa memberi latar warna pada seluruh kartu. */
+    .fi-modal-window:has(.fi-no-notification) .divide-y > *:not([class*="before:bg-primary-600"]) { background: transparent; border-style: dashed !important; }
+    .fi-modal-window:has(.fi-no-notification) .divide-y > *:not([class*="before:bg-primary-600"]) .fi-no-notification-title { font-weight: 500; color: var(--nt-body); }
     .fi-modal-window:has(.fi-no-notification) [class*="before:bg-primary-600"]::before {
-        top: 1.125rem; bottom: auto; height: 1.25rem; width: .1875rem; border-radius: 0 .25rem .25rem 0;
+        top: 1.5rem; bottom: auto; height: .5rem; width: .5rem; inset-inline-start: .5rem; border-radius: 9999px;
     }
 
     /* Satu notifikasi: ruang lega, judul tegas, tanggal dan isi redup. */

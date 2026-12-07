@@ -107,10 +107,10 @@ class PanduanPageTest extends TestCase
 
     public function test_the_guide_is_reachable_from_the_menu_without_typing_the_url(): void
     {
-        // Entri sendiri di bar atas (bukan dropdown, bukan kluster khusus akses penuh): terbuka untuk semua staf.
+        // Tidak ada di bar atas (dipindah ke menu avatar, 2026-12-03); tetap terbuka untuk semua staf lewat pintasan avatar.
         $this->assertNull(Panduan::getNavigationGroup());
         $this->assertNull(Panduan::getCluster());
-        $this->assertTrue(Panduan::shouldRegisterNavigation());
+        $this->assertFalse(Panduan::shouldRegisterNavigation());
 
         // Pintasan di menu avatar.
         $labels = collect(Filament::getPanel('admin')->getUserMenuItems())->map(fn ($item) => $item->getLabel())->all();

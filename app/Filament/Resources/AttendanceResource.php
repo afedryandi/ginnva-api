@@ -121,7 +121,7 @@ class AttendanceResource extends Resource
     {
         $isSuperAdmin = auth()->user()?->isFullAccess();
 
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Entri Manual Absensi')
                 ->description('Dipakai kalau perangkat atau wifi absen toko mati, atau karyawan langsung dinas luar.')
                 ->columns(2)
@@ -215,6 +215,11 @@ class AttendanceResource extends Resource
                             }
                         }),
 
+                ]),
+        ], [
+            Forms\Components\Section::make('Bukti dan Catatan')
+                ->columns(1)
+                ->schema([
                     // Fitur "Foto Selfie Absensi" (2026-09-27) -- read-only
                     // (staff isi lewat app saat clock-in/out, tidak pernah
                     // via Filament), cuma tampil kalau memang ada (entri
@@ -258,7 +263,7 @@ class AttendanceResource extends Resource
                         ->rows(2)
                         ->columnSpanFull(),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table

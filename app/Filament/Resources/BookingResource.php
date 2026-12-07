@@ -186,7 +186,6 @@ class BookingResource extends Resource
             Forms\Components\Grid::make(['default' => 1, 'lg' => 3])->schema([
                 Forms\Components\Group::make()->columnSpan(['lg' => 2])->schema([
             Forms\Components\Section::make('Pelanggan')
-                ->icon('heroicon-o-user')
                 ->columns(['default' => 1, 'sm' => 2])
                 ->schema([
                     // Booking dari app — pilih dari akun terdaftar
@@ -226,7 +225,6 @@ class BookingResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Kendaraan')
-                ->icon('heroicon-o-truck')
                 ->description('Opsional. Booking dari aplikasi sudah terisi otomatis dari "Kendaraan Saya" milik pelanggan.')
                 ->columns(['default' => 1, 'sm' => 2])
                 ->schema([
@@ -260,7 +258,6 @@ class BookingResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Toko & Penugasan')
-                ->icon('heroicon-o-building-storefront')
                 ->columns(1)
                 ->schema([
                     Forms\Components\Select::make('store_id')
@@ -300,7 +297,7 @@ class BookingResource extends Resource
                             titleAttribute: 'name',
                             modifyQueryUsing: fn (Builder $query, Forms\Get $get) => $query
                                 ->where('store_id', $get('store_id'))
-                                ->whereHas('roles', fn ($q) => $q->where('name', 'installer'))
+                                ->whereHas('roles', fn ($q) => $q->whereIn('name', ['installer', 'installer_leader']))
                                 ->whereDoesntHave('technician', fn ($q) => $q->whereIn('status', ['pending_review', 'inactive']))
                                 ->with('technician'),
                         )
@@ -391,7 +388,6 @@ class BookingResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Layanan & Produk')
-                ->icon('heroicon-o-sparkles')
                 ->columns(1)
                 ->schema([
                     // Jenis Layanan: pilihan ganda 4 jenis (sama seperti aplikasi pelanggan). `services` hanya penampung form; yang
@@ -523,7 +519,7 @@ class BookingResource extends Resource
                             }
 
                             $type = $record->filmProduct?->product_type;
-                            $position = match ($type) { 'ppf' => Booking::PPF_ALL, 'window_film' => Booking::WF_ALL, default => null };
+                            $position = $type === 'ppf' ? Booking::PPF_ALL : null;
 
                             if ($position !== null) {
                                 $component->state([['position' => $position, 'film_product_id' => $record->film_product_id]]);
@@ -555,7 +551,7 @@ class BookingResource extends Resource
                                 ->preload()
                                 ->required(),
                         ])
-                        ->helperText('Pilih bagian, lalu produknya. "Seluruh Bagian PPF" atau "Seluruh Kaca" kalau satu produk dipakai di semua bagian; boleh lebih dari satu produk. PPF Part: pilih tiap panel.'),
+                        ->helperText('Pilih bagian, lalu produknya. "Full Body" kalau satu produk PPF dipakai di semua bagian; kaca dipilih satu per satu; boleh lebih dari satu produk. PPF Part: pilih tiap panel.'),
 
                     // Detailing dijual dua-duanya (sendiri / tambahan pada
                     // booking film) — diminta 2026-09-10. Toggle terpisah,
@@ -571,7 +567,6 @@ class BookingResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Jadwal Pengerjaan')
-                ->icon('heroicon-o-calendar-days')
                 ->columns(['default' => 1, 'sm' => 3])
                 ->schema([
                     Forms\Components\DatePicker::make('preferred_date')->disabled(fn (?Booking $record, Forms\Get $get) => self::coreLocked($record, $get))->dehydrated()
@@ -641,7 +636,7 @@ class BookingResource extends Resource
                         ->default(Booking::DEFAULT_DURATION_DAYS_DEFAULT)
                         ->live()
                         ->required()
-                        ->helperText('Berapa hari mobil ini memakai slot instalasi (untuk cek kapasitas). Perkiraan awal PPF 4 hari, lainnya 1 hari. Setelah SPK, lama sebenarnya bisa diatur dari SPK ("Atur Lama Pengerjaan").'),
+                        ->helperText('Untuk cek kapasitas. PPF 4 hari, lainnya 1 hari; bisa diatur ulang dari SPK.'),
 
                     Forms\Components\Textarea::make('reschedule_reason')
 ->label(fn (?Booking $record) => $record?->status === 'confirmed' ? 'Alasan Pindah Jadwal' : 'Alasan Pindah Jadwal (opsional)')
@@ -713,28 +708,27 @@ class BookingResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Catatan')
-                ->icon('heroicon-o-pencil-square')
                 ->columns(1)
                 ->schema([
 
                     Forms\Components\Textarea::make('notes')
                         ->label('Catatan')
+                        ->hiddenLabel()
                         ->placeholder('Model mobil, warna, permintaan khusus, dll.')
                         ->columnSpanFull(),
 
                 ]),
                 ]),
-                Forms\Components\Group::make()->columnSpan(['lg' => 1])->schema([
+                Forms\Components\Group::make()->columnSpan(['lg' => 1])->extraAttributes(['class' => 'qt-aside'])->schema([
             Forms\Components\Section::make('Sumber & Status')
-                ->icon('heroicon-o-inbox-arrow-down')
                 ->columns(1)
                 ->schema([
                     Forms\Components\Select::make('source')->disabled(fn (?Booking $record, Forms\Get $get) => self::coreLocked($record, $get))->dehydrated()
                         ->label('Asal Booking')
                         ->options([
-                            'app'       => '📱 Mobile App',
-                            'whatsapp'  => '💬 WhatsApp',
-                            'walk_in'   => '🚶 Walk-in',
+                            'app'       => 'Mobile App',
+                            'whatsapp'  => 'WhatsApp',
+                            'walk_in'   => 'Walk-in',
                         ])
                         ->default('whatsapp')
                         ->required()
@@ -829,7 +823,6 @@ class BookingResource extends Resource
             InfolistGrid::make(['default' => 1, 'lg' => 3])->schema([
                 InfolistGroup::make()->columnSpan(['lg' => 2])->schema([
             InfolistSection::make('Pelanggan')
-                ->icon('heroicon-o-user')
                 ->columns(2)
                 ->schema([
                     TextEntry::make('display_name')
@@ -841,7 +834,6 @@ class BookingResource extends Resource
                 ]),
 
             InfolistSection::make('Kendaraan')
-                ->icon('heroicon-o-truck')
                 ->columns(2)
                 ->schema([
                     TextEntry::make('vehicle_plate')->label('Plat Nomor')->placeholder('—'),
@@ -851,12 +843,11 @@ class BookingResource extends Resource
                         ->state(fn (Booking $record) => trim(implode(' ', array_filter([$record->vehicle_brand, $record->vehicle_model, $record->vehicle_variant]))) ?: null),
                     TextEntry::make('vehicle_color')->label('Warna')->placeholder('—'),
                     TextEntry::make('vehicle_year')->label('Tahun')->placeholder('—'),
-                    TextEntry::make('vehicle_size')->label('Ukuran Mobil')->badge()->placeholder('Belum ditentukan'),
+                    TextEntry::make('vehicle_size')->label('Ukuran Mobil')->badge()->color('gray')->placeholder('Belum ditentukan'),
                     TextEntry::make('vehicle_power')->label('Jenis')->formatStateUsing(fn ($state) => \App\Support\VehicleFormat::POWERS[$state] ?? $state)->placeholder('Belum ditentukan'),
                 ]),
 
             InfolistSection::make('Layanan & Produk')
-                ->icon('heroicon-o-sparkles')
                 ->columns(2)
                 ->schema([
                     TextEntry::make('service_type')->label('Jenis Layanan'),
@@ -952,7 +943,6 @@ class BookingResource extends Resource
                 ]),
 
             InfolistSection::make('Jadwal & Catatan')
-                ->icon('heroicon-o-calendar-days')
                 ->columns(2)
                 ->schema([
                     // BUG (500 error): ->date('d M Y') dipakai BARENGAN
@@ -987,7 +977,6 @@ class BookingResource extends Resource
                 ]),
                 InfolistGroup::make()->columnSpan(['lg' => 1])->schema([
             InfolistSection::make('Ringkasan')
-                ->icon('heroicon-o-clipboard-document-check')
                 ->columns(1)
                 ->schema([
                     TextEntry::make('booking_number')->label('No. Booking'),
@@ -1011,20 +1000,19 @@ class BookingResource extends Resource
                     TextEntry::make('source')
                         ->label('Asal Booking')
                         ->formatStateUsing(fn (string $state) => match ($state) {
-                            'app'      => '📱 Mobile App',
-                            'whatsapp' => '💬 WhatsApp',
-                            'walk_in'  => '🚶 Walk-in',
+                            'app'      => 'Mobile App',
+                            'whatsapp' => 'WhatsApp',
+                            'walk_in'  => 'Walk-in',
                             default    => $state,
                         }),
                 ]),
 
             InfolistSection::make('Penugasan')
-                ->icon('heroicon-o-user-group')
                 ->columns(1)
                 ->schema([
                     TextEntry::make('store.name')->label('Toko/Workshop')->placeholder('—'),
-                    TextEntry::make('installers.name')->label('Installer Bertugas')->badge()->placeholder('Belum ditugaskan'),
-                    TextEntry::make('watchers.name')->label('Direksi Pemantau')->badge()->placeholder('—'),
+                    TextEntry::make('installers.name')->label('Installer Bertugas')->badge()->color('gray')->placeholder('Belum ditugaskan'),
+                    TextEntry::make('watchers.name')->label('Direksi Pemantau')->badge()->color('gray')->placeholder('—'),
                 ]),
 
                 ]),
@@ -1125,6 +1113,10 @@ class BookingResource extends Resource
             ->columns([
                 Tables\Columns\TextColumn::make('booking_number')
                     ->label('No. Booking')
+                    ->fontFamily('mono')
+                    ->size('sm')
+                    ->color('gray')
+                    ->copyable()
                     ->searchable()
                     ->sortable(),
 
@@ -1143,11 +1135,19 @@ class BookingResource extends Resource
                     ),
 
                 Tables\Columns\TextColumn::make('vehicle_plate')
-                    ->label('Plat')
+                    ->label('Kendaraan')
+                    ->fontFamily('mono')
+                    ->weight('medium')
                     ->placeholder('—')
                     ->searchable()
                     ->description(fn (Booking $record) => trim(implode(' ', array_filter([$record->vehicle_brand, $record->vehicle_model]))) ?: null)
                     ->toggleable(),
+
+                Tables\Columns\TextColumn::make('service_type')
+                    ->label('Layanan')
+                    ->wrap()
+                    ->limit(40)
+                    ->tooltip(fn (Booking $record) => $record->service_type),
 
                 Tables\Columns\TextColumn::make('phone_number')
                     ->label('No. Telepon')
@@ -1175,13 +1175,9 @@ class BookingResource extends Resource
                 Tables\Columns\TextColumn::make('installers.name')
                     ->label('Installer')
                     ->badge()
+                    ->color('gray')
                     ->placeholder('Belum ditugaskan')
                     ->toggleable(),
-
-                Tables\Columns\TextColumn::make('service_type')
-                    ->label('Layanan')
-                    ->wrap()
-                    ->limit(40),
 
                 // Kolom baru (diminta 2026-09-08) -- ditaruh
                 // toggleable+default hidden, tabel booking sudah cukup
@@ -1296,10 +1292,6 @@ class BookingResource extends Resource
                     ->relationship('store', 'name')
                     ->visible(fn () => auth()->user()?->isFullAccess()),
 
-                // Bawaan "Aktif": pending/confirmed APAPUN tanggalnya (pending
-                // lewat tanggal & job multi-hari yang mulai kemarin tidak boleh
-                // hilang dari daftar), ditambah yang selesai/batal yang
-                // tanggalnya hari ini atau mendatang.
                 Tables\Filters\SelectFilter::make('cancelled_by_type')
                     ->label('Dibatalkan oleh')
                     ->options([
@@ -1600,15 +1592,22 @@ class BookingResource extends Resource
                             || auth()->user()?->isStoreManager()
                             || (auth()->user()?->hasMenuAccess(static::class) && auth()->user()?->hasModuleAction(static::class, 'void', false))))
                     ->requiresConfirmation()
-                    ->modalHeading('Batalkan Booking?')
-                    ->modalDescription('Booking ini akan ditandai Dibatalkan. Ini tidak otomatis membatalkan assignment installer/direksi yang sudah tersimpan.')
+                    ->modalHeading(fn (Booking $record) => 'Batalkan booking ' . $record->booking_number . '?')
+                    ->modalDescription(fn (Booking $record) => 'Status menjadi Dibatalkan dan slot toko dilepas. DP yang sudah dibayar dikembalikan penuh, '
+                        . 'invoice booking ini otomatis di-Void, dan pelanggan diberi tahu beserta alasannya. '
+                        . 'Penugasan installer yang sudah tersimpan tidak ikut dibatalkan.')
+                    ->modalWidth('lg')
+                    ->modalSubmitActionLabel('Batalkan booking')
                     ->form([
                         Forms\Components\Textarea::make('reason')
-                            ->label(fn (Booking $record) => ($record->status === 'confirmed' ? 'Alasan' : 'Alasan (opsional)') . ' — dikirim ke pelanggan')
+                            ->label(fn (Booking $record) => $record->status === 'confirmed' ? 'Alasan pembatalan' : 'Alasan pembatalan (opsional)')
                             // Booking confirmed sudah memakai slot & kemungkinan DP
                             // -- alasan wajib (keputusan 2026-10-02).
                             ->required(fn (Booking $record) => $record->status === 'confirmed')
-                            ->maxLength(500),
+                            ->rows(3)
+                            ->maxLength(500)
+                            ->placeholder('Mis. pelanggan memindahkan unit ke bengkel lain')
+                            ->helperText('Alasan ini dikirim ke pelanggan.'),
                     ])
                     ->action(function (Booking $record, array $data) {
                         $alreadyFinalStatus = DB::transaction(function () use ($record, $data) {
@@ -1648,8 +1647,14 @@ class BookingResource extends Resource
                 // FK sungguhan), jadi hapus booking bisa menghilangkan
                 // jejak audit tanpa membatalkan saldo. Cuma super_admin/
                 // direksi yang boleh hapus booking.
+                \App\Support\ConfirmModal::delete(
                 Tables\Actions\DeleteAction::make()
                     ->visible(fn () => auth()->user()?->isFullAccess()),
+                'booking',
+                fn ($record) => $record->booking_number,
+                'Booking hilang dari daftar. Poin referral partner yang sudah masuk tidak ikut ditarik. Untuk membatalkan booking tanpa menghapusnya, pakai Batalkan.',
+                permanent: false,
+            )
                 ])->icon('heroicon-o-ellipsis-horizontal')->tooltip('Aksi lain'),
             ])
             // Booking yang perlu tindakan (menunggu lewat SLA 4 jam, atau dikonfirmasi lewat tanggal tapi belum dikerjakan) diberi garis merah
@@ -1755,8 +1760,8 @@ class BookingResource extends Resource
     }
 
     /**
-     * Pilihan "Bagian" di Varian Produk menurut jenis layanan: "Seluruh Bagian PPF" dan panel PPF (panel hanya untuk Eksterior Part),
-     * serta "Seluruh Kaca" dan bagian kaca Window Film. Kosong berarti tidak dipakai (tanpa PPF dan Window Film).
+     * Pilihan "Bagian" di Varian Produk menurut jenis layanan: "Full Body" dan panel PPF (panel hanya untuk Eksterior Part),
+     * serta bagian kaca Window Film satu per satu. Kosong berarti tidak dipakai (tanpa PPF dan Window Film).
      *
      * @param  array<int, string>  $services
      * @return array<string, array<string, string>|string>
@@ -1766,7 +1771,7 @@ class BookingResource extends Resource
         $options = [];
 
         if (in_array('ppf', $services, true)) {
-            // "Seluruh Bagian PPF" selalu ada (untuk varian yang dipakai di semua bagian); panel satu per satu hanya untuk Eksterior Part,
+            // "Full Body" selalu ada (untuk varian yang dipakai di semua bagian); panel satu per satu hanya untuk Eksterior Part,
             // dan "Interior" bila pemasangan Interior ikut dipilih (varian produk untuk paket interior).
             $labels = [Booking::PPF_ALL];
 
@@ -1782,7 +1787,7 @@ class BookingResource extends Resource
         }
 
         if (in_array('kaca_film', $services, true)) {
-            $labels = [Booking::WF_ALL, ...Booking::WF_AREAS];
+            $labels = Booking::WF_AREAS;
             $options['Window Film'] = array_combine($labels, $labels);
         }
 
@@ -1868,7 +1873,7 @@ class BookingResource extends Resource
     /** Jenis produk yang cocok untuk sebuah bagian (panel PPF atau bagian kaca). */
     public static function productTypeForPart(string $position): string
     {
-        return in_array($position, [...Booking::WF_AREAS, Booking::WF_ALL], true) ? 'window_film' : 'ppf';
+        return in_array($position, Booking::WF_AREAS, true) ? 'window_film' : 'ppf';
     }
 
     /** Teks service_type dari pilihan jenis layanan: label dipisah koma, urutan tetap (sama dengan aplikasi pelanggan). */

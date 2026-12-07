@@ -18,6 +18,12 @@ class EditSpk extends EditRecord
     // Tombol Simpan dan Batal menempel di bawah layar saat form digulir.
     public static bool $formActionsAreSticky = true;
 
+    // Judul = nomor SPK, bukan "Ubah/Lihat SPK" yang mengulang breadcrumb.
+    public function getTitle(): string
+    {
+        return $this->record->spk_number ?: parent::getTitle();
+    }
+
     /** Konteks di bawah judul: siapa, kendaraan apa, dan di toko mana. */
     public function getSubheading(): ?string
     {
@@ -51,7 +57,12 @@ class EditSpk extends EditRecord
                     return response()->streamDownload(fn () => print($pdf->output()), $filename);
                 }),
 
-            Actions\DeleteAction::make(),
+            \App\Support\ConfirmModal::delete(
+                Actions\DeleteAction::make(),
+                'SPK',
+                fn ($record) => $record->spk_number,
+                'Checklist, tanda kerusakan, dan daftar installer di SPK ini ikut terhapus. Booking dan memo barang yang pernah dibuat dari SPK ini tetap ada.',
+            ),
         ];
     }
 

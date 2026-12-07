@@ -10,7 +10,7 @@
 <style>
     .fi-topbar {
         --tb-surface: #fff;
-        --tb-line: rgba(var(--gray-200), .7);
+        --tb-line: rgba(var(--gray-200), .8);
         --tb-muted: rgb(var(--gray-500));
         --tb-text: rgb(var(--gray-700));
         --tb-hover: rgba(var(--gray-100), .9);
@@ -57,7 +57,18 @@
 
     /* Sisi kanan (pencarian, notifikasi, persetujuan, avatar): tombol ikon 36px seragam. Jarak cukup lebar supaya lencana angka tidak
        menimpa tombol di sebelahnya. */
-    .fi-topbar nav > div:last-of-type { gap: .75rem; }
+    .fi-topbar nav > div:last-of-type {
+        margin-inline-start: auto; gap: 1.25rem; padding-inline-start: 1.25rem; border-inline-start: 1px solid var(--tb-line);
+    }
+    /* Jarak antar ikon dibuat sama (20px dari tepi ke tepi): pembungkus tombol notifikasi lebih sempit dari tombolnya sehingga jarak bawaan
+       gap hanya menyisakan 6px; selisihnya ditambal lewat margin. */
+    .fi-topbar nav > div:last-of-type > div.flex .fi-icon-btn { margin-inline-end: .5rem; }
+    .fi-topbar nav > div:last-of-type > .fi-user-menu { margin-inline-start: .5rem; }
+    /* Fokus keyboard: cincin primer tipis yang jelas di semua tombol bilah atas. */
+    .fi-topbar .fi-topbar-item-button:focus-visible,
+    .fi-topbar .fi-icon-btn:focus-visible {
+        outline: 2px solid rgba(var(--primary-500), .55); outline-offset: 1px;
+    }
     .fi-topbar .fi-icon-btn { width: 2.25rem; height: 2.25rem; border-radius: .625rem; color: var(--tb-muted); }
     /* Lencana angka: dipasang di sudut kanan atas tombol (bawaan Filament memusatkannya di tepi kanan, sehingga masuk ke tombol sebelah). */
     .fi-topbar .fi-icon-btn-badge-ctn {
@@ -69,13 +80,25 @@
 
     /* Panel dropdown (menu grup, notifikasi, akun): garis halus, sudut 0.875rem, bayangan tipis, item lebih lega. */
     .fi-dropdown-panel {
-        border: 1px solid var(--tb-line, rgba(var(--gray-200), .7)); border-radius: .875rem;
+        border: 1px solid var(--tb-line, rgba(var(--gray-200), .8)); border-radius: .875rem;
         box-shadow: 0 10px 28px -10px rgba(var(--gray-950), .18); --tw-ring-shadow: 0 0 #0000; --tw-ring-color: transparent;
         padding: .25rem;
     }
     .dark .fi-dropdown-panel { border-color: rgba(255, 255, 255, .08); box-shadow: 0 12px 32px -10px rgba(0, 0, 0, .6); }
     .fi-dropdown-list-item { border-radius: .5rem; }
     .fi-dropdown-list-item-label { font-size: .8125rem; font-weight: 500; }
+    /* Menu avatar: item lebih lega, ikon redup (aksen hanya saat disorot), pembatas antar kelompok, tombol keluar memakai warna bahaya. */
+    .fi-dropdown-panel .fi-dropdown-list { padding: .125rem; }
+    .fi-dropdown-panel .fi-dropdown-list-item { padding: .5rem .75rem; gap: .75rem; }
+    .fi-dropdown-panel .fi-dropdown-list-item-icon { width: 1.125rem; height: 1.125rem; }
+    .fi-dropdown-panel > .fi-dropdown-list + .fi-dropdown-list { border-top: 1px solid var(--tb-line, rgba(var(--gray-200), .8)); margin-top: .25rem; padding-top: .375rem; }
+
+    /* Layar sedang (laptop kecil, 1024-1239px): ikon menu disembunyikan dan jarak dirapatkan supaya sembilan menu muat tanpa terpotong. */
+    @media (min-width: 1024px) and (max-width: 1239px) {
+        .fi-topbar-item-icon { display: none; }
+        .fi-topbar-item-button { padding: .375rem .5rem; }
+        .fi-topbar nav > div:last-of-type { padding-inline-start: .75rem; gap: 1rem; }
+    }
 
     /* Menu samping menempel lebih dekat karena bilah atas kini 56px (sebelumnya 64px). */
     @media (min-width: 768px) {

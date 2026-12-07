@@ -1194,7 +1194,7 @@ class BookingController extends Controller
         // tetap muncul apa adanya (roster ini optional). Lihat audit
         // modul Teknisi 2026-08-27.
         $installers = User::where('store_id', $booking->store_id)
-            ->whereHas('roles', fn ($q) => $q->where('name', 'installer'))
+            ->whereHas('roles', fn ($q) => $q->whereIn('name', ['installer', 'installer_leader']))
             ->with('technician:id,user_id,level,status')
             ->orderBy('name')
             ->get(['id', 'name'])
@@ -1257,7 +1257,7 @@ class BookingController extends Controller
         // 2026-08-27.
         $validCount = User::whereIn('id', $installerIds)
             ->where('store_id', $booking->store_id)
-            ->whereHas('roles', fn ($q) => $q->where('name', 'installer'))
+            ->whereHas('roles', fn ($q) => $q->whereIn('name', ['installer', 'installer_leader']))
             ->whereDoesntHave('technician', fn ($q) => $q->whereIn('status', ['pending_review', 'inactive']))
             ->count();
 

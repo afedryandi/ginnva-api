@@ -72,10 +72,9 @@ class FailurePartRuleResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->columns(1)->schema([
+        return $form->columns(1)->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Bagian kendaraan')
                 ->description('Bagian yang boleh diajukan installer saat gagal pasang. Bagian yang tidak ada di daftar ini tidak bisa diajukan (mis. spion).')
-                ->icon('heroicon-o-exclamation-triangle')
                 ->columns(['default' => 1, 'md' => 2])
                 ->schema([
                     Forms\Components\TextInput::make('part')
@@ -92,9 +91,11 @@ class FailurePartRuleResource extends Resource
                         ->native(false),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Aturan')
-                ->icon('heroicon-o-adjustments-horizontal')
-                ->columns(['default' => 1, 'md' => 2])
+                ->description('Menentukan alur pengajuan bagian ini.')
+                ->extraAttributes(['class' => 'qt-aside'])
+                ->columns(1)
                 ->schema([
                     Forms\Components\Toggle::make('requires_approval')
                         ->label('Perlu Persetujuan')
@@ -106,7 +107,7 @@ class FailurePartRuleResource extends Resource
                         ->default(true)
                         ->helperText('Matikan supaya bagian ini tidak bisa diajukan lagi tanpa menghapus riwayatnya.'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table
@@ -115,9 +116,8 @@ class FailurePartRuleResource extends Resource
             ->defaultSort('sort_order')
             ->emptyStateHeading('Belum ada aturan bagian')
             ->emptyStateDescription('Tambahkan bagian kendaraan yang boleh diajukan sebagai gagal pasang.')
-            ->emptyStateIcon('heroicon-o-exclamation-triangle')
             ->columns([
-                Tables\Columns\TextColumn::make('part')->label('Bagian')->weight('semibold')->searchable(),
+                Tables\Columns\TextColumn::make('part')->label('Bagian')->weight('medium')->searchable(),
                 Tables\Columns\TextColumn::make('product_type')
                     ->label('Jenis Produk')
                     ->badge()

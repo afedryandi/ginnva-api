@@ -62,7 +62,7 @@ class ServiceRatesRelationManager extends RelationManager
                     ->formatStateUsing(fn (string $state) => TechnicianServiceRate::SERVICE_TYPE_LABELS[$state] ?? $state)
                     ->badge(),
 
-                Tables\Columns\TextColumn::make('commission_amount')
+                Tables\Columns\TextColumn::make('commission_amount')->alignEnd()
                     ->label('Komisi per Pekerjaan')
                     ->money('IDR'),
             ])

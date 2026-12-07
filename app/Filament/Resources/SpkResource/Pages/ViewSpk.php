@@ -11,6 +11,12 @@ class ViewSpk extends ViewRecord
 {
     protected static string $resource = SpkResource::class;
 
+    // Judul = nomor SPK, bukan "Ubah/Lihat SPK" yang mengulang breadcrumb.
+    public function getTitle(): string
+    {
+        return $this->record->spk_number ?: parent::getTitle();
+    }
+
     /** Konteks di bawah judul: siapa, kendaraan apa, dan di toko mana. */
     public function getSubheading(): ?string
     {
@@ -41,16 +47,31 @@ class ViewSpk extends ViewRecord
 
                     return $booking !== null && in_array($booking->status, ['pending', 'confirmed'], true) && ! $booking->isLightOnly();
                 })
-                ->modalDescription(fn () => 'Booking ' . $this->record->booking?->booking_number . ' saat ini ' . $this->record->booking?->effective_duration_days . ' hari kerja. Pelanggan menerima pemberitahuan estimasi selesai yang baru.')
+                ->modalHeading(fn () => 'Atur lama pengerjaan ' . $this->record->spk_number)
+                ->modalDescription('Dipakai setelah kondisi kendaraan diperiksa. Pelanggan menerima estimasi selesai yang baru; hari tambahan yang bertabrakan dengan hari penuh toko perlu persetujuan store manager.')
+                ->modalWidth('lg')
+                ->modalSubmitActionLabel('Simpan lama pengerjaan')
                 ->fillForm(fn () => ['duration_days' => (int) $this->record->booking?->effective_duration_days])
-                ->form([
+                ->form(fn () => [
+                    \Filament\Forms\Components\Placeholder::make('current')
+                        ->label('Saat ini')
+                        ->content(function () {
+                            $b = $this->record->booking;
+                            $start = $b?->preferred_date?->locale('id')->translatedFormat('d M Y') ?? '—';
+
+                            return $b?->booking_number . ' · ' . $b?->effective_duration_days . ' hari kerja · mulai ' . $start;
+                        }),
                     \Filament\Forms\Components\TextInput::make('duration_days')
-                        ->label('Lama Pengerjaan (hari kerja)')
+                        ->label('Lama pengerjaan')
                         ->numeric()->integer()->required()
-                        ->minValue(1)->maxValue(\App\Services\BookingDurationService::MAX_DAYS),
+                        ->minValue(1)->maxValue(\App\Services\BookingDurationService::MAX_DAYS)
+                        ->suffix('hari kerja')
+                        ->extraInputAttributes(['class' => 'tabular-nums', 'style' => 'text-align:right']),
                     \Filament\Forms\Components\Textarea::make('reason')
-                        ->label('Alasan (opsional, ikut dikirim ke pelanggan)')
-                        ->rows(2)->maxLength(500),
+                        ->label('Alasan')
+                        ->rows(2)->maxLength(500)
+                        ->placeholder('Mis. ada goresan dalam yang perlu dipoles dulu')
+                        ->helperText('Opsional. Kalau diisi, ikut dikirim ke pelanggan.'),
                 ])
                 ->action(function (array $data) {
                     try {

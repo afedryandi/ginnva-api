@@ -11,6 +11,18 @@ class ViewWarranty extends ViewRecord
 {
     protected static string $resource = WarrantyResource::class;
 
+    public function getTitle(): string
+    {
+        return $this->getRecord()->warranty_code ?: 'Garansi baru';
+    }
+
+    public function getSubheading(): ?string
+    {
+        $r = $this->getRecord();
+
+        return collect([$r->display_customer_name, $r->car_plate, $r->store?->name])->reject(fn ($v) => blank($v) || in_array(trim((string) $v), ['-', '—'], true))->implode(' · ');
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -40,67 +52,14 @@ class ViewWarranty extends ViewRecord
                     $this->refreshFormData(['review_status', 'reviewed_at', 'rejection_reason']);
                 }),
 
-            // Gap "revoke/void" diperbaiki 2026-09-25 (audit Garansi) --
-            // lihat WarrantyResource::performRevoke().
-            Actions\Action::make('revoke')
-                ->label('Batalkan Garansi')
-                ->icon('heroicon-o-no-symbol')
-                ->color('danger')
-                ->visible(fn () => auth()->user()?->isFullAccess()
-                    && $this->record->review_status === 'approved'
-                    && $this->record->status !== 'revoked')
-                ->form([
-                    Forms\Components\Textarea::make('revoke_reason')
-                        ->label('Alasan Pembatalan')
-                        ->required(),
-                ])
-                ->requiresConfirmation()
-                ->modalDescription('Garansi yang dibatalkan TIDAK bisa diaktifkan lagi lewat aksi ini — riwayatnya tetap tersimpan (beda dari Delete). Yakin lanjutkan?')
+            Actions\ActionGroup::make([
+            WarrantyResource::configureRevokeAction(Actions\Action::make('revoke')->record($this->record))
                 ->action(function (array $data) {
                     WarrantyResource::performRevoke($this->record, $data['revoke_reason']);
                     $this->refreshFormData(['status', 'revoke_reason', 'revoked_at']);
                 }),
 
-            // Gap "transfer ke pemilik baru" diperbaiki 2026-09-25 (audit
-            // Garansi) -- lihat WarrantyResource::performOwnershipTransfer().
-            Actions\Action::make('transfer_ownership')
-                ->label('Transfer Kepemilikan')
-                ->icon('heroicon-o-arrow-path-rounded-square')
-                ->color('gray')
-                ->visible(fn () => auth()->user()?->isFullAccess()
-                    && $this->record->review_status === 'approved'
-                    && $this->record->status !== 'revoked')
-                ->form(fn () => [
-                    Forms\Components\Placeholder::make('current_owner_info')
-                        ->label('Pemilik Saat Ini')
-                        ->content($this->record->display_customer_name . ($this->record->display_phone_number !== '—' ? " ({$this->record->display_phone_number})" : '')),
-
-                    Forms\Components\TextInput::make('new_customer_name')
-                        ->label('Nama Pemilik Baru')
-                        ->required()
-                        ->maxLength(255),
-
-                    Forms\Components\TextInput::make('new_phone_number')
-                        ->label('No. Telepon Pemilik Baru')
-                        ->tel()
-                        ->maxLength(255),
-
-                    Forms\Components\Select::make('new_customer_id')
-                        ->label('Akun Pelanggan Baru (opsional)')
-                        ->placeholder('Pilih kalau pemilik baru sudah punya akun app')
-                        ->options(fn () => \App\Models\Customer::orderBy('name')
-                            ->get()
-                            ->mapWithKeys(fn ($c) => [$c->id => trim(($c->name ?? 'Tanpa Nama') . ' — ' . $c->email)])
-                        )
-                        ->searchable()
-                        ->helperText('Kalau diisi, garansi ini akan otomatis muncul di "Garansi Saya" akun itu.'),
-
-                    Forms\Components\Textarea::make('note')
-                        ->label('Catatan (opsional)')
-                        ->placeholder('Contoh: bukti jual-beli kwitansi No. 123'),
-                ])
-                ->requiresConfirmation()
-                ->modalDescription('Kepemilikan garansi akan dipindahkan dari pemilik saat ini ke pemilik baru. Riwayat pemilik lama tetap tersimpan.')
+            WarrantyResource::configureTransferAction(Actions\Action::make('transfer_ownership')->record($this->record))
                 ->action(function (array $data) {
                     WarrantyResource::performOwnershipTransfer($this->record, $data);
                     $this->refreshFormData(['customer_id', 'customer_name', 'phone_number']);
@@ -170,25 +129,12 @@ class ViewWarranty extends ViewRecord
                     $this->refreshFormData(['maintenance_quota']);
                 }),
 
-            Actions\Action::make('extend')
-                ->label('Perpanjang Garansi')
-                ->icon('heroicon-o-calendar-days')
-                ->color('info')
-                ->visible(fn () => auth()->user()?->isFullAccess()
-                    && $this->record->review_status === 'approved')
-                ->form([
-                    Forms\Components\Select::make('years')
-                        ->label('Perpanjang')
-                        ->options([
-                            1 => '+ 1 Tahun',
-                            2 => '+ 2 Tahun',
-                        ])
-                        ->required(),
-                ])
+            WarrantyResource::configureExtendAction(Actions\Action::make('extend')->record($this->record))
                 ->action(function (array $data) {
                     WarrantyResource::performExtend($this->record, (int) $data['years']);
                     $this->refreshFormData(['expiry_date', 'extension_years']);
                 }),
+            ])->label('Tindakan lain')->icon('heroicon-m-ellipsis-vertical')->button()->color('gray'),
 
             Actions\EditAction::make(),
             Actions\DeleteAction::make()

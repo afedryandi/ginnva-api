@@ -95,7 +95,7 @@ class ProductInquiryResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Data Inquiry')
                 ->columns(2)
                 ->schema([
@@ -182,10 +182,11 @@ class ProductInquiryResource extends Resource
                         ->columnSpanFull(),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Sumber Lead')
                 ->description('Dari mana lead ini datang (otomatis dari situs/aplikasi; lead manual hanya punya kanal).')
                 ->visible(fn (string $operation) => $operation === 'edit')
-                ->columns(2)
+                ->columns(1)
                 ->schema([
                     Forms\Components\Placeholder::make('channel_label')->label('Kanal')
                         ->content(fn (?\App\Models\ProductInquiry $record) => \App\Support\LeadAttribution::CHANNELS[$record?->channel] ?? 'Tidak tercatat'),
@@ -195,7 +196,7 @@ class ProductInquiryResource extends Resource
                     Forms\Components\Placeholder::make('landing_label')->label('Halaman asal')->content(fn (?\App\Models\ProductInquiry $record) => $record?->landing_path ?: '—'),
                     Forms\Components\Placeholder::make('referrer_label')->label('Perujuk')->content(fn (?\App\Models\ProductInquiry $record) => $record?->referrer ?: '—'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table

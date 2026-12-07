@@ -899,7 +899,7 @@ class SpkController extends Controller
         $storeId = $user->isFullAccess() && $request->filled('store_id') ? (int) $request->input('store_id') : $user->store_id;
 
         $installers = User::where('store_id', $storeId)
-            ->whereHas('roles', fn ($q) => $q->where('name', 'installer'))
+            ->whereHas('roles', fn ($q) => $q->whereIn('name', ['installer', 'installer_leader']))
             ->whereDoesntHave('technician', fn ($q) => $q->whereIn('status', ['pending_review', 'inactive']))
             ->orderBy('name')
             ->get(['id', 'name']);
@@ -923,7 +923,7 @@ class SpkController extends Controller
 
         $valid = User::whereIn('id', $ids)
             ->where('store_id', $storeId)
-            ->whereHas('roles', fn ($q) => $q->where('name', 'installer'))
+            ->whereHas('roles', fn ($q) => $q->whereIn('name', ['installer', 'installer_leader']))
             ->whereDoesntHave('technician', fn ($q) => $q->whereIn('status', ['pending_review', 'inactive']))
             ->count();
 

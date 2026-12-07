@@ -110,14 +110,20 @@ class MasterDataCenterTest extends TestCase
 
     public function test_unpriced_active_products_are_flagged(): void
     {
-        FilmProduct::create(['sku' => 'WF-1', 'name' => 'Tint A', 'product_type' => 'window_film', 'position' => 'front', 'base_price' => 0, 'is_active' => true]);
-        FilmProduct::create(['sku' => 'WF-2', 'name' => 'Tint B', 'product_type' => 'window_film', 'position' => 'front', 'base_price' => 150000, 'is_active' => true]);
-        FilmProduct::create(['sku' => 'WF-3', 'name' => 'Tint C', 'product_type' => 'window_film', 'position' => 'front', 'base_price' => 0, 'is_active' => false]);
+        FilmProduct::create(['sku' => 'WF-1', 'name' => 'Tint A', 'product_type' => 'ppf', 'position' => 'front', 'base_price' => 0, 'is_active' => true]);
+        FilmProduct::create(['sku' => 'WF-2', 'name' => 'Tint B', 'product_type' => 'ppf', 'position' => 'front', 'base_price' => 150000, 'is_active' => true]);
+        FilmProduct::create(['sku' => 'WF-3', 'name' => 'Tint C', 'product_type' => 'ppf', 'position' => 'front', 'base_price' => 0, 'is_active' => false]);
 
         $check = $this->check('product_unpriced');
 
         $this->assertSame(1, $check['count']);
         $this->assertSame(2, $check['total']);
+
+        // Kaca film tanpa harga tidak ditandai: harganya dihitung kalkulator Price List.
+        FilmProduct::create(['sku' => 'WF-4', 'name' => 'Tint D', 'product_type' => 'window_film', 'position' => 'front', 'base_price' => 0, 'is_active' => true]);
+        $check = $this->check('product_unpriced');
+        $this->assertSame(1, $check['count']);
+        $this->assertSame(3, $check['total']);
     }
 
     public function test_the_page_renders_for_full_access_and_staff_but_it_is_read_only(): void

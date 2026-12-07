@@ -61,7 +61,7 @@ class SafetyIncidentResource extends Resource
     {
         $isFull = auth()->user()?->isFullAccess() ?? false;
 
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Kejadian')->columns(2)->schema([
                 Forms\Components\Select::make('store_id')
                     ->label('Toko')
@@ -78,12 +78,13 @@ class SafetyIncidentResource extends Resource
                 Forms\Components\Textarea::make('description')->label('Apa yang terjadi')->required()->rows(3)->columnSpanFull(),
                 Forms\Components\Textarea::make('immediate_action')->label('Tindakan saat itu')->rows(2)->columnSpanFull(),
             ]),
+        ], [
             Forms\Components\Section::make('Penyebab & tindak lanjut')->columns(1)->schema([
                 Forms\Components\Textarea::make('root_cause')->label('Penyebab')->rows(2),
                 Forms\Components\Textarea::make('follow_up')->label('Tindak lanjut/pencegahan')->rows(2)
                     ->helperText('Wajib diisi sebelum kejadian bisa ditutup. Untuk kejadian cedera, cek kewajiban pelaporan ke BPJS Ketenagakerjaan.'),
             ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table

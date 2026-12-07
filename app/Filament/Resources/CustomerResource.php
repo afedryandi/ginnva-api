@@ -331,7 +331,7 @@ class CustomerResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Data Akun')
                 ->columns(2)
                 ->schema([
@@ -376,8 +376,9 @@ class CustomerResource extends Resource
                         ->content(fn (?Customer $record) => $record?->address ?: '—'),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Referral')
-                ->columns(2)
+                ->columns(1)
                 ->schema([
                     Forms\Components\Placeholder::make('referral_code')
                         ->label('Kode Referral Miliknya')
@@ -405,7 +406,7 @@ class CustomerResource extends Resource
                             return new HtmlString($names->map(fn ($n) => e($n))->implode('<br>'));
                         }),
                 ]),
-        ]);
+        ]));
     }
 
     /**

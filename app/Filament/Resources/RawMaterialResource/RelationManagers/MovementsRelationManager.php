@@ -43,7 +43,7 @@ class MovementsRelationManager extends RelationManager
                         default => $state,
                     }),
 
-                Tables\Columns\TextColumn::make('quantity')
+                Tables\Columns\TextColumn::make('quantity')->alignEnd()
                     ->label('Jumlah')
                     // Satuan dari owner record (RawMaterial induk), bukan
                     // $record->rawMaterial->unit — semua baris di tabel
@@ -51,7 +51,7 @@ class MovementsRelationManager extends RelationManager
                     // bikin N+1 tanpa guna (sama fix seperti BatchesRelationManager).
                     ->formatStateUsing(fn ($state, $record) => ($state > 0 && $record->type === 'adjustment' ? '+' : '') . number_format((float) $state, 2) . ' ' . $this->getOwnerRecord()->unit),
 
-                Tables\Columns\TextColumn::make('unit_cost')
+                Tables\Columns\TextColumn::make('unit_cost')->alignEnd()
                     ->label('Harga/Satuan')
                     ->money('IDR')
                     ->placeholder('—')

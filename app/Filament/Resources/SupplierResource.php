@@ -88,7 +88,7 @@ class SupplierResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Identitas')->columns(2)->schema([
                 Forms\Components\TextInput::make('name')->label('Nama Supplier')->required()->maxLength(255)
                     ->unique(ignoreRecord: true)
@@ -135,6 +135,7 @@ class SupplierResource extends Resource
                     Forms\Components\TextInput::make('bank_account_number')->label('No. Rekening')->maxLength(50),
                     Forms\Components\TextInput::make('bank_account_name')->label('Atas Nama')->maxLength(255),
                 ]),
+        ], [
             Forms\Components\Section::make('Dipasok untuk')
                 ->visible(fn (?Supplier $record) => $record !== null)
                 ->schema([
@@ -147,7 +148,7 @@ class SupplierResource extends Resource
                     ->helperText('Supplier nonaktif tidak muncul di pilihan baru, riwayat tetap utuh.'),
                 Forms\Components\Textarea::make('notes')->label('Catatan')->rows(2),
             ]),
-        ]);
+        ]));
     }
 
     /** Bahan Baku dan Barang Habis Pakai yang menjadikan supplier ini Pemasok Utama (maksimal 20 nama per jenis). */

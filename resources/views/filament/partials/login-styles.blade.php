@@ -4,8 +4,8 @@
     (.fi-simple-layout dan turunannya) yang hanya dipakai halaman masuk/daftar, jadi halaman panel lain tidak terpengaruh. Memakai variabel warna
     Filament (--gray-*, --primary-*) agar ikut warna primer perusahaan dan mode gelap (.dark).
 
-    Ringkasnya: kanvas abu-abu sangat muda dengan sorotan primer samar di atas; kartu putih bersudut 1rem bergaris tipis tanpa bayangan tebal;
-    logo di tengah dan judul kecil; isian 44px dengan cincin fokus primer lembut; tombol masuk selebar kartu; catatan kaki redup.
+    Ringkasnya: kanvas abu-abu polos (tanpa sorotan atau gradien); kartu putih bersudut 1rem bergaris tipis tanpa bayangan; logo, judul, dan
+    keterangan rata kiri sejajar dengan label isian; isian 44px dengan cincin fokus primer lembut; tombol masuk selebar kartu; catatan kaki redup.
 --}}
 <style>
     .fi-simple-layout {
@@ -14,10 +14,7 @@
         --lg-line: rgba(var(--gray-200), .7);
         --lg-title: rgb(var(--gray-900));
         --lg-muted: rgb(var(--gray-500));
-        --lg-glow: rgba(var(--primary-500), .07);
-        background:
-            radial-gradient(60rem 24rem at 50% -8rem, var(--lg-glow), transparent 70%),
-            var(--lg-canvas);
+        background: var(--lg-canvas);
         font-variant-numeric: tabular-nums;
     }
     .dark .fi-simple-layout {
@@ -26,32 +23,31 @@
         --lg-line: rgba(255, 255, 255, .08);
         --lg-title: rgb(var(--gray-50));
         --lg-muted: rgb(var(--gray-400));
-        --lg-glow: rgba(var(--primary-500), .12);
     }
 
     /* Kartu masuk: lebar nyaman, tanpa bayangan tebal. */
     .fi-simple-layout .fi-simple-main {
         width: 100%;
-        max-width: 26rem;
-        padding: 2rem 1.75rem;
+        max-width: 27rem;
+        padding: 2.5rem 2.25rem;
         background: var(--lg-surface);
         border: 1px solid var(--lg-line);
         border-radius: 1rem;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+        box-shadow: none;
         --tw-ring-shadow: 0 0 #0000;
         --tw-ring-color: transparent;
         --tw-shadow: 0 0 #0000;
     }
     @media (max-width: 480px) {
-        .fi-simple-layout .fi-simple-main { padding: 1.5rem 1.25rem; border-radius: .875rem; }
+        .fi-simple-layout .fi-simple-main { padding: 1.75rem 1.25rem; border-radius: .875rem; }
     }
 
-    /* Kepala: logo, judul, dan keterangan rapat dan di tengah. */
-    .fi-simple-layout .fi-simple-header { margin-bottom: 1.5rem; row-gap: .375rem; }
-    .fi-simple-layout .fi-simple-header .fi-logo { height: 2.5rem; margin-bottom: .75rem; }
+    /* Kepala: logo, judul, dan keterangan rata kiri (bawaan Filament di tengah) supaya sejajar dengan label isian di bawahnya. */
+    .fi-simple-layout .fi-simple-header { margin-bottom: 2rem; row-gap: .375rem; align-items: flex-start; text-align: start; }
+    .fi-simple-layout .fi-simple-header .fi-logo { height: 2.5rem; margin-bottom: 1.25rem; }
     .fi-simple-layout .fi-simple-header-heading {
-        font-size: 1.25rem;
-        line-height: 1.75rem;
+        font-size: 1.5rem;
+        line-height: 2rem;
         font-weight: 650;
         letter-spacing: -.01em;
         color: var(--lg-title);
@@ -94,5 +90,5 @@
     .fi-simple-layout .fi-link { font-size: .8125rem; }
 
     /* Catatan kaki redup di bawah formulir. */
-    .fi-simple-layout .lg-foot { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--lg-line); font-size: .75rem; color: var(--lg-muted); text-align: center; }
+    .fi-simple-layout .lg-foot { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--lg-line); font-size: .75rem; color: var(--lg-muted); text-align: start; }
 </style>

@@ -156,12 +156,12 @@ class SpendPromoResource extends Resource
                     ->searchable()
                     ->weight('semibold'),
 
-                Tables\Columns\TextColumn::make('min_purchase_amount')
+                Tables\Columns\TextColumn::make('min_purchase_amount')->alignEnd()
                     ->label('Min. Pembelian')
                     ->money('IDR')
                     ->sortable(),
 
-                Tables\Columns\TextColumn::make('discount_amount')
+                Tables\Columns\TextColumn::make('discount_amount')->alignEnd()
                     ->label('Potongan')
                     ->money('IDR')
                     ->sortable(),

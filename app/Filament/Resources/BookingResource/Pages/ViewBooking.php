@@ -14,6 +14,12 @@ class ViewBooking extends ViewRecord
 
     protected static string $resource = BookingResource::class;
 
+    // Judul = nomor booking (sama dengan halaman Ubah), bukan "Lihat Booking" yang mengulang breadcrumb.
+    public function getTitle(): string
+    {
+        return $this->record->booking_number ?: parent::getTitle();
+    }
+
     /** Ringkas siapa dan kendaraan apa di bawah judul, supaya konteks langsung terbaca tanpa menggulir. */
     public function getSubheading(): ?string
     {
@@ -52,8 +58,14 @@ class ViewBooking extends ViewRecord
             ...$this->cancellationRequestActions(),
 
             Actions\EditAction::make(),
-            Actions\DeleteAction::make()
-                ->visible(fn () => auth()->user()?->isFullAccess() ?? false),
+            \App\Support\ConfirmModal::delete(
+                Actions\DeleteAction::make()
+                    ->visible(fn () => auth()->user()?->isFullAccess() ?? false),
+                'booking',
+                fn ($record) => $record->booking_number,
+                'Booking hilang dari daftar. Poin referral partner yang sudah masuk tidak ikut ditarik. Untuk membatalkan booking tanpa menghapusnya, pakai Batalkan.',
+                permanent: false,
+            )
         ];
     }
 }

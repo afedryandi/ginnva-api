@@ -66,17 +66,11 @@ class SpkResource extends Resource
     }
 
     /**
-     * hasModuleAction(..., false) (audit Majoo f64, 2026-09-23) —
-     * default FALSE (tetap ketat spt sebelumnya, isFullAccess()-only).
+     * Data lembar penerimaan tidak bisa diubah dari aplikasi; koreksi hanya lewat panel oleh akun akses penuh (keputusan pemilik 2026-12-05).
      */
     public static function canEdit($record): bool
     {
-        if (static::appOnly() && ! (auth()->user()?->isFullAccess() ?? false)) {
-            return false;
-        }
-
-        return static::canViewAny()
-            && (auth()->user()?->hasModuleAction(static::class, 'update', true) ?? false);
+        return static::canViewAny() && (auth()->user()?->isFullAccess() ?? false);
     }
 
     public static function canDelete($record): bool
@@ -133,7 +127,22 @@ class SpkResource extends Resource
                 ->schema([
                     Forms\Components\Group::make()
                         ->columnSpan(['lg' => 2])
-                        ->schema(static::informationTabSchema()),
+                        ->schema([
+                            ...static::informationTabSchema(),
+
+                            // Di kolom kiri bersama data kendaraan (sebelumnya selebar layar di bawah dua kolom, merusak tata letak 2:1).
+                            Forms\Components\Section::make('Kondisi Kendaraan')
+                                ->description('Titik kerusakan ditandai dari aplikasi karyawan.')
+                                ->visible(fn (?Spk $record) => $record !== null)
+                                ->schema([
+                                    Forms\Components\ViewField::make('damage_diagram')
+                                        ->label('')
+                                        ->view('filament.spk.damage-diagram')
+                                        ->viewData(fn (?Spk $record) => ['record' => $record]),
+
+                                    static::damageMarksPlaceholder(),
+                                ]),
+                        ]),
 
                     Forms\Components\Group::make()
                         ->columnSpan(['lg' => 1])
@@ -141,7 +150,6 @@ class SpkResource extends Resource
                             ...static::checklistTabSchema(),
 
                             Forms\Components\Section::make('Catatan')
-                                ->icon('heroicon-o-pencil-square')
                                 ->schema([
                                     Forms\Components\Textarea::make('notes')
                                         ->hiddenLabel()
@@ -149,20 +157,6 @@ class SpkResource extends Resource
                                         ->rows(4),
                                 ]),
                         ]),
-                ]),
-
-            Forms\Components\Section::make('Kondisi Kendaraan')
-                ->icon('heroicon-o-exclamation-triangle')
-                ->description('Titik kerusakan ditandai dari aplikasi karyawan.')
-                ->visible(fn (?Spk $record) => $record !== null)
-                ->columnSpanFull()
-                ->schema([
-                    Forms\Components\ViewField::make('damage_diagram')
-                        ->label('')
-                        ->view('filament.spk.damage-diagram')
-                        ->viewData(fn (?Spk $record) => ['record' => $record]),
-
-                    static::damageMarksPlaceholder(),
                 ]),
         ]);
     }
@@ -203,22 +197,13 @@ class SpkResource extends Resource
         return [
             Forms\Components\Section::make('Informasi SPK')
                 ->description('Toko, booking asal, dan jam kendaraan masuk dan keluar. Nomor SPK dibuat otomatis.')
-                ->icon('heroicon-o-clipboard-document-check')
                 ->columns(2)
                 ->schema([
-                    Forms\Components\Select::make('store_id')
-                        ->label('Toko')
-                        ->relationship('store', 'name')
-                        ->default(fn () => auth()->user()?->store_id)
-                        ->disabled(fn () => ! (auth()->user()?->isFullAccess() ?? false))
-                        ->dehydrated()
-                        ->required(),
-
                     Forms\Components\Select::make('booking_id')
                         ->label('Booking')
+                        ->columnSpanFull()
                         // Rombakan alur (Fase 0): bila diwajibkan, SPK baru harus terikat booking. Pelanggan dan kendaraan mengikuti booking.
                         ->required(fn (string $operation) => $operation === 'create' && (bool) config('features.booking_required_for_spk_memo'))
-                        ->helperText('Pelanggan dan kendaraan SPK mengikuti booking ini; koreksi dilakukan di booking.')
                         // BUG DIPERBAIKI 2026-09-25 (audit SPK): SEBELUMNYA
                         // field ini TIDAK PERNAH dikunci saat edit, beda
                         // dari store_id di atas yang sudah benar. Padahal
@@ -256,17 +241,25 @@ class SpkResource extends Resource
                                 ->action(fn (Forms\Set $set, Forms\Get $get) => static::pullFromBooking($set, $get, $get('booking_id'))),
                         )
                         ->live()
-                        ->helperText('Boleh dikosongkan (SPK manual) dan ditautkan ke booking belakangan. Cuma booking berstatus "Dikonfirmasi" yang belum punya SPK.'),
+                        ->helperText('Pelanggan dan kendaraan mengikuti booking; koreksi di booking. Boleh kosong untuk SPK manual (bisa ditautkan belakangan). Hanya booking "Dikonfirmasi" yang belum punya SPK.'),
+
+                    Forms\Components\Select::make('store_id')
+                        ->label('Toko')
+                        ->relationship('store', 'name')
+                        ->default(fn () => auth()->user()?->store_id)
+                        ->disabled(fn () => ! (auth()->user()?->isFullAccess() ?? false))
+                        ->dehydrated()
+                        ->required(),
 
                     Forms\Components\Select::make('installers')
                         ->label('Installer')
                         ->relationship('installers', 'name', fn (Builder $query, Forms\Get $get) => $query
                             ->where('store_id', $get('store_id') ?: auth()->user()?->store_id)
-                            ->whereHas('roles', fn ($q) => $q->where('name', 'installer')))
+                            ->whereHas('roles', fn ($q) => $q->whereIn('name', ['installer', 'installer_leader'])))
                         ->multiple()
                         ->preload()
                         ->visible(fn (Forms\Get $get, ?Spk $record) => blank($get('booking_id')) && blank($record?->booking_id))
-                        ->helperText('Installer yang mengerjakan SPK manual ini; SPK-nya muncul di akun mereka. SPK berbooking memakai installer booking.'),
+                        ->helperText('SPK muncul di akun installer yang dipilih.'),
 
                     Forms\Components\DateTimePicker::make('checked_in_at')
                         ->label('Jam Masuk')
@@ -281,7 +274,6 @@ class SpkResource extends Resource
 
             Forms\Components\Section::make('Data Pelanggan')
                 ->description('Terisi dari booking, tetap bisa diubah.')
-                ->icon('heroicon-o-user')
                 ->columns(2)
                 ->schema([
                     Forms\Components\TextInput::make('customer_name')
@@ -301,7 +293,6 @@ class SpkResource extends Resource
 
             Forms\Components\Section::make('Data Kendaraan')
                 ->description('Identitas dan kondisi awal kendaraan saat masuk.')
-                ->icon('heroicon-o-truck')
                 ->columns(['default' => 1, 'sm' => 2])
                 ->schema([
                     Forms\Components\TextInput::make('vehicle_plate')
@@ -360,7 +351,6 @@ class SpkResource extends Resource
         return [
             Forms\Components\Section::make('Uraian Pekerjaan')
                 ->description('Pekerjaan yang dikerjakan. Untuk SPK dari booking, otomatis mengikuti layanan di booking dan tidak bisa diubah di sini.')
-                ->icon('heroicon-o-wrench-screwdriver')
                 ->schema([
                     static::checklistRepeater('pekerjaan', '')
                         ->disabled(fn (Forms\Get $get, ?Spk $record) => filled($get('booking_id')) || filled($record?->booking_id))
@@ -369,13 +359,11 @@ class SpkResource extends Resource
 
             Forms\Components\Section::make('Extra Services')
                 ->description('Layanan tambahan di luar paket utama.')
-                ->icon('heroicon-o-plus-circle')
                 ->collapsed()
                 ->schema([static::checklistRepeater('extra_service', '')]),
 
             Forms\Components\Section::make('Perlengkapan Kendaraan')
                 ->description('Barang di dalam kendaraan saat diterima.')
-                ->icon('heroicon-o-archive-box')
                 ->collapsed()
                 ->schema([static::checklistRepeater('perlengkapan', '')]),
         ];
@@ -396,7 +384,6 @@ class SpkResource extends Resource
                         ->columnSpan(['lg' => 2])
                         ->schema([
                             \Filament\Infolists\Components\Section::make('Pelanggan')
-                                ->icon('heroicon-o-user')
                                 ->columns(2)
                                 ->schema([
                                     $entry::make('customer_name')->label('Nama')->placeholder('—'),
@@ -405,7 +392,6 @@ class SpkResource extends Resource
                                 ]),
 
                             \Filament\Infolists\Components\Section::make('Kendaraan')
-                                ->icon('heroicon-o-truck')
                                 ->columns(['default' => 1, 'sm' => 2])
                                 ->schema([
                                     $entry::make('vehicle_plate')->label('No. Polisi')->placeholder('—'),
@@ -421,7 +407,6 @@ class SpkResource extends Resource
                                 ]),
 
                             \Filament\Infolists\Components\Section::make('Kondisi Kendaraan')
-                                ->icon('heroicon-o-exclamation-triangle')
                                 ->description('Titik kerusakan ditandai dari aplikasi karyawan.')
                                 ->schema([
                                     \Filament\Infolists\Components\ViewEntry::make('damage_diagram')
@@ -431,10 +416,12 @@ class SpkResource extends Resource
 
                                     $entry::make('damage_list')
                                         ->hiddenLabel()
+                                        // Diberi nomor urut supaya dua titik dengan kode yang sama (mis. dua "C") tidak tampak seperti baris ganda.
                                         ->state(fn (Spk $record) => $record->damageMarks
-                                            ->map(fn ($mark) => $mark->code . ' — ' . (Spk::DAMAGE_CODE_LABELS[$mark->code] ?? $mark->code) . ($mark->note ? ' — ' . $mark->note : ''))
+                                            ->values()
+                                            ->map(fn ($mark, $i) => ($i + 1) . '. ' . $mark->code . ' — ' . (Spk::DAMAGE_CODE_LABELS[$mark->code] ?? $mark->code) . ($mark->note ? ' — ' . $mark->note : ''))
                                             ->all())
-                                        ->bulleted()
+                                        ->listWithLineBreaks()
                                         ->placeholder('Belum ada titik kerusakan ditandai dari aplikasi.'),
                                 ]),
                         ]),
@@ -443,7 +430,6 @@ class SpkResource extends Resource
                         ->columnSpan(['lg' => 1])
                         ->schema([
                             \Filament\Infolists\Components\Section::make('Ringkasan')
-                                ->icon('heroicon-o-clipboard-document-check')
                                 ->columns(1)
                                 ->schema([
                                     $entry::make('spk_number')->label('No. SPK')->copyable(),
@@ -454,14 +440,17 @@ class SpkResource extends Resource
                                         ->color(fn (string $state) => $state === 'Sudah keluar' ? 'success' : 'warning'),
                                     $entry::make('store.name')->label('Toko')->placeholder('—'),
                                     $entry::make('booking.booking_number')->label('Booking')->placeholder('SPK manual (tanpa booking)'),
-                                    $entry::make('installers.name')->label('Installer')->badge()->placeholder('—')
+                                    $entry::make('installers.name')->label('Installer')->badge()->color('gray')->placeholder('—')
                                         ->visible(fn (Spk $record) => blank($record->booking_id)),
+                                    $entry::make('booking_installers')->label('Installer')->badge()->color('gray')->placeholder('—')
+                                        ->state(fn (Spk $record) => $record->booking?->installers->pluck('name')->all())
+                                        ->helperText('Mengikuti booking; ubah penugasan di booking.')
+                                        ->visible(fn (Spk $record) => filled($record->booking_id)),
                                     $entry::make('checked_in_at')->label('Jam Masuk')->dateTime('d M Y, H:i')->placeholder('—'),
                                     $entry::make('checked_out_at')->label('Jam Keluar')->dateTime('d M Y, H:i')->placeholder('Belum keluar'),
                                 ]),
 
                             \Filament\Infolists\Components\Section::make('Checklist')
-                                ->icon('heroicon-o-check-circle')
                                 ->description('Hanya butir yang tercentang.')
                                 ->columns(1)
                                 ->schema([
@@ -471,7 +460,6 @@ class SpkResource extends Resource
                                 ]),
 
                             \Filament\Infolists\Components\Section::make('Memo Barang')
-                                ->icon('heroicon-o-archive-box-arrow-down')
                                 ->description('Bahan dan barang yang diambil untuk SPK ini.')
                                 ->schema([
                                     \Filament\Infolists\Components\ViewEntry::make('memos_list')
@@ -480,7 +468,6 @@ class SpkResource extends Resource
                                 ]),
 
                             \Filament\Infolists\Components\Section::make('Catatan')
-                                ->icon('heroicon-o-pencil-square')
                                 ->schema([
                                     $entry::make('notes')->hiddenLabel()->placeholder('Tidak ada catatan.'),
                                 ]),
@@ -527,17 +514,19 @@ class SpkResource extends Resource
                 // Nomor SPK dan nama pelanggan dalam satu sel (nomor tegas, pelanggan sebagai keterangan) supaya baris mudah dipindai.
                 Tables\Columns\TextColumn::make('spk_number')
                     ->label('SPK')
-                    ->weight('semibold')
+                    ->weight('medium')
                     ->description(fn (Spk $record) => $record->customer_name)
                     ->searchable(['spk_number', 'customer_name', 'phone_number', 'vehicle_plate'])
                     ->sortable()
                     ->copyable(),
 
+                // Plat sebagai identitas kendaraan (monospace, tebal), merek dan model di bawahnya; bukan badge abu-abu yang cuma menghias.
                 Tables\Columns\TextColumn::make('vehicle_plate')
-                    ->label('No. Polisi')
-                    ->badge()
-                    ->color('gray')
-                    ->placeholder('—'),
+                    ->label('Kendaraan')
+                    ->fontFamily('mono')
+                    ->weight('medium')
+                    ->placeholder('—')
+                    ->description(fn (Spk $record) => trim(implode(' ', array_filter([$record->vehicle_brand, $record->vehicle_model]))) ?: null),
 
                 Tables\Columns\TextColumn::make('booking.booking_number')
                     ->label('Booking')
@@ -550,8 +539,9 @@ class SpkResource extends Resource
 
                 Tables\Columns\TextColumn::make('checked_in_at')
                     ->label('Masuk')
-                    ->dateTime('d M Y, H:i')
+                    ->dateTime('d M Y')
                     ->placeholder('—')
+                    ->description(fn (Spk $record) => $record->checked_in_at?->format('H:i') . ($record->checked_out_at ? ' → ' . $record->checked_out_at->format('H:i') : ''))
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('status')

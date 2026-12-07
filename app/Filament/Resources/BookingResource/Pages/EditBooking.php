@@ -20,6 +20,22 @@ class EditBooking extends EditRecord
 
     protected static string $resource = BookingResource::class;
 
+    // Tombol Simpan dan Batal menempel di bawah layar saat form panjang digulir, sama dengan halaman Buat.
+    public static bool $formActionsAreSticky = true;
+
+    // Judul = nomor booking dan subjudul = siapa, plat, toko (sama dengan halaman Lihat), bukan "Ubah Booking" yang mengulang breadcrumb.
+    public function getTitle(): string
+    {
+        return $this->record->booking_number ?: parent::getTitle();
+    }
+
+    public function getSubheading(): ?string
+    {
+        return collect([$this->record->display_customer_name, $this->record->vehicle_plate, $this->record->store?->name])
+            ->filter()
+            ->implode(' · ') ?: null;
+    }
+
     /**
      * Sama tombol dengan ViewBooking -- lihat catatan di sana. Booking
      * bisa dibuka langsung ke halaman Edit (bukan cuma lewat View
@@ -389,9 +405,9 @@ class EditBooking extends EditRecord
         }
     }
 
-    /** Form satu kolom (2026-10-12, panduan UI minimalis): lebar dibatasi supaya isian tidak membentang selebar layar. */
+    /** Lebar penuh seperti halaman Buat: batas 3xl (dari era form satu kolom) menjepit tata letak 2:1 dan membuat judul serta tombol kepala halaman menumpuk. */
     public function getMaxContentWidth(): \Filament\Support\Enums\MaxWidth|string|null
     {
-        return \Filament\Support\Enums\MaxWidth::ThreeExtraLarge;
+        return \Filament\Support\Enums\MaxWidth::SevenExtraLarge;
     }
 }

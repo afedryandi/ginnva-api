@@ -103,9 +103,9 @@ class CashCountResource extends Resource
             ->columns([
                 Tables\Columns\TextColumn::make('count_date')->label('Tanggal')->date('d M Y')->sortable(),
                 Tables\Columns\TextColumn::make('paymentAccount.name')->label('Kas'),
-                Tables\Columns\TextColumn::make('counted_amount')->label('Dihitung')->money('IDR', locale: 'id'),
-                Tables\Columns\TextColumn::make('system_balance')->label('Saldo sistem')->money('IDR', locale: 'id'),
-                Tables\Columns\TextColumn::make('difference')->label('Selisih')->money('IDR', locale: 'id')->badge()
+                Tables\Columns\TextColumn::make('counted_amount')->alignEnd()->label('Dihitung')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('system_balance')->alignEnd()->label('Saldo sistem')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('difference')->alignEnd()->label('Selisih')->money('IDR', locale: 'id')->badge()
                     ->color(fn (CashCount $record) => ! $record->hasDifference() ? 'success' : ((float) $record->difference < 0 ? 'danger' : 'warning')),
                 Tables\Columns\TextColumn::make('status')->label('Status')->badge()
                     ->state(fn (CashCount $record) => ! $record->hasDifference() ? 'Cocok' : ($record->isAdjusted() ? 'Dijurnalkan' : 'Belum dijurnalkan'))

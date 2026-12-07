@@ -13,6 +13,12 @@ class ViewQuotation extends ViewRecord
 {
     protected static string $resource = QuotationResource::class;
 
+    // Judul memakai nama pelanggan (yang dicari staf), bukan "Lihat Quotation" yang mengulang breadcrumb.
+    public function getTitle(): string
+    {
+        return $this->getRecord()->customer_name ?: parent::getTitle();
+    }
+
     protected function getHeaderActions(): array
     {
         // Aksi yang paling sering dipakai saat membuka sebuah lead ada di kepala halaman, sejajar dengan judul: hubungi lewat WhatsApp dan ubah
@@ -30,23 +36,21 @@ class ViewQuotation extends ViewRecord
                 ->label('Ubah Status')
                 ->icon('heroicon-o-arrow-path')
                 ->color('gray')
-                ->form([
-                    Forms\Components\Select::make('status')
-                        ->label('Status Follow-up')
-                        ->options([
-                            'new'       => 'New',
-                            'contacted' => 'Contacted',
-                            'closed'    => 'Closed',
-                            'cancelled' => 'Cancelled',
-                        ])
-                        ->required(),
-                ])
+                ->modalHeading(fn (Quotation $record) => 'Ubah status ' . $record->customer_name)
+                ->modalWidth('md')
+                ->modalSubmitActionLabel('Simpan status')
+                ->form(QuotationResource::quickStatusForm())
                 ->fillForm(fn (Quotation $record) => ['status' => $record->status])
                 // Memicu event 'updating' yang sama dengan ubah status di daftar, jadi contacted_at tetap terisi otomatis (QuotationObserver).
                 ->action(fn (Quotation $record, array $data) => $record->update(['status' => $data['status']])),
 
             Actions\EditAction::make(),
-            Actions\DeleteAction::make(),
+            \App\Support\ConfirmModal::delete(
+                Actions\DeleteAction::make(),
+                'quotation',
+                fn ($record) => $record->customer_name,
+                'Data lead, kebutuhan pelanggan, dan catatan follow-up ikut terhapus.',
+            ),
         ];
     }
 }

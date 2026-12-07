@@ -93,15 +93,42 @@ trait HasRescheduleRequestActions
                 ->icon('heroicon-o-calendar-days')
                 ->color('gray')
                 ->visible(fn () => in_array($this->record->status, ['pending', 'confirmed'], true) && BookingResource::canEdit($this->record))
-                ->form([
+                ->modalHeading(fn () => 'Pindah jadwal ' . $this->record->booking_number)
+                ->modalDescription(fn () => $this->record->status === 'confirmed'
+                    ? 'Booking sudah dikonfirmasi: kapasitas seluruh durasi dicek ulang dan pelanggan diberi tahu beserta alasannya.'
+                    : 'Booking masih pending: hanya tanggal mulai yang dicek ke kapasitas toko.')
+                ->modalWidth('xl')
+                ->modalSubmitActionLabel('Pindahkan jadwal')
+                ->form(fn () => [
+                    Forms\Components\Placeholder::make('current')
+                        ->label('Jadwal sekarang')
+                        ->content(function () {
+                            $b = $this->record;
+                            $date = $b->preferred_date?->locale('id')->translatedFormat('l, d M Y') ?? '—';
+                            $time = $b->preferred_time ? ' · ' . substr((string) $b->preferred_time, 0, 5) : '';
+                            $days = (int) ($b->duration_days ?: 1);
+                            $who = collect([$b->display_customer_name, $b->vehicle_plate])->filter(fn ($v) => filled($v) && $v !== '—')->implode(' · ');
+
+                            return new \Illuminate\Support\HtmlString(
+                                '<strong>' . e($date . $time) . '</strong>'
+                                . ($days > 1 ? ' <span style="opacity:.65">(' . $days . ' hari kerja)</span>' : '')
+                                . ($who ? '<div style="opacity:.65;margin-top:.15rem">' . e($who) . '</div>' : '')
+                            );
+                        }),
                     Forms\Components\DatePicker::make('preferred_date')
                         ->label('Tanggal baru')
                         ->required()
-                        ->minDate(now()->startOfDay()),
+                        ->native(false)
+                        ->displayFormat('d M Y')
+                        ->minDate(now()->startOfDay())
+                        ->helperText('Toko yang tutup atau penuh pada tanggal itu akan ditolak saat disimpan.'),
                     Forms\Components\Textarea::make('reason')
-                        ->label('Alasan (dikirim ke pelanggan)')
-                        ->required(fn () => $this->record->status === 'confirmed')
-                        ->maxLength(500),
+                        ->label($this->record->status === 'confirmed' ? 'Alasan pindah jadwal' : 'Alasan (opsional)')
+                        ->rows(3)
+                        ->required($this->record->status === 'confirmed')
+                        ->maxLength(500)
+                        ->placeholder('Mis. unit belum siap, pelanggan minta mundur satu minggu')
+                        ->helperText('Alasan ini dikirim ke pelanggan.'),
                 ])
                 ->action(function (array $data) {
                     try {

@@ -142,12 +142,14 @@ class FilmProductResource extends Resource
 
                     Forms\Components\TextInput::make('base_price')
                         ->label('Harga Jual (Dasar / Flat)')
-                        ->helperText('Internal, tidak tampil ke pelanggan. Isi kalau harga sama untuk semua ukuran. Kalau beda per ukuran, isi di bagian Harga Jual per Ukuran Kendaraan.')
+                        ->helperText(fn (Forms\Get $get) => $get('product_type') === 'window_film'
+                            ? 'Kaca film tidak perlu harga di sini. Harganya dihitung dari luas kaca tiap mobil di kalkulator Price List.'
+                            : 'Internal, tidak tampil ke pelanggan. Isi kalau harga sama untuk semua ukuran. Kalau beda per ukuran, isi di bagian Harga Jual per Ukuran Kendaraan.')
                         ->numeric()
                         ->prefix('Rp')
                         ->minValue(0)
                         // Wajib hanya bila belum ada harga per ukuran sama sekali.
-                        ->required(fn (Forms\Get $get) => collect($get('prices') ?? [])->filter(fn ($row) => filled($row['price'] ?? null))->isEmpty())
+                        ->required(fn (Forms\Get $get) => $get('product_type') !== 'window_film' && collect($get('prices') ?? [])->filter(fn ($row) => filled($row['price'] ?? null))->isEmpty())
                         ->dehydrateStateUsing(fn ($state) => filled($state) ? $state : 0),
                 ]),
 
@@ -158,7 +160,7 @@ class FilmProductResource extends Resource
             Forms\Components\Section::make('Harga Jual per Ukuran Kendaraan')
                 ->icon('heroicon-o-banknotes')
                 ->description('Isi kalau harga beda per ukuran mobil. Kosongkan untuk produk harga flat.')
-                ->visible(fn (Forms\Get $get) => in_array($get('product_type'), ['window_film', 'ppf', 'detailing', 'premium_wash', 'color_change'], true))
+                ->visible(fn (Forms\Get $get) => in_array($get('product_type'), ['ppf', 'detailing', 'premium_wash', 'color_change'], true))
                 ->schema([
                     Forms\Components\Repeater::make('prices')
                         ->relationship()
@@ -202,7 +204,7 @@ class FilmProductResource extends Resource
             Forms\Components\Section::make('Harga Khusus per Grup Pelanggan')
                 ->icon('heroicon-o-user-group')
                 ->description('Opsional — isi kalau grup pelanggan tertentu (mis. Member/Korporat) dapat harga berbeda dari harga normal di atas untuk produk ini.')
-                ->visible(fn (Forms\Get $get) => in_array($get('product_type'), ['window_film', 'ppf', 'detailing', 'premium_wash', 'color_change'], true))
+                ->visible(fn (Forms\Get $get) => in_array($get('product_type'), ['ppf', 'detailing', 'premium_wash', 'color_change'], true))
                 ->collapsed()
                 ->schema([
                     Forms\Components\Repeater::make('groupPrices')
@@ -406,7 +408,7 @@ class FilmProductResource extends Resource
                     ->alignEnd()
                     ->description(fn (FilmProduct $record): ?string => $record->prices->isNotEmpty() ? 'per ukuran kendaraan' : null),
 
-                Tables\Columns\TextColumn::make('base_price')
+                Tables\Columns\TextColumn::make('base_price')->alignEnd()
                     ->label('Harga Dasar (flat)')
                     ->money('IDR')
                     ->sortable()
@@ -456,8 +458,8 @@ class FilmProductResource extends Resource
                     ->trueLabel('Belum diisi')
                     ->falseLabel('Sudah terisi')
                     ->queries(
-                        true: fn (Builder $query) => $query->where('base_price', '<=', 0)->whereDoesntHave('prices'),
-                        false: fn (Builder $query) => $query->where(fn (Builder $q) => $q->where('base_price', '>', 0)->orWhereHas('prices')),
+                        true: fn (Builder $query) => $query->where('product_type', '!=', 'window_film')->where('base_price', '<=', 0)->whereDoesntHave('prices'),
+                        false: fn (Builder $query) => $query->where(fn (Builder $q) => $q->where('product_type', 'window_film')->orWhere('base_price', '>', 0)->orWhereHas('prices')),
                         blank: fn (Builder $query) => $query,
                     ),
 
@@ -600,12 +602,21 @@ class FilmProductResource extends Resource
     /** Harga dianggap terisi kalau harga dasar > 0 atau ada minimal satu harga per ukuran (prices_count dari withCount; kalau tidak ada, dihitung langsung). */
     public static function hasPrice(FilmProduct $record): bool
     {
+        // Kaca film tidak berharga di produk (dihitung kalkulator Price List), jadi tidak ditandai "belum diisi".
+        if ($record->product_type === 'window_film') {
+            return true;
+        }
+
         return (float) $record->base_price > 0 || (int) ($record->prices_count ?? $record->prices()->count()) > 0;
     }
 
     /** Harga jual yang berlaku untuk tampilan tabel: rentang harga per ukuran bila ada, selain itu harga dasar; "—" bila belum diisi. */
     public static function priceLabel(FilmProduct $record): string
     {
+        if ($record->product_type === 'window_film') {
+            return 'Dari kalkulator';
+        }
+
         $rp = fn (float $n) => 'Rp' . number_format($n, 0, ',', '.');
         $sizes = $record->prices->pluck('price')->map(fn ($p) => (float) $p)->filter(fn (float $p) => $p > 0);
 
@@ -618,7 +629,9 @@ class FilmProductResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->withCount('prices')->with('prices:id,film_product_id,price');
+        // vehicle_size WAJIB ikut: halaman Lihat dan Ubah memakai query ini, dan form harga per ukuran membaca relasi `prices` dari sini.
+        // Tanpa kolom itu ukuran terbaca kosong dan menimpa data saat disimpan (bug 2026-12-02).
+        return parent::getEloquentQuery()->withCount('prices')->with('prices:id,film_product_id,vehicle_size,price');
     }
 
     public static function getRelations(): array

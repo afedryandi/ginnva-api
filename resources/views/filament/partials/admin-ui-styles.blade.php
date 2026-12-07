@@ -7,7 +7,7 @@
 @once
     <style>
         .fi-main {
-            --cu-line: rgba(var(--gray-200), .7);
+            --cu-line: rgba(var(--gray-200), .8);
             --cu-surface: #fff;
             --cu-soft: rgba(var(--gray-100), .75);
             --cu-ink: rgb(var(--gray-950));
@@ -45,7 +45,7 @@
         .fi-main .fi-ta-header-cell-label {
             font-size: .6875rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--cu-muted);
         }
-        .fi-main .fi-ta-cell { padding-top: .125rem; padding-bottom: .125rem; }
+        .fi-main .fi-ta-cell { padding-top: .25rem; padding-bottom: .25rem; }
         .fi-main .fi-ta-row { transition: background-color .12s ease; }
         .fi-main .fi-ta-row:hover { background: var(--cu-soft); }
         .fi-main .fi-ta-text-item-description { font-size: .75rem; color: var(--cu-muted); }

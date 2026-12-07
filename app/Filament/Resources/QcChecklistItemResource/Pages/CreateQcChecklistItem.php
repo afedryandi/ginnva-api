@@ -10,6 +10,18 @@ class CreateQcChecklistItem extends CreateRecord
 {
     protected static string $resource = QcChecklistItemResource::class;
 
+    public static bool $formActionsAreSticky = true;
+
+    public function getTitle(): string
+    {
+        return 'Tambah butir periksa';
+    }
+
+    public function getSubheading(): ?string
+    {
+        return 'Butir baru ditaruh di urutan terakhir layanannya; geser lewat Urutkan Ulang di daftar.';
+    }
+
     // Isian Urutan tidak ada lagi di form: butir baru ditaruh di urutan paling akhir untuk layanannya; geser lewat "Urutkan Ulang" di daftar.
     protected function mutateFormDataBeforeCreate(array $data): array
     {

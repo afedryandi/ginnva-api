@@ -33,18 +33,20 @@ class MarketingStatsWidget extends BaseWidget
         $stats = [];
 
         if ($user?->hasMenuAccess(ProductInquiryResource::class) ?? false) {
-            $stats[] = Stat::make('Inquiry Produk Baru', ProductInquiry::where('status', 'new')->count())
-                ->description('Pertanyaan ketersediaan produk belum di-follow up')
-                ->descriptionIcon('heroicon-m-question-mark-circle')
-                ->color('info')
+            $newInquiries = ProductInquiry::where('status', 'new')->count();
+            $stats[] = Stat::make('Inquiry Produk Baru', $newInquiries)
+                ->description($newInquiries > 0 ? 'Belum di-follow up' : 'Semua sudah ditindaklanjuti')
+                ->descriptionIcon($newInquiries > 0 ? 'heroicon-m-question-mark-circle' : null)
+                ->color($newInquiries > 0 ? 'warning' : 'gray')
                 ->url(ProductInquiryResource::getUrl('index', ['tableFilters' => ['status' => ['value' => 'new']]]));
         }
 
         if ($user?->hasMenuAccess(PartnershipInquiryResource::class) ?? false) {
-            $stats[] = Stat::make('Kemitraan Baru', PartnershipInquiry::where('status', 'new')->count())
-                ->description('Pengajuan dealer/distributor belum ditindaklanjuti')
-                ->descriptionIcon('heroicon-m-briefcase')
-                ->color('warning')
+            $newPartners = PartnershipInquiry::where('status', 'new')->count();
+            $stats[] = Stat::make('Kemitraan Baru', $newPartners)
+                ->description($newPartners > 0 ? 'Pengajuan dealer atau distributor belum ditindaklanjuti' : 'Semua sudah ditindaklanjuti')
+                ->descriptionIcon($newPartners > 0 ? 'heroicon-m-briefcase' : null)
+                ->color($newPartners > 0 ? 'warning' : 'gray')
                 ->url(PartnershipInquiryResource::getUrl('index', ['tableFilters' => ['status' => ['value' => 'new']]]));
         }
 

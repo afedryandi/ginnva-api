@@ -50,8 +50,8 @@ class KaryawanStatsWidget extends BaseWidget
                 ->description($totalEmployees > 0 && $presentToday < $totalEmployees
                     ? ($totalEmployees - $presentToday) . ' karyawan belum absen'
                     : 'Semua karyawan sudah absen')
-                ->descriptionIcon('heroicon-m-finger-print')
-                ->color($totalEmployees > 0 && $presentToday < $totalEmployees ? 'warning' : 'success')
+                // Abu-abu netral: karyawan yang belum absen sudah disorot di "Perlu perhatian" (kuning di sini akan berbunyi sepanjang pagi).
+                ->color('gray')
                 // Link ke halaman List polos — di atasnya sudah ada widget
                 // "Belum Absen Hari Ini" (lihat NotCheckedInTodayWidget),
                 // jawaban sebenarnya dari pertanyaan kartu ini.
@@ -72,8 +72,7 @@ class KaryawanStatsWidget extends BaseWidget
                 $totalUserQuery->where('store_id', $this->storeId);
             }
             $stats[] = Stat::make('Total User Admin', $totalUserQuery->count())
-                ->description('Semua akun staff/admin & installer Ginnva (tidak termasuk partner)')
-                ->descriptionIcon('heroicon-m-users')
+                ->description('Staf, admin, dan installer (tanpa partner)')
                 ->color('gray')
                 ->url(UserResource::getUrl('index'));
         }

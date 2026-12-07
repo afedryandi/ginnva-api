@@ -9,6 +9,16 @@ class CreateWarranty extends CreateRecord
 {
     protected static string $resource = WarrantyResource::class;
 
+    public function getTitle(): string
+    {
+        return 'Tambah garansi';
+    }
+
+    public function getSubheading(): ?string
+    {
+        return 'Garansi baru berstatus Pending Review sampai disetujui QA.';
+    }
+
     // Tombol simpan dan batal menempel di bawah layar saat form digulir.
     public static bool $formActionsAreSticky = true;
 

@@ -380,6 +380,142 @@ class WarrantyResource extends Resource
         });
     }
 
+    /** Ringkasan satu baris-per-baris untuk badan modal aksi garansi (pemilik, kendaraan, produk, masa berlaku). */
+    private static function modalFacts(Warranty $record, bool $withExpiry = true): \Illuminate\Support\HtmlString
+    {
+        $rows = [
+            'Pemilik' => $record->display_customer_name . ($record->display_phone_number !== '—' ? ' · ' . $record->display_phone_number : ''),
+            'Kendaraan' => collect([$record->car_plate, $record->car_type])->filter(fn ($v) => filled($v) && $v !== '-')->implode(' · ') ?: '—',
+            'Produk' => $record->product_series ?: '—',
+        ];
+        if ($withExpiry) {
+            $rows['Berlaku sampai'] = $record->expiry_date?->locale('id')->translatedFormat('d M Y') ?? '—';
+        }
+
+        $html = '<dl style="display:grid;grid-template-columns:auto 1fr;gap:.35rem 1.25rem;margin:0;font-size:.875rem;">';
+        foreach ($rows as $label => $value) {
+            $html .= '<dt style="opacity:.65">' . e($label) . '</dt><dd style="margin:0;font-weight:500">' . e($value) . '</dd>';
+        }
+
+        return new \Illuminate\Support\HtmlString($html . '</dl>');
+    }
+
+    /** Tanggal berakhir setelah ditambah $years tahun perpanjangan (rumus sama dengan performExtend()). */
+    public static function expiryAfterExtension(Warranty $record, int $years): ?Carbon
+    {
+        $base = $record->original_expiry_date ?? $record->expiry_date;
+
+        return $base ? Carbon::parse($base)->addYears((int) $record->extension_years + $years) : null;
+    }
+
+    private static function approvedAndNotRevoked(Warranty $record): bool
+    {
+        return (auth()->user()?->isFullAccess() ?? false)
+            && $record->review_status === 'approved'
+            && $record->status !== 'revoked';
+    }
+
+    /** Batalkan Garansi: tindakan tak bisa dibalik, jadi modal menegaskan akibatnya dan meminta alasan yang ikut dikirim ke pemilik. */
+    public static function configureRevokeAction($action)
+    {
+        return $action
+            ->label('Batalkan Garansi')
+            ->icon('heroicon-o-no-symbol')
+            ->color('danger')
+            ->visible(fn (Warranty $record) => static::approvedAndNotRevoked($record))
+            ->modalHeading(fn (Warranty $record) => 'Batalkan garansi ' . $record->warranty_code . '?')
+            ->modalDescription('Garansi tidak bisa diaktifkan lagi lewat aksi ini. Riwayatnya tetap tersimpan (beda dari Hapus).')
+            ->modalWidth('lg')
+            ->modalSubmitActionLabel('Batalkan garansi')
+            ->form(fn (Warranty $record) => [
+                Forms\Components\Placeholder::make('facts')->hiddenLabel()->content(static::modalFacts($record)),
+                Forms\Components\Textarea::make('revoke_reason')
+                    ->label('Alasan Pembatalan')
+                    ->rows(3)
+                    ->required()
+                    ->placeholder('Mis. film dilepas atas permintaan pelanggan')
+                    ->helperText($record->customer_id
+                        ? 'Alasan ini ikut dikirim ke pemilik lewat notifikasi aplikasi.'
+                        : 'Pemilik belum tertaut akun aplikasi, jadi tidak ada notifikasi yang dikirim.'),
+            ]);
+    }
+
+    /** Transfer Kepemilikan: pemilik lama tampil di atas, isian pemilik baru dua kolom. */
+    public static function configureTransferAction($action)
+    {
+        return $action
+            ->label('Transfer Kepemilikan')
+            ->icon('heroicon-o-arrow-path-rounded-square')
+            ->color('gray')
+            ->visible(fn (Warranty $record) => static::approvedAndNotRevoked($record))
+            ->modalHeading(fn (Warranty $record) => 'Transfer kepemilikan ' . $record->warranty_code)
+            ->modalDescription('Pemilik lama dan baru tercatat di riwayat garansi. Akun aplikasi yang terkait ikut diberi tahu.')
+            ->modalWidth('2xl')
+            ->modalSubmitActionLabel('Pindahkan kepemilikan')
+            ->form(fn (Warranty $record) => [
+                Forms\Components\Placeholder::make('facts')->label('Pemilik saat ini')->content(static::modalFacts($record, false)),
+                Forms\Components\Grid::make(['default' => 1, 'sm' => 2])->schema([
+                    Forms\Components\TextInput::make('new_customer_name')
+                        ->label('Nama Pemilik Baru')
+                        ->required()
+                        ->maxLength(255),
+                    Forms\Components\TextInput::make('new_phone_number')
+                        ->label('No. Telepon Pemilik Baru')
+                        ->tel()
+                        ->maxLength(255)
+                        ->helperText('Kosongkan untuk tetap memakai nomor lama.'),
+                ]),
+                Forms\Components\Select::make('new_customer_id')
+                    ->label('Akun Aplikasi Pemilik Baru')
+                    ->placeholder('Tanpa akun / belum terdaftar')
+                    ->options(fn () => Customer::orderBy('name')
+                        ->get()
+                        ->mapWithKeys(fn (Customer $c) => [
+                            $c->id => trim(($c->name ?? 'Tanpa Nama') . ' — ' . $c->email),
+                        ]))
+                    ->searchable()
+                    ->native(false)
+                    ->helperText('Kalau dipilih, garansi langsung muncul di "Garansi Saya" akun itu.'),
+                Forms\Components\Textarea::make('note')
+                    ->label('Catatan')
+                    ->rows(2)
+                    ->placeholder('Mis. bukti jual-beli kendaraan, kwitansi No. 123'),
+            ]);
+    }
+
+    /** Perpanjang Garansi: pilihan 1/2 tahun dengan pratinjau tanggal berakhir baru. */
+    public static function configureExtendAction($action)
+    {
+        return $action
+            ->label('Perpanjang Garansi')
+            ->icon('heroicon-o-calendar-days')
+            ->color('info')
+            ->visible(fn (Warranty $record) => (auth()->user()?->isFullAccess() ?? false) && $record->review_status === 'approved')
+            ->modalHeading(fn (Warranty $record) => 'Perpanjang garansi ' . $record->warranty_code)
+            ->modalDescription('Perpanjangan dihitung dari tanggal berakhir awal, jadi bisa ditambah lagi nanti.')
+            ->modalWidth('lg')
+            ->modalSubmitActionLabel('Perpanjang garansi')
+            ->modalSubmitAction(fn (\Filament\Actions\StaticAction $action) => $action->color('primary'))
+            ->form(fn (Warranty $record) => [
+                Forms\Components\ToggleButtons::make('years')
+                    ->label('Tambahan masa berlaku')
+                    ->options([1 => '+ 1 tahun', 2 => '+ 2 tahun'])
+                    ->default(1)
+                    ->inline()
+                    ->required()
+                    ->live(),
+                Forms\Components\Placeholder::make('preview')
+                    ->label('Berlaku sampai')
+                    ->content(function (Forms\Get $get) use ($record) {
+                        $now = $record->expiry_date?->locale('id')->translatedFormat('d M Y') ?? '—';
+                        $new = static::expiryAfterExtension($record, (int) ($get('years') ?: 1))?->locale('id')->translatedFormat('d M Y') ?? '—';
+                        $extended = (int) $record->extension_years > 0 ? ' (sudah diperpanjang ' . $record->extension_years . ' thn)' : '';
+
+                        return new \Illuminate\Support\HtmlString(e($now) . ' <span style="opacity:.55">→</span> <strong>' . e($new) . '</strong>' . e($extended));
+                    }),
+            ]);
+    }
+
     public static function form(Form $form): Form
     {
         $isSuperAdmin = auth()->user()?->isFullAccess();
@@ -393,7 +529,6 @@ class WarrantyResource extends Resource
                 ->schema([
             Forms\Components\Section::make('Pelanggan')
                 ->description('Pemilik garansi dan akun aplikasinya.')
-                ->icon('heroicon-o-user')
                 ->columns(['default' => 1, 'sm' => 2])
                 ->schema([
                     // Tidak diisi manual — nomor sekuensial GNV-PPF-00001 /
@@ -486,7 +621,6 @@ class WarrantyResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Kendaraan & Produk')
-                ->icon('heroicon-o-shield-check')
                 ->columns(['default' => 1, 'sm' => 2])
                 ->schema([
                     Forms\Components\TextInput::make('car_plate')
@@ -535,7 +669,6 @@ class WarrantyResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Perawatan Berkala')
-                ->icon('heroicon-o-wrench-screwdriver')
                 ->columns(['default' => 1, 'sm' => 2])
                 ->visible(fn (Forms\Get $get, ?Warranty $record) => $get('product_category') === 'ppf'
                     || ($record && $record->maintenanceVisits->isNotEmpty()))
@@ -617,7 +750,6 @@ class WarrantyResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Pemasangan & Masa Berlaku')
-                ->icon('heroicon-o-calendar-days')
                 ->columns(['default' => 1, 'sm' => 2])
                 ->schema([
                     Forms\Components\TextInput::make('vin')
@@ -685,7 +817,6 @@ class WarrantyResource extends Resource
             // Depan vs Kaca Samping & Belakang, karena biasanya pakai
             // roll film yang berbeda (卷芯号 前挡 vs 侧后).
             Forms\Components\Section::make('Detail Instalasi (PPF)')
-                ->icon('heroicon-o-sparkles')
                 ->columns(['default' => 1, 'sm' => 2])
                 ->schema([
                     Forms\Components\Select::make('installation_position')
@@ -764,7 +895,6 @@ class WarrantyResource extends Resource
                 ->visible(fn (Forms\Get $get) => $get('product_category') === 'ppf'),
 
             Forms\Components\Section::make('Detail Instalasi (Window Film)')
-                ->icon('heroicon-o-sun')
                 ->columns(['default' => 1, 'sm' => 2])
                 ->schema([
                     Forms\Components\Select::make('roll_number_front')
@@ -845,9 +975,9 @@ class WarrantyResource extends Resource
                 ]),
             Forms\Components\Group::make()
                 ->columnSpan(['lg' => 1])
+                ->extraAttributes(['class' => 'qt-aside'])
                 ->schema([
             Forms\Components\Section::make('Panduan Pengisian')
-                ->icon('heroicon-o-light-bulb')
                 ->visible(fn (?Warranty $record) => $record === null)
                 ->schema([
                     Forms\Components\Placeholder::make('create_tips')
@@ -864,7 +994,6 @@ class WarrantyResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Status Review (QA Certificate)')
-                ->icon('heroicon-o-check-badge')
                 ->columns(1)
                 ->schema([
                     Forms\Components\Placeholder::make('review_status')
@@ -897,7 +1026,8 @@ class WarrantyResource extends Resource
             ->columns([
                 Tables\Columns\TextColumn::make('warranty_code')
                     ->label('Kode')
-                    ->weight('semibold')
+                    ->weight('medium')
+                    ->fontFamily('mono')
                     ->copyable()
                     ->searchable()
                     ->sortable(),
@@ -912,7 +1042,7 @@ class WarrantyResource extends Resource
                     ->placeholder('—')
                     ->badge()
                     ->color('info')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('car_plate')
                     ->label('Plat Nomor')
@@ -998,6 +1128,8 @@ class WarrantyResource extends Resource
                 // modul Garansi 2026-08-27.
                 Tables\Columns\TextColumn::make('remaining_days')
                     ->label('Sisa Hari')
+                    ->alignEnd()
+                    ->extraAttributes(['class' => 'tabular-nums'])
                     ->sortable(false)
                     ->color(fn ($record) => $record->status === 'active' && $record->remaining_days <= 30
                         ? 'warning'
@@ -1157,64 +1289,12 @@ class WarrantyResource extends Resource
                 Tables\Actions\ActionGroup::make([
                 // Gap "revoke/void" diperbaiki 2026-09-25 (audit Garansi)
                 // -- lihat performRevoke() di atas.
-                Tables\Actions\Action::make('revoke')
-                    ->label('Batalkan Garansi')
-                    ->icon('heroicon-o-no-symbol')
-                    ->color('danger')
-                    ->visible(fn (Warranty $record) => auth()->user()?->isFullAccess()
-                        && $record->review_status === 'approved'
-                        && $record->status !== 'revoked')
-                    ->form([
-                        Forms\Components\Textarea::make('revoke_reason')
-                            ->label('Alasan Pembatalan')
-                            ->required(),
-                    ])
-                    ->requiresConfirmation()
-                    ->modalDescription('Garansi yang dibatalkan TIDAK bisa diaktifkan lagi lewat aksi ini — riwayatnya tetap tersimpan (beda dari Delete).')
+                // Gap "revoke/void" (audit Garansi 2026-09-25) -- lihat performRevoke(); tampilan modal di configureRevokeAction().
+                static::configureRevokeAction(Tables\Actions\Action::make('revoke'))
                     ->action(fn (Warranty $record, array $data) => static::performRevoke($record, $data['revoke_reason'])),
 
-                // Gap "transfer ke pemilik baru" diperbaiki 2026-09-25
-                // (audit Garansi) -- lihat performOwnershipTransfer().
-                Tables\Actions\Action::make('transfer_ownership')
-                    ->label('Transfer Kepemilikan')
-                    ->icon('heroicon-o-arrow-path-rounded-square')
-                    ->color('gray')
-                    ->visible(fn (Warranty $record) => auth()->user()?->isFullAccess()
-                        && $record->review_status === 'approved'
-                        && $record->status !== 'revoked')
-                    ->form(fn (Warranty $record) => [
-                        Forms\Components\Placeholder::make('current_owner_info')
-                            ->label('Pemilik Saat Ini')
-                            ->content($record->display_customer_name . ($record->display_phone_number !== '—' ? " ({$record->display_phone_number})" : '')),
-
-                        Forms\Components\TextInput::make('new_customer_name')
-                            ->label('Nama Pemilik Baru')
-                            ->required()
-                            ->maxLength(255),
-
-                        Forms\Components\TextInput::make('new_phone_number')
-                            ->label('No. Telepon Pemilik Baru')
-                            ->tel()
-                            ->maxLength(255),
-
-                        Forms\Components\Select::make('new_customer_id')
-                            ->label('Akun Pelanggan Baru (opsional)')
-                            ->placeholder('Pilih kalau pemilik baru sudah punya akun app')
-                            ->options(fn () => Customer::orderBy('name')
-                                ->get()
-                                ->mapWithKeys(fn (Customer $c) => [
-                                    $c->id => trim(($c->name ?? 'Tanpa Nama') . ' — ' . $c->email),
-                                ])
-                            )
-                            ->searchable()
-                            ->helperText('Kalau diisi, garansi ini akan otomatis muncul di "Garansi Saya" akun itu.'),
-
-                        Forms\Components\Textarea::make('note')
-                            ->label('Catatan (opsional)')
-                            ->placeholder('Contoh: bukti jual-beli kwitansi No. 123'),
-                    ])
-                    ->requiresConfirmation()
-                    ->modalDescription('Kepemilikan garansi akan dipindahkan dari pemilik saat ini ke pemilik baru. Riwayat pemilik lama tetap tersimpan.')
+                // Gap "transfer ke pemilik baru" (audit Garansi 2026-09-25) -- lihat performOwnershipTransfer().
+                static::configureTransferAction(Tables\Actions\Action::make('transfer_ownership'))
                     ->action(fn (Warranty $record, array $data) => static::performOwnershipTransfer($record, $data)),
 
                 // Fitur "Kuota Maintenance" (2026-09-25) -- lihat
@@ -1321,7 +1401,6 @@ class WarrantyResource extends Resource
             \Filament\Infolists\Components\Grid::make(['default' => 1, 'lg' => 3])->columnSpanFull()->schema([
                 \Filament\Infolists\Components\Group::make()->columnSpan(['lg' => 2])->schema([
                     \Filament\Infolists\Components\Section::make('Pelanggan')
-                        ->icon('heroicon-o-user')
                         ->columns(2)
                         ->schema([
                             $entry::make('customer_name')->label('Nama'),
@@ -1339,7 +1418,6 @@ class WarrantyResource extends Resource
                         ]),
 
                     \Filament\Infolists\Components\Section::make('Kendaraan & Produk')
-                        ->icon('heroicon-o-shield-check')
                         ->columns(['default' => 1, 'sm' => 2])
                         ->schema([
                             $entry::make('car_plate')->label('Plat Nomor')->placeholder('—'),
@@ -1358,7 +1436,6 @@ class WarrantyResource extends Resource
                         ]),
 
                     \Filament\Infolists\Components\Section::make('Detail Instalasi')
-                        ->icon('heroicon-o-sparkles')
                         ->columns(['default' => 1, 'sm' => 2])
                         ->schema([
                             $entry::make('installation_position')
@@ -1376,7 +1453,6 @@ class WarrantyResource extends Resource
                         ]),
 
                     \Filament\Infolists\Components\Section::make('Riwayat Maintenance')
-                        ->icon('heroicon-o-wrench-screwdriver')
                         ->visible(fn (Warranty $record) => $record->maintenanceVisits->isNotEmpty() || filled($record->maintenance_quota))
                         ->schema([
                             $entry::make('maintenance_info')
@@ -1400,9 +1476,8 @@ class WarrantyResource extends Resource
                         ]),
                 ]),
 
-                \Filament\Infolists\Components\Group::make()->columnSpan(['lg' => 1])->schema([
+                \Filament\Infolists\Components\Group::make()->columnSpan(['lg' => 1])->extraAttributes(['class' => 'qt-aside'])->schema([
                     \Filament\Infolists\Components\Section::make('Ringkasan')
-                        ->icon('heroicon-o-clipboard-document-check')
                         ->columns(1)
                         ->schema([
                             $entry::make('warranty_code')->label('Kode Garansi')->placeholder('Belum dibuat')->copyable(),
@@ -1441,7 +1516,6 @@ class WarrantyResource extends Resource
                         ]),
 
                     \Filament\Infolists\Components\Section::make('Review QA')
-                        ->icon('heroicon-o-check-badge')
                         ->columns(1)
                         ->schema([
                             $entry::make('review_status')

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\PricelistDataService;
 use App\Services\PricelistTokenService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
 
@@ -147,6 +148,7 @@ class PricelistController extends Controller
             'produk.belakang' => 'nullable|string|max:20',
             'produk.sunroof' => 'nullable|string|max:20',
             'diskon' => 'nullable|numeric|min:0|max:100',
+            'booking_number' => 'nullable|string|max:40',
         ]);
 
         return $this->withSheetsErrorHandling(function () use ($request) {
@@ -192,19 +194,25 @@ class PricelistController extends Controller
                 return response()->json(['success' => false, 'message' => 'Pilih produk dulu sampai harga muncul.'], 422);
             }
 
+            $discount = (float) $request->input('diskon', 0);
+            $vehicleName = \App\Support\VehicleFormat::name($brand, $tipe);
+            $bookingNumber = trim((string) $request->input('booking_number', ''));
+
+            if ($bookingNumber !== '') {
+                return $this->attachToBooking($bookingNumber, $items, $discount, $vehicleName);
+            }
+
             $store = \App\Models\Store::forQuotations();
 
             if (! $store) {
                 return response()->json(['success' => false, 'message' => 'Toko untuk invoice belum diatur. Hubungi admin Ginnva.'], 500);
             }
 
-            $discount = (float) $request->input('diskon', 0);
-
             $invoice = app(\App\Services\InvoiceService::class)->create([
                 'store_id' => $store->id,
                 'customer_name' => 'Pelanggan Price List',
                 // Mobil dari kalkulator; plat nomor diisi staf di panel.
-                'vehicle_name' => \App\Support\VehicleFormat::name($brand, $tipe),
+                'vehicle_name' => $vehicleName,
                 'issue_date' => now()->toDateString(),
                 'transaction_discount_type' => $discount > 0 ? 'percent' : null,
                 'transaction_discount_value' => $discount,
@@ -215,6 +223,72 @@ class PricelistController extends Controller
                 'data' => ['invoice_number' => $invoice->invoice_number, 'total' => (float) $invoice->total],
             ], 201);
         });
+    }
+
+    /**
+     * Harga kaca film dari kalkulator ditempelkan ke invoice DRAF milik sebuah booking (2026-12-02). Hanya baris kaca film yang diganti; baris
+     * layanan lain (PPF, detailing, dst.) dan data pelanggan di invoice tetap. Belum ada invoice aktif = dibuat dari isian booking. Invoice yang sudah
+     * terbit tidak disentuh dari sini (kalkulator dipakai bersama tim sales); ubahnya lewat admin panel.
+     *
+     * @param  list<array<string, mixed>>  $items
+     */
+    private function attachToBooking(string $bookingNumber, array $items, float $discount, ?string $vehicleName)
+    {
+        $booking = \App\Models\Booking::withoutGlobalScopes()->where('booking_number', $bookingNumber)->first();
+
+        if (! $booking) {
+            return response()->json(['success' => false, 'message' => "Booking {$bookingNumber} tidak ditemukan. Periksa nomor bookingnya."], 404);
+        }
+
+        if (in_array($booking->status, ['cancelled', 'completed'], true)) {
+            return response()->json(['success' => false, 'message' => "Booking {$bookingNumber} sudah " . ($booking->status === 'cancelled' ? 'dibatalkan' : 'selesai') . ', invoicenya tidak bisa diubah dari sini.'], 422);
+        }
+
+        $service = app(\App\Services\InvoiceService::class);
+
+        $invoice = DB::transaction(function () use ($booking, $items, $discount, $vehicleName, $service) {
+            // Kunci booking supaya dua pengiriman bersamaan tidak membuat dua invoice aktif.
+            \App\Models\Booking::withoutGlobalScopes()->whereKey($booking->id)->lockForUpdate()->first();
+
+            $active = \App\Models\Invoice::withoutGlobalScopes()->where('booking_id', $booking->id)->where('status', '!=', 'void')->lockForUpdate()->first();
+
+            $discountData = $discount > 0 ? ['transaction_discount_type' => 'percent', 'transaction_discount_value' => $discount] : [];
+
+            if (! $active) {
+                $data = \App\Services\InvoiceBookingPrefill::dataFor($booking);
+                $kept = array_values(array_filter($data['items'], fn (array $i) => ($i['service_type'] ?? null) !== 'kaca_film'));
+                unset($data['items']);
+
+                $others = array_map(fn (array $item) => array_merge($item, ['price' => $item['price'] ?? 0, 'quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? 'Unit', 'discount_percent' => $item['discount_percent'] ?? 0]), $kept);
+
+                return $service->create(array_merge($data, ['vehicle_name' => $data['vehicle_name'] ?? $vehicleName], $discountData), array_merge($items, $others), null, 'draft');
+            }
+
+            if ($active->status !== 'draft') {
+                return null;
+            }
+
+            $keep = $active->items()->orderBy('id')->get()
+                ->reject(fn ($i) => $i->service_type === 'kaca_film')
+                ->map(fn ($i) => $i->only(['film_product_id', 'service_type', 'name', 'quantity', 'unit', 'price', 'discount_percent', 'note']))
+                ->all();
+
+            return $service->update($active, array_merge(['vehicle_name' => $active->vehicle_name ?: $vehicleName], $discountData), array_merge($items, $keep));
+        });
+
+        if (! $invoice) {
+            return response()->json(['success' => false, 'message' => "Invoice booking {$bookingNumber} sudah terbit. Ubah harganya lewat admin panel, menu Invoice."], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'invoice_number' => $invoice->invoice_number,
+                'total' => (float) $invoice->total,
+                'booking_number' => $booking->booking_number,
+                'customer_name' => $booking->customer_name,
+            ],
+        ], 201);
     }
 
     /**

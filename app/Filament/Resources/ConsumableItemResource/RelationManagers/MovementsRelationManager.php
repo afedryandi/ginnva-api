@@ -43,13 +43,13 @@ class MovementsRelationManager extends RelationManager
                         default => $state,
                     }),
 
-                Tables\Columns\TextColumn::make('quantity')
+                Tables\Columns\TextColumn::make('quantity')->alignEnd()
                     ->label('Jumlah')
                     // Satuan dari owner record — lihat catatan sama di
                     // RawMaterialResource\RelationManagers\MovementsRelationManager.
                     ->formatStateUsing(fn ($state, $record) => ($state > 0 && $record->type === 'adjustment' ? '+' : '') . number_format((float) $state, 2) . ' ' . $this->getOwnerRecord()->unit),
 
-                Tables\Columns\TextColumn::make('unit_cost')
+                Tables\Columns\TextColumn::make('unit_cost')->alignEnd()
                     ->label('Harga/Satuan')
                     ->visible(fn () => \App\Filament\Resources\ConsumableItemResource::canSeeCost())
                     ->money('IDR')

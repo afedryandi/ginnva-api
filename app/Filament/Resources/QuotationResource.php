@@ -103,6 +103,28 @@ class QuotationResource extends Resource
     }
 
 
+    /** Pilihan status follow-up untuk modal "Ubah Status" (daftar dan halaman Lihat); tiap pilihan disertai artinya. */
+    public static function quickStatusForm(): array
+    {
+        return [
+            Forms\Components\Radio::make('status')
+                ->label('Status follow-up')
+                ->options([
+                    'new'       => 'New',
+                    'contacted' => 'Contacted',
+                    'closed'    => 'Closed',
+                    'cancelled' => 'Cancelled',
+                ])
+                ->descriptions([
+                    'new'       => 'Belum dihubungi.',
+                    'contacted' => 'Sudah dihubungi, menunggu keputusan pelanggan.',
+                    'closed'    => 'Deal: berlanjut jadi booking atau pembelian.',
+                    'cancelled' => 'Pelanggan tidak jadi atau tidak bisa dihubungi.',
+                ])
+                ->required(),
+        ];
+    }
+
     public static function form(Form $form): Form
     {
         $isSuperAdmin = auth()->user()?->isFullAccess();
@@ -114,7 +136,6 @@ class QuotationResource extends Resource
                     ->columnSpan(['lg' => 2])
                     ->schema([
                         Forms\Components\Section::make('Pelanggan')
-                            ->icon('heroicon-o-user')
                             ->columns(2)
                             ->schema([
                                 Forms\Components\TextInput::make('customer_name')
@@ -150,7 +171,6 @@ class QuotationResource extends Resource
 
                         /* Kendaraan (cascading merek, lalu tipe). Label tipe menyertakan varian supaya varian kembar tidak tampak sama. */
                         Forms\Components\Section::make('Kendaraan')
-                            ->icon('heroicon-o-truck')
                             ->columns(2)
                             ->schema([
                                 Forms\Components\Select::make('vehicle_brand')
@@ -186,7 +206,6 @@ class QuotationResource extends Resource
                             ]),
 
                         Forms\Components\Section::make('Produk yang Diminati')
-                            ->icon('heroicon-o-cube')
                             ->schema([
                                 Forms\Components\Repeater::make('items')
                                     ->relationship('items')
@@ -220,11 +239,13 @@ class QuotationResource extends Resource
                             ]),
                     ]),
 
+                // Kolom kanan menempel saat isian di kiri digulir (kelas .qt-aside di theme.css), supaya kanal, status, dan penanggung jawab
+                // tetap terlihat sambil mengisi data pelanggan dan kendaraan.
                 Forms\Components\Group::make()
                     ->columnSpan(['lg' => 1])
+                    ->extraAttributes(['class' => 'qt-aside'])
                     ->schema([
                         Forms\Components\Section::make('Penanganan')
-                            ->icon('heroicon-o-adjustments-horizontal')
                             ->schema([
                                 // Urutan isian mengikuti alur input staf: kanal masuk, penanggung jawab, toko, status; nomor quotation terisi
                                 // otomatis dan jarang diubah, jadi di paling bawah.
@@ -272,16 +293,16 @@ class QuotationResource extends Resource
                                     ->required()
                                     ->unique(ignoreRecord: true)
                                     ->disabledOn('edit')
+                                    ->helperText('Dibuat otomatis; ubah hanya kalau perlu.')
                                     ->maxLength(255),
                             ]),
 
                         // Hasil (Deal / Tidak Jadi) baru ada setelah lead ditindaklanjuti, jadi tidak ditampilkan di form buat.
                         Forms\Components\Section::make('Hasil')
-                            ->icon('heroicon-o-flag')
                             ->hiddenOn('create')
                             ->schema([
                                 Forms\Components\Select::make('outcome')
-                                    ->label('Hasil')
+                                    ->label('Hasil')->hiddenLabel()
                                     ->options(\App\Support\LeadOutcome::OUTCOMES)
                                     ->placeholder('Belum ada hasil')
                                     ->live()
@@ -325,11 +346,9 @@ class QuotationResource extends Resource
                     ->columnSpan(['lg' => 2])
                     ->schema([
                         InfolistSection::make('Pelanggan')
-                            ->icon('heroicon-o-user')
                             ->columns(2)
                             ->schema([
                                 TextEntry::make('customer_name')->label('Nama Pelanggan')->weight('semibold'),
-                                TextEntry::make('license_plate')->label('Plat Nomor')->placeholder('—'),
                                 TextEntry::make('customer_phone')
                                     ->label('No. Telepon / WhatsApp')
                                     ->icon('heroicon-o-phone')
@@ -341,16 +360,15 @@ class QuotationResource extends Resource
                             ]),
 
                         InfolistSection::make('Kendaraan')
-                            ->icon('heroicon-o-truck')
-                            ->columns(3)
+                            ->columns(['default' => 2, 'md' => 4])
                             ->schema([
                                 TextEntry::make('vehicle.brand')->label('Merek Kendaraan')->placeholder('—'),
                                 TextEntry::make('vehicle.model')->label('Tipe Kendaraan')->placeholder('—'),
                                 TextEntry::make('vehicle.variant')->label('Varian')->placeholder('—'),
+                                TextEntry::make('license_plate')->label('Plat Nomor')->placeholder('—')->fontFamily('mono'),
                             ]),
 
                         InfolistSection::make('Produk yang Diminati')
-                            ->icon('heroicon-o-cube')
                             ->schema([
                                 RepeatableEntry::make('items')
                                     ->hiddenLabel()
@@ -367,7 +385,6 @@ class QuotationResource extends Resource
                     ->columnSpan(['lg' => 1])
                     ->schema([
                         InfolistSection::make('Penanganan')
-                            ->icon('heroicon-o-adjustments-horizontal')
                             ->schema([
                                 TextEntry::make('status')
                                     ->label('Status Follow-up')
@@ -384,15 +401,15 @@ class QuotationResource extends Resource
                                     ->label('Hasil')
                                     ->badge()
                                     ->formatStateUsing(fn (?string $state) => $state === 'won' ? 'Deal' : ($state === 'lost' ? 'Tidak Jadi' : 'Belum ada hasil'))
+                                    ->placeholder('Belum ada hasil')
                                     ->color(fn (?string $state) => match ($state) { 'won' => 'success', 'lost' => 'danger', default => 'gray' }),
-                                TextEntry::make('owner.name')->label('Penanggung Jawab')->placeholder('Belum ditentukan'),
+                                TextEntry::make('owner.name')->label('Penanggung Jawab')->placeholder('—'),
                                 TextEntry::make('store.name')->label('Toko/Dealer')->placeholder('—'),
                                 // Nomor quotation di paling bawah, sama dengan urutan isian di form (status dan penanggung jawab lebih sering dicari).
                                 TextEntry::make('quotation_number')->label('No. Quotation')->copyable(),
                             ]),
 
                         InfolistSection::make('Jejak Lead')
-                            ->icon('heroicon-o-clock')
                             ->schema([
                                 TextEntry::make('created_at')->label('Masuk')->dateTime('d M Y H:i'),
                                 TextEntry::make('contacted_at')
@@ -433,18 +450,13 @@ class QuotationResource extends Resource
                     ->description(fn (Quotation $record) => $record->customer_phone)
                     ->searchable(['customer_name', 'customer_phone', 'customer_email']),
 
-                // Kendaraan dengan produk yang diminati di bawahnya (triase cepat tanpa membuka record; eager-load 'items.filmProduct').
+                // Kendaraan (merek dan model) dengan varian dan produk yang diminati di bawahnya, satu baris dan dipotong (triase cepat tanpa membuka
+                // record; eager-load 'items.filmProduct'). Teks lengkapnya ada di tooltip, supaya baris tidak membengkak jadi 4-5 baris.
                 Tables\Columns\TextColumn::make('vehicle.model')
                     ->label('Kendaraan')
-                    ->formatStateUsing(fn ($record) => $record->vehicle
-                        ? "{$record->vehicle->brand} {$record->vehicle->model}"
-                            . ($record->vehicle->variant ? " — {$record->vehicle->variant}" : '')
-                        : '—')
-                    ->description(fn (Quotation $record) => $record->items
-                        ->map(fn ($item) => $item->filmProduct?->name)
-                        ->filter()
-                        ->join(', ') ?: null)
-                    ->wrap(),
+                    ->formatStateUsing(fn ($record) => $record->vehicle ? "{$record->vehicle->brand} {$record->vehicle->model}" : '—')
+                    ->description(fn (Quotation $record) => \Illuminate\Support\Str::limit(static::vehicleDetail($record), 48) ?: null)
+                    ->tooltip(fn (Quotation $record) => static::vehicleDetail($record) ?: null),
 
                 Tables\Columns\TextColumn::make('status')
                     ->label('Status')
@@ -483,8 +495,8 @@ class QuotationResource extends Resource
                 // Masuk: tanggal, dengan "berapa lama lalu" di bawahnya.
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('Masuk')
-                    ->dateTime('d M Y H:i')
-                    ->description(fn (Quotation $record) => $record->created_at?->locale('id')->diffForHumans())
+                    ->dateTime('d M Y')
+                    ->description(fn (Quotation $record) => $record->created_at?->format('H:i') . ' · ' . $record->created_at?->locale('id')->diffForHumans())
                     ->sortable(),
 
                 // SLA follow-up: terisi otomatis begitu status pertama kali berubah dari 'new' (QuotationObserver::updating()).
@@ -581,17 +593,10 @@ class QuotationResource extends Resource
                     ->icon('heroicon-o-arrow-path')
                     ->iconButton()
                     ->tooltip('Ubah status')
-                    ->form([
-                        Forms\Components\Select::make('status')
-                            ->label('Status Follow-up')
-                            ->options([
-                                'new'       => 'New',
-                                'contacted' => 'Contacted',
-                                'closed'    => 'Closed',
-                                'cancelled' => 'Cancelled',
-                            ])
-                            ->required(),
-                    ])
+                    ->modalHeading(fn (Quotation $record) => 'Ubah status ' . $record->customer_name)
+                    ->modalWidth('md')
+                    ->modalSubmitActionLabel('Simpan status')
+                    ->form(static::quickStatusForm())
                     ->fillForm(fn (Quotation $record) => ['status' => $record->status])
                     ->action(fn (Quotation $record, array $data) => $record->update(['status' => $data['status']])),
 
@@ -607,8 +612,13 @@ class QuotationResource extends Resource
 
                     Tables\Actions\EditAction::make(),
 
-                    Tables\Actions\DeleteAction::make()
-                        ->visible(fn () => auth()->user()?->isFullAccess() ?? false),
+                    \App\Support\ConfirmModal::delete(
+                        Tables\Actions\DeleteAction::make()
+                            ->visible(fn () => auth()->user()?->isFullAccess() ?? false),
+                        'quotation',
+                        fn ($record) => $record->customer_name,
+                        'Data lead, kebutuhan pelanggan, dan catatan follow-up ikut terhapus.',
+                    ),
                 ])->icon('heroicon-o-ellipsis-horizontal')->tooltip('Aksi lain'),
             ])
             ->bulkActions([
@@ -627,6 +637,14 @@ class QuotationResource extends Resource
             // 'sort_priority' dihitung di getEloquentQuery(): lead 'new' selalu di atas (yang paling lama menunggu paling atas),
             // sisanya terbaru dulu. Diabaikan otomatis kalau staf mengurutkan lewat kepala kolom.
             ->defaultSort('sort_priority');
+    }
+
+    /** Varian kendaraan dan produk yang diminati, dipisah titik tengah ("Black Crystal M8-M · Ultra Clear, Nano Ceramic"). */
+    protected static function vehicleDetail(Quotation $record): string
+    {
+        $products = $record->items->map(fn ($item) => $item->filmProduct?->name)->filter()->join(', ');
+
+        return collect([$record->vehicle?->variant, $products])->filter()->implode(' · ');
     }
 
     public static function getRelations(): array

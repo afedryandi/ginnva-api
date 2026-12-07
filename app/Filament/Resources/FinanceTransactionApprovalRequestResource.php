@@ -184,7 +184,7 @@ class FinanceTransactionApprovalRequestResource extends Resource
                     ->boolean()
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('amount')
+                Tables\Columns\TextColumn::make('amount')->alignEnd()
                     ->label('Nominal')
                     ->getStateUsing(fn (FinanceTransactionApprovalRequest $r) => 'Rp' . number_format((float) ($r->payload['amount'] ?? 0), 0, ',', '.')),
 

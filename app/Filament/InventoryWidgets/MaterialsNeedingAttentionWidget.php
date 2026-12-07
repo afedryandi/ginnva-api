@@ -84,7 +84,7 @@ class MaterialsNeedingAttentionWidget extends BaseWidget
                 Tables\Columns\TextColumn::make('name')
                     ->label('Nama Bahan'),
 
-                Tables\Columns\TextColumn::make('current_stock')
+                Tables\Columns\TextColumn::make('current_stock')->alignEnd()
                     ->label('Stok')
                     ->formatStateUsing(fn ($state, RawMaterial $record) => number_format((float) $state, 2) . ' ' . $record->unit),
 
@@ -92,7 +92,7 @@ class MaterialsNeedingAttentionWidget extends BaseWidget
                 // menipis dan stok saat ini (berapa unit lagi yang perlu
                 // dipesan supaya kembali di atas ambang). Tanpa lead-time
                 // atau kecepatan pemakaian — cuma target minimum.
-                Tables\Columns\TextColumn::make('reorder_suggestion')
+                Tables\Columns\TextColumn::make('reorder_suggestion')->alignEnd()
                     ->label('Saran Reorder')
                     ->state(function (RawMaterial $record) {
                         if ($record->reorder_point === null || ! $record->isLowStock()) {

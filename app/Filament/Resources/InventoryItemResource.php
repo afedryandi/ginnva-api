@@ -361,7 +361,7 @@ class InventoryItemResource extends Resource
                     ->placeholder('—')
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('scrollCode.remaining_length_meters')
+                Tables\Columns\TextColumn::make('scrollCode.remaining_length_meters')->alignEnd()
                     ->label('Sisa Panjang')
                     ->placeholder('—')
                     ->formatStateUsing(fn ($state, InventoryItem $record) => $record->scrollCode?->total_length_meters !== null

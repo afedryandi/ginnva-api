@@ -90,7 +90,7 @@ class PaymentAccountResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Rekening')->columns(2)->schema([
                 Forms\Components\TextInput::make('name')->label('Nama')->required()->maxLength(120)->placeholder('mis. Kas Toko PIK 2 atau BCA Operasional'),
 
@@ -148,8 +148,9 @@ class PaymentAccountResource extends Resource
                 Forms\Components\Toggle::make('is_active')->label('Aktif')->default(true),
             ]),
 
+        ], [
             Forms\Components\Section::make('Kas kecil (dana tetap)')
-                ->columns(3)
+                ->columns(1)
                 ->visible(fn (Forms\Get $get) => $get('kind') === 'kas_kecil')
                 ->description('Pengeluaran kecil dicatat lewat Transaksi Keuangan dengan memilih rekening ini. Sampai batas per bukti, tidak perlu persetujuan direksi.')
                 ->schema([
@@ -159,7 +160,7 @@ class PaymentAccountResource extends Resource
                 ]),
 
             Forms\Components\Section::make('Data bank (opsional)')
-                ->columns(3)
+                ->columns(1)
                 ->visible(fn (Forms\Get $get) => $get('kind') === 'bank')
                 ->schema([
                     Forms\Components\TextInput::make('bank_name')->label('Bank')->maxLength(80),
@@ -167,7 +168,7 @@ class PaymentAccountResource extends Resource
                     Forms\Components\TextInput::make('account_holder')->label('Atas nama')->maxLength(120),
                     Forms\Components\Textarea::make('notes')->label('Catatan')->rows(2)->columnSpanFull(),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table
@@ -181,11 +182,11 @@ class PaymentAccountResource extends Resource
                 Tables\Columns\TextColumn::make('methods')->label('Metode')->badge()
                     ->formatStateUsing(fn ($state) => Booking::PAYMENT_METHOD_LABELS[$state] ?? $state)->placeholder('—'),
                 Tables\Columns\IconColumn::make('is_default')->label('Bawaan')->boolean(),
-                Tables\Columns\TextColumn::make('balance')
+                Tables\Columns\TextColumn::make('balance')->alignEnd()
                     ->label('Saldo')
                     ->state(fn (PaymentAccount $record) => $record->chartAccount ? app(FinancialStatementService::class)->balanceAsOf($record->chartAccount, now()) : 0)
                     ->money('IDR', locale: 'id'),
-                Tables\Columns\TextColumn::make('float_amount')->label('Plafon')->money('IDR', locale: 'id')->placeholder('—')->toggleable(),
+                Tables\Columns\TextColumn::make('float_amount')->alignEnd()->label('Plafon')->money('IDR', locale: 'id')->placeholder('—')->toggleable(),
                 Tables\Columns\IconColumn::make('is_active')->label('Aktif')->boolean(),
             ])
             ->defaultSort('name')

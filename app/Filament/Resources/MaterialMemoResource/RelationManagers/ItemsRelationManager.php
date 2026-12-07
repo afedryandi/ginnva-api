@@ -94,19 +94,19 @@ class ItemsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('car_part')
                     ->label('Bagian Mobil')
                     ->placeholder('—'),
-                Tables\Columns\TextColumn::make('qty_taken')
+                Tables\Columns\TextColumn::make('qty_taken')->alignEnd()
                     ->label('Diambil')
                     ->placeholder('—')
                     ->formatStateUsing(fn ($state, $record) => $state === null ? '—' : number_format((float) $state, 2) . ' ' . $record->unit),
-                Tables\Columns\TextColumn::make('qty_returned')
+                Tables\Columns\TextColumn::make('qty_returned')->alignEnd()
                     ->label('Dikembalikan')
                     ->placeholder('Belum diisi')
                     ->formatStateUsing(fn ($state, $record) => $state === null ? null : number_format((float) $state, 2) . ' ' . $record->unit),
-                Tables\Columns\TextColumn::make('qty_used')
+                Tables\Columns\TextColumn::make('qty_used')->alignEnd()
                     ->label('Terpakai')
                     ->placeholder('—')
                     ->formatStateUsing(fn ($state, $record) => $state === null ? '—' : number_format((float) $state, 2) . ' ' . $record->unit),
-                Tables\Columns\TextColumn::make('meters_used')
+                Tables\Columns\TextColumn::make('meters_used')->alignEnd()
                     ->label('Meter Dipakai')
                     ->placeholder('—')
                     ->formatStateUsing(fn ($state) => $state === null ? '—' : number_format((float) $state, 2) . ' meter'),

@@ -32,8 +32,22 @@ class PriceCalculator
 {
     public const VEHICLE_SIZES = ['S', 'M', 'L', 'XL', 'XXL'];
 
+    /** Label tampilan tiap ukuran (sama dengan form Harga Jual per Ukuran Kendaraan di Produk). */
+    public const VEHICLE_SIZE_LABELS = [
+        'S' => 'S — City Car (Agya, Brio)',
+        'M' => 'M — Sedan / Hatchback',
+        'L' => 'L — SUV / MPV (Fortuner, Innova)',
+        'XL' => 'XL — Large SUV / Van (Alphard)',
+        'XXL' => 'XXL — Bus / Truck',
+    ];
+
     public static function priceFor(FilmProduct $product, ?string $vehicleSize, ?int $customerGroupId = null): ?float
     {
+        // Harga kaca film tidak disimpan di produk: ditentukan dari luas kaca tiap mobil lewat kalkulator Price List (keputusan pemilik 2026-12-02).
+        if ($product->product_type === 'window_film') {
+            return null;
+        }
+
         if ($customerGroupId !== null) {
             $groupPrice = $product->groupPrices->firstWhere('customer_group_id', $customerGroupId);
 
@@ -97,6 +111,11 @@ class PriceCalculator
      */
     public static function isPriced(FilmProduct $product): bool
     {
+        // Produk kaca film memang tanpa harga di sini (lihat priceFor), jadi tidak dihitung "belum berharga".
+        if ($product->product_type === 'window_film') {
+            return true;
+        }
+
         return (float) $product->base_price > 0 || $product->prices->isNotEmpty();
     }
 }

@@ -293,7 +293,7 @@ class RecurringBillTemplateResource extends Resource
                 Tables\Columns\TextColumn::make('chartOfAccount.name')
                     ->label('Akun Beban'),
 
-                Tables\Columns\TextColumn::make('amount')
+                Tables\Columns\TextColumn::make('amount')->alignEnd()
                     ->label('Nominal')
                     ->money('IDR')
                     ->sortable()

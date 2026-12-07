@@ -15,6 +15,11 @@ class ListWarranties extends ListRecords
 {
     protected static string $resource = WarrantyResource::class;
 
+    public function getSubheading(): ?string
+    {
+        return 'Sertifikat garansi pelanggan. Gunakan tab untuk melihat yang menunggu review atau akan berakhir.';
+    }
+
     protected function getHeaderActions(): array
     {
         return [

@@ -26,7 +26,7 @@ class BookingsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('booking_number')->label('No. Booking')->searchable(),
                 Tables\Columns\TextColumn::make('sale_date')->label('Tanggal Penjualan')->date('d M Y')->placeholder('—')->sortable(),
                 Tables\Columns\TextColumn::make('status')->label('Status')->badge(),
-                Tables\Columns\TextColumn::make('transaction_amount')->label('Nilai')->money('IDR')->placeholder('—'),
+                Tables\Columns\TextColumn::make('transaction_amount')->alignEnd()->label('Nilai')->money('IDR')->placeholder('—'),
                 Tables\Columns\TextColumn::make('created_at')->label('Dibuat')->dateTime('d M Y')->sortable(),
             ])
             ->defaultSort('created_at', 'desc')

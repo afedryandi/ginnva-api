@@ -97,7 +97,6 @@ class BookingRevenueStatsWidget extends BaseWidget
 
             Stat::make('Rata-rata Nilai Booking', $this->formatRupiah($avgThisMonth))
                 ->description("{$monthCount} booking tercatat bulan ini")
-                ->descriptionIcon('heroicon-m-calculator')
                 ->color('gray'),
 
             // Split "Sudah Diterima" vs "Piutang" — referensi "Penjualan
@@ -110,13 +109,12 @@ class BookingRevenueStatsWidget extends BaseWidget
             // sini cuma dari booking yang eksplisit belum lunas semua.
             Stat::make('Sudah Diterima (Bulan Ini)', $this->formatRupiah($receivedThisMonth))
                 ->description('Dari Pendapatan Bulan Ini di atas')
-                ->descriptionIcon('heroicon-m-check-circle')
-                ->color('success')
+                ->color('gray')
                 ->url(BookingResource::getUrl('index')),
 
             Stat::make('Piutang (Bulan Ini)', $this->formatRupiah($outstandingThisMonth))
                 ->description($outstandingThisMonth > 0 ? 'Belum lunas penuh — perlu ditagih' : 'Semua booking bulan ini lunas')
-                ->descriptionIcon($outstandingThisMonth > 0 ? 'heroicon-m-exclamation-triangle' : 'heroicon-m-check-circle')
+                ->descriptionIcon($outstandingThisMonth > 0 ? 'heroicon-m-exclamation-triangle' : null)
                 ->color($outstandingThisMonth > 0 ? 'danger' : 'gray')
                 ->url(BookingResource::getUrl('index')),
         ];

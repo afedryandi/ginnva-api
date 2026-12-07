@@ -62,7 +62,7 @@ class LeaveTypeResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Jenis')
                 ->columns(2)
                 ->schema([
@@ -88,8 +88,9 @@ class LeaveTypeResource extends Resource
                     Forms\Components\TextInput::make('sort_order')->label('Urutan')->numeric()->integer()->default(100)->minValue(0),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Aturan')
-                ->columns(2)
+                ->columns(1)
                 ->schema([
                     Forms\Components\Toggle::make('deducts_annual_quota')
                         ->label('Memotong jatah cuti tahunan')
@@ -119,7 +120,7 @@ class LeaveTypeResource extends Resource
                             ? 'Jenis dasar (Izin, Sakit, Cuti Tahunan) tidak bisa dinonaktifkan.'
                             : 'Jenis nonaktif tidak bisa dipilih untuk pengajuan baru; pengajuan yang sudah ada tidak berubah.'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table

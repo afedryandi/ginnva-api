@@ -97,7 +97,7 @@ class BudgetResource extends Resource
                 Tables\Columns\TextColumn::make('period_month')->label('Bulan')->date('F Y')->sortable(),
                 Tables\Columns\TextColumn::make('store.name')->label('Toko')->placeholder('Seluruh perusahaan'),
                 Tables\Columns\TextColumn::make('account.display_name')->label('Akun'),
-                Tables\Columns\TextColumn::make('amount')->label('Anggaran')->money('IDR', locale: 'id'),
+                Tables\Columns\TextColumn::make('amount')->alignEnd()->label('Anggaran')->money('IDR', locale: 'id'),
             ])
             ->defaultSort('period_month', 'desc')
             ->actions([

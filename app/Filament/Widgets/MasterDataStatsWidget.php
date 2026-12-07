@@ -35,8 +35,7 @@ class MasterDataStatsWidget extends BaseWidget
 
         if ($user?->hasMenuAccess(StoreResource::class) ?? false) {
             $stats[] = Stat::make('Toko Aktif', Store::where('is_active', true)->count())
-                ->description('Total toko/dealer yang tampil di web publik')
-                ->descriptionIcon('heroicon-m-building-storefront')
+                ->description('Tampil di web publik')
                 ->color('gray')
                 ->url(StoreResource::getUrl('index', ['tableFilters' => ['is_active' => ['value' => '1']]]));
         }
@@ -44,8 +43,7 @@ class MasterDataStatsWidget extends BaseWidget
         // Khusus super_admin — gambaran nasional, tidak relevan untuk admin toko.
         if ($isSuperAdmin) {
             $stats[] = Stat::make('Produk Film', FilmProduct::where('is_active', true)->count())
-                ->description('Produk film aktif yang ditampilkan di website & aplikasi')
-                ->descriptionIcon('heroicon-m-film')
+                ->description('Tampil di website dan aplikasi')
                 ->color('gray')
                 ->url(FilmProductResource::getUrl('index'));
         }

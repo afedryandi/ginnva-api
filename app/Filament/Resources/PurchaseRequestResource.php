@@ -121,7 +121,7 @@ class PurchaseRequestResource extends Resource
     {
         $isSuperAdmin = auth()->user()?->isFullAccess();
 
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Detail Permohonan')
                 ->columns(2)
                 ->schema([
@@ -211,9 +211,10 @@ class PurchaseRequestResource extends Resource
                         ->rows(2)
                         ->columnSpanFull(),
                 ]),
+        ], [
             // Hanya di halaman Lihat/Ubah: riwayat pemrosesan permohonan.
             Forms\Components\Section::make('Proses Permohonan')
-                ->columns(2)
+                ->columns(1)
                 ->visible(fn (?PurchaseRequest $record) => $record !== null)
                 ->schema([
                     Forms\Components\Placeholder::make('p_status')->label('Status')
@@ -239,7 +240,7 @@ class PurchaseRequestResource extends Resource
                     Forms\Components\Placeholder::make('p_recorded')->label('Tercatat ke Stok/Aset')
                         ->content(fn (?PurchaseRequest $record) => $record?->stock_recorded_at ? 'Ya, ' . $record->stock_recorded_at->format('d M Y H:i') : 'Belum'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function statusLabel(string $status): string
@@ -299,7 +300,7 @@ class PurchaseRequestResource extends Resource
                         default           => null,
                     }),
 
-                Tables\Columns\TextColumn::make('quantity')
+                Tables\Columns\TextColumn::make('quantity')->alignEnd()
                     ->label('Jumlah')
                     ->formatStateUsing(fn (PurchaseRequest $record) => rtrim(rtrim(number_format((float) $record->quantity, 2, ',', '.'), '0'), ',') . ($record->unit ? " {$record->unit}" : ''))
                     ->description(fn (PurchaseRequest $record) => $record->quantity_approved !== null
@@ -312,7 +313,7 @@ class PurchaseRequestResource extends Resource
                     ->getStateUsing(fn (PurchaseRequest $record) => $record->stock_recorded_at !== null)
                     ->toggleable(isToggledHiddenByDefault: true),
 
-                Tables\Columns\TextColumn::make('quantity_received')
+                Tables\Columns\TextColumn::make('quantity_received')->alignEnd()
                     ->label('Diterima')
                     ->formatStateUsing(fn (PurchaseRequest $record) => $record->quantity_received === null
                         ? null
@@ -339,7 +340,7 @@ class PurchaseRequestResource extends Resource
                     })
                     ->formatStateUsing(fn (string $state): string => static::statusLabel($state)),
 
-                Tables\Columns\TextColumn::make('actual_cost')
+                Tables\Columns\TextColumn::make('actual_cost')->alignEnd()
                     ->label('Biaya Aktual')
                     ->visible(fn () => static::canSeeCost())
                     ->money('IDR', locale: 'id')

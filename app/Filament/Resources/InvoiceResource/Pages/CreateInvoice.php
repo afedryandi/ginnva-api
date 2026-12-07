@@ -76,7 +76,8 @@ class CreateInvoice extends CreateRecord
         }
 
         try {
-            return app(InvoiceService::class)->create($data, $items, auth()->id());
+            // Invoice baru selalu disimpan sebagai draf (keputusan pemilik 2026-12-02); terbit lewat tombol Terbitkan setelah isinya dicek.
+            return app(InvoiceService::class)->create($data, $items, auth()->id(), 'draft');
         } catch (RuntimeException $e) {
             Notification::make()
                 ->title('Invoice tidak bisa disimpan')

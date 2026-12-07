@@ -121,7 +121,7 @@ class VehicleResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Data Kendaraan')
                 ->columns(2)
                 ->schema([
@@ -187,8 +187,9 @@ class VehicleResource extends Resource
                         ->required(),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Detail & Status')
-                ->columns(2)
+                ->columns(1)
                 ->schema([
                     Forms\Components\Select::make('body_type')
                         ->label('Tipe Bodi')
@@ -220,7 +221,7 @@ class VehicleResource extends Resource
                         ->columnSpanFull()
                         ->placeholder('mis. generasi, kekhususan kaca/panel'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table
@@ -254,7 +255,7 @@ class VehicleResource extends Resource
                     ->placeholder('—')
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('usage_total')
+                Tables\Columns\TextColumn::make('usage_total')->alignEnd()
                     ->label('Dipakai')
                     ->state(fn (Vehicle $record) => (int) $record->quotations_count + (int) $record->customer_vehicles_count + (int) $record->case_studies_count)
                     ->tooltip('Penawaran + kendaraan pelanggan + studi kasus yang memakai kendaraan ini')

@@ -495,7 +495,7 @@ class StoreResource extends Resource
                     ->color(fn (string $state) => $state === 'Lengkap' ? 'success' : 'warning')
                     ->wrap(),
 
-                Tables\Columns\TextColumn::make('active_users_count')
+                Tables\Columns\TextColumn::make('active_users_count')->alignEnd()
                     ->label('Karyawan Aktif')
                     ->numeric()
                     ->toggleable(),

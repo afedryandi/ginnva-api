@@ -57,7 +57,7 @@
         @media (min-width: 1280px) { .cc-layout { grid-template-columns: minmax(0, 1fr) 21rem; } }
 
         .cc-cal { padding: 1.25rem; }
-        .cc-legend { display: flex; flex-wrap: wrap; gap: .375rem 1rem; margin: 0 0 .25rem; font-size: .75rem; color: var(--cc-muted); }
+        .cc-legend { display: flex; flex-wrap: wrap; gap: .375rem 1rem; margin: 0 0 1rem; font-size: .75rem; color: var(--cc-muted); }
         .cc-legend span { display: inline-flex; align-items: center; gap: .375rem; }
         .cc-sw { display: inline-block; width: .75rem; height: .75rem; border: 1px solid var(--cc-line); border-radius: .25rem; }
         .cc-sw.is-today { background: var(--cc-accent); border-color: var(--cc-accent); border-radius: 50%; }
@@ -162,11 +162,6 @@
                     <span><i class="cc-sw is-weekly"></i> Libur rutin mingguan</span>
                     <span><i class="cc-sw is-override"></i> Kapasitas diatur manual</span>
                 </div>
-                <p class="cc-hint">
-                    Angka = booking yang menempati / kapasitas harian layanan berat (PPF, Kaca Film). Detailing dan Premium Wash dihitung per jam dan diatur di data Toko.
-                    Libur rutin mingguan diatur di Toko &gt; Jam Operasional.
-                    @if ($canOpenDay) Klik tanggal (hari ini atau ke depan) untuk mengatur kapasitas atau menutup/membukanya. @endif
-                </p>
 
                 <div class="cc-weekdays">
                     @foreach ($dayLabels as $label)
@@ -218,6 +213,11 @@
                         </button>
                     @endforeach
                 </div>
+                <p class="cc-hint" style="margin:1rem 0 0">
+                    Angka = booking yang menempati / kapasitas harian layanan berat (PPF, Kaca Film). Detailing dan Premium Wash dihitung per jam dan diatur di data Toko.
+                    Libur rutin mingguan diatur di Toko &gt; Jam Operasional.
+                    @if ($canOpenDay) Klik tanggal (hari ini atau ke depan) untuk mengatur kapasitas atau menutup/membukanya. @endif
+                </p>
             </div>
 
             <div class="cc-card cc-side">

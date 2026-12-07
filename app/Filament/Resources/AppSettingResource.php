@@ -74,21 +74,33 @@ class AppSettingResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->columns(1)->schema([
-            Forms\Components\Section::make(fn (?AppSetting $record) => AppSetting::DEFINITIONS[$record?->key]['label'] ?? ($record?->key ?? 'Teks'))
-                ->description('Teks ini tampil ke pelanggan di aplikasi dan langsung terbaca tanpa rilis.')
-                ->icon('heroicon-o-document-text')
+        return $form->columns(1)->schema(\App\Support\FormLayout::twoOne([
+            Forms\Components\Section::make('Isi teks')
+                ->description('Tampil ke pelanggan di aplikasi dan langsung terbaca tanpa rilis.')
                 ->schema([
                     Forms\Components\Textarea::make('value')
                         ->label('Isi Teks')
-                        ->rows(8)
+                        ->hiddenLabel()
+                        ->rows(10)
                         ->required()
                         ->maxLength(1000)
                         ->live(debounce: 300)
-                        ->hint(fn (Forms\Get $get) => mb_strlen((string) $get('value')) . ' / 1000')
-                        ->helperText(fn (?AppSetting $record) => AppSetting::DEFINITIONS[$record?->key]['help'] ?? null),
+                        ->hint(fn (Forms\Get $get) => mb_strlen((string) $get('value')) . ' / 1000'),
                 ]),
-        ]);
+        ], [
+            Forms\Components\Section::make('Keterangan')
+                ->extraAttributes(['class' => 'qt-aside'])
+                ->schema([
+                    Forms\Components\Placeholder::make('help')
+                        ->hiddenLabel()
+                        ->content(fn (?AppSetting $record) => AppSetting::DEFINITIONS[$record?->key]['help'] ?? 'Tidak ada keterangan.'),
+                    Forms\Components\Placeholder::make('last_change')
+                        ->label('Terakhir diubah')
+                        ->content(fn (?AppSetting $record) => $record?->updated_at
+                            ? $record->updated_at->locale('id')->translatedFormat('d M Y, H:i')
+                            : '—'),
+                ]),
+        ]));
     }
 
     public static function table(Table $table): Table
@@ -96,16 +108,17 @@ class AppSettingResource extends Resource
         return $table
             ->paginated(false)
             ->emptyStateHeading('Belum ada teks')
-            ->emptyStateIcon('heroicon-o-document-text')
-            ->columns([
+                        ->columns([
                 // Nama pengaturan tegas, petunjuk singkat sebagai keterangan di bawahnya.
                 Tables\Columns\TextColumn::make('key')
                     ->label('Pengaturan')
                     ->formatStateUsing(fn (string $state) => AppSetting::DEFINITIONS[$state]['label'] ?? $state)
-                    ->weight('semibold')
-                    ->description(fn (AppSetting $record) => \Illuminate\Support\Str::limit(AppSetting::DEFINITIONS[$record->key]['help'] ?? '', 90)),
-                Tables\Columns\TextColumn::make('value')->label('Isi')->limit(120)->wrap(),
-                Tables\Columns\TextColumn::make('updated_at')->label('Diubah')->since()->color('gray'),
+                    ->weight('medium')
+                    ->wrap()
+                    ->extraAttributes(['style' => 'min-width:12rem; max-width:20rem'])
+                    ->description(fn (AppSetting $record) => \Illuminate\Support\Str::limit(AppSetting::DEFINITIONS[$record->key]['help'] ?? '', 60)),
+                Tables\Columns\TextColumn::make('value')->label('Isi')->wrap()->lineClamp(3)->color('gray')->extraAttributes(['style' => 'min-width:14rem; max-width:32rem']),
+                Tables\Columns\TextColumn::make('updated_at')->label('Diubah')->dateTime('d M Y, H:i')->color('gray')->tooltip(fn (AppSetting $record) => $record->updated_at?->diffForHumans()),
             ])
             ->actions([
                 Tables\Actions\EditAction::make()->iconButton()->tooltip('Ubah'),

@@ -221,6 +221,11 @@ class AdminPanelProvider extends PanelProvider
                 \Filament\View\PanelsRenderHook::USER_MENU_BEFORE,
                 fn (): string => auth()->check() ? view('filament.partials.approval-topbar-link')->render() : ''
             )
+            // Kepala menu avatar: identitas akun yang sedang masuk (nama, peran, toko, kontak).
+            ->renderHook(
+                \Filament\View\PanelsRenderHook::USER_MENU_PROFILE_BEFORE,
+                fn (): string => auth()->check() ? view('filament.partials.user-menu-header')->render() : ''
+            )
             // Pintasan "Panduan" di menu avatar (pojok kanan atas): tempat yang biasa dicari staf untuk bantuan.
             ->userMenuItems([
                 \Filament\Navigation\MenuItem::make()

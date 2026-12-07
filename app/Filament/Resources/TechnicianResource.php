@@ -332,7 +332,7 @@ class TechnicianResource extends Resource
 
                 // Data komisi sensitif -- disembunyikan default & khusus
                 // isFullAccess, sama filosofi PayrollResource (net_pay).
-                Tables\Columns\TextColumn::make('commission_amount')
+                Tables\Columns\TextColumn::make('commission_amount')->alignEnd()
                     ->label('Komisi/Pekerjaan')
                     ->money('IDR', locale: 'id')
                     ->placeholder('Belum diatur')

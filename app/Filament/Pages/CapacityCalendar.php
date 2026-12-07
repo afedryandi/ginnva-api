@@ -177,15 +177,18 @@ class CapacityCalendar extends Page
                 ->modalSubmitActionLabel('Tutup Tanggal')
                 ->form([
                     Grid::make(2)->schema([
-                        DatePicker::make('from')->label('Dari Tanggal')->native(false)->default(today())->minDate(today())->required()->live(),
-                        DatePicker::make('to')->label('Sampai Tanggal')->native(false)->default(today())->minDate(today())->afterOrEqual('from')->required()->live(),
+                        DatePicker::make('from')->label('Dari Tanggal')->native(false)->displayFormat('d M Y')->default(today())->minDate(today())->required()->live(),
+                        DatePicker::make('to')->label('Sampai Tanggal')->native(false)->displayFormat('d M Y')->default(today())->minDate(today())->afterOrEqual('from')->required()->live(),
                     ]),
+                    Placeholder::make('range_summary')->hiddenLabel()
+                        ->visible(fn (Get $get) => $this->rangeSummary($get('from'), $get('to')) !== null)
+                        ->content(fn (Get $get) => $this->rangeSummary($get('from'), $get('to'), ' akan ditutup')),
                     TextInput::make('reason')->label('Alasan (opsional)')->placeholder('Contoh: Libur nasional, Workshop penuh, Maintenance')->maxLength(255),
                     Placeholder::make('overlap')
                         ->label('Booking yang sudah ada')
                         ->visible(fn (Get $get) => $this->overlapLines($get('from'), $get('to')) !== [])
                         ->content(fn (Get $get) => new HtmlString(
-                            '<div style="color:#b45309">' . implode('<br>', array_map(fn (string $l) => '⚠ ' . e($l), $this->overlapLines($get('from'), $get('to')))) . '</div>'
+                            '<div style="color:#b45309">' . implode('<br>', array_map(fn (string $l) => e($l), $this->overlapLines($get('from'), $get('to')))) . '</div>'
                         )),
                 ])
                 ->action(fn (array $data) => $this->closeRange($data['from'], $data['to'], $data['reason'] ?? null)),
@@ -201,9 +204,12 @@ class CapacityCalendar extends Page
                 ->modalSubmitActionLabel('Terapkan')
                 ->form([
                     Grid::make(2)->schema([
-                        DatePicker::make('from')->label('Dari Tanggal')->native(false)->default(today())->required(),
-                        DatePicker::make('to')->label('Sampai Tanggal')->native(false)->default(today()->addDays(6))->afterOrEqual('from')->required(),
+                        DatePicker::make('from')->label('Dari Tanggal')->native(false)->displayFormat('d M Y')->default(today())->required()->live(),
+                        DatePicker::make('to')->label('Sampai Tanggal')->native(false)->displayFormat('d M Y')->default(today()->addDays(6))->afterOrEqual('from')->required()->live(),
                     ]),
+                    Placeholder::make('range_summary')->hiddenLabel()
+                        ->visible(fn (Get $get) => $this->rangeSummary($get('from'), $get('to')) !== null)
+                        ->content(fn (Get $get) => $this->rangeSummary($get('from'), $get('to'), ' akan diatur')),
                     TextInput::make('capacity')->label('Kapasitas per hari')->numeric()->integer()->minValue(1)->required()
                         ->helperText('Jumlah pekerjaan berat (PPF, Kaca Film) yang boleh masuk per hari.'),
                 ])
@@ -220,9 +226,12 @@ class CapacityCalendar extends Page
                     ->modalSubmitActionLabel('Tutup Semua Toko')
                     ->form([
                         Grid::make(2)->schema([
-                            DatePicker::make('from')->label('Dari Tanggal')->native(false)->default(today())->minDate(today())->required(),
-                            DatePicker::make('to')->label('Sampai Tanggal')->native(false)->default(today())->minDate(today())->afterOrEqual('from')->required(),
+                            DatePicker::make('from')->label('Dari Tanggal')->native(false)->displayFormat('d M Y')->default(today())->minDate(today())->required()->live(),
+                            DatePicker::make('to')->label('Sampai Tanggal')->native(false)->displayFormat('d M Y')->default(today())->minDate(today())->afterOrEqual('from')->required()->live(),
                         ]),
+                        Placeholder::make('range_summary')->hiddenLabel()
+                            ->visible(fn (Get $get) => $this->rangeSummary($get('from'), $get('to')) !== null)
+                            ->content(fn (Get $get) => $this->rangeSummary($get('from'), $get('to'), ' akan ditutup di semua toko aktif')),
                         TextInput::make('reason')->label('Alasan')->placeholder('Mis. Libur Nasional - Hari Kemerdekaan')->required()->maxLength(255),
                     ])
                     ->action(fn (array $data) => $this->closeAllStores($data['from'], $data['to'], $data['reason'])),
@@ -444,6 +453,22 @@ class CapacityCalendar extends Page
         $reason = trim((string) $reason);
 
         return $reason === '' ? null : mb_substr($reason, 0, 255);
+    }
+
+    /** Ringkasan satu baris di bawah isian rentang: berapa hari dan dari kapan sampai kapan (hari yang sudah lewat tidak dihitung). */
+    public function rangeSummary(?string $from, ?string $to, string $suffix = ''): ?HtmlString
+    {
+        $dates = $this->closureDates($from, $to);
+
+        if ($dates === []) {
+            return null;
+        }
+
+        $first = self::idDate($dates[0], 'D, d M');
+        $last = self::idDate($dates[count($dates) - 1], 'D, d M');
+        $span = count($dates) === 1 ? $first : "{$first} sampai {$last}";
+
+        return new HtmlString('<strong style="font-variant-numeric:tabular-nums">' . count($dates) . ' hari</strong> &middot; ' . e($span) . e($suffix));
     }
 
     /** Tanggal dalam rentang yang valid ditutup: hari ini dan seterusnya, paling banyak MAX_CLOSURE_DAYS hari. */

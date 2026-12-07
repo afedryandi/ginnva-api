@@ -114,7 +114,7 @@ class CompanyPolicyResource extends Resource
     {
         $locked = fn (?CompanyPolicy $record) => $record?->acknowledgments()->exists() ?? false;
 
-        return $form->schema([
+        return $form->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Dokumen')
                 ->columns(2)
                 ->schema([
@@ -151,8 +151,9 @@ class CompanyPolicyResource extends Resource
                     Forms\Components\Textarea::make('description')->label('Ringkasan untuk karyawan')->rows(3)->disabled($locked)->dehydrated(fn (?CompanyPolicy $record) => ! $locked($record))->columnSpanFull(),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Penerbitan')
-                ->columns(2)
+                ->columns(1)
                 ->schema([
                     Forms\Components\Toggle::make('requires_acknowledgment')
                         ->label('Karyawan wajib menyatakan menerima')
@@ -184,7 +185,7 @@ class CompanyPolicyResource extends Resource
                         ->live()
                         ->helperText('Hanya dokumen terbit yang terlihat karyawan. Cabut terbit versi lama setelah versi baru terbit. Dokumen terbit wajib punya berkas PDF.'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table

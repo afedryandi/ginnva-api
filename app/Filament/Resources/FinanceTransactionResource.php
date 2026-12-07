@@ -316,7 +316,7 @@ class FinanceTransactionResource extends Resource
                     ->searchable()
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('amount')
+                Tables\Columns\TextColumn::make('amount')->alignEnd()
                     ->label('Nominal')
                     ->money('IDR', locale: 'id')
                     ->weight('bold')

@@ -343,7 +343,7 @@ class ScrollCodeResource extends Resource
                     ->formatStateUsing(fn (ScrollCode $record) => (string) (int) $record->meter_usages_total)
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('remaining_length_meters')
+                Tables\Columns\TextColumn::make('remaining_length_meters')->alignEnd()
                     ->label('Sisa Panjang')
                     ->placeholder('—')
                     ->formatStateUsing(fn (ScrollCode $record) => $record->total_length_meters !== null
@@ -363,7 +363,7 @@ class ScrollCodeResource extends Resource
                     ->color('warning')
                     ->toggleable(),
 
-                Tables\Columns\TextColumn::make('purchase_cost')
+                Tables\Columns\TextColumn::make('purchase_cost')->alignEnd()
                     ->label('Harga/Meter')
                     ->placeholder('Belum diisi')
                     ->formatStateUsing(fn (ScrollCode $record) => $record->costPerMeter() !== null

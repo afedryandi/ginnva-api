@@ -47,7 +47,7 @@ class BookingReworkResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->columns(1)->schema([
+        return $form->columns(1)->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Kejadian')
                 ->description('Booking yang perlu dikerjakan ulang dan dari mana temuannya.')
                 ->icon('heroicon-o-arrow-path')
@@ -82,6 +82,7 @@ class BookingReworkResource extends Resource
                     Forms\Components\DatePicker::make('resolved_on')->label('Selesai dikerjakan ulang')->helperText('Isi saat pekerjaan ulang selesai.')->afterOrEqual('reported_on'),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Perbaikan')
                 ->description('Apa yang perlu diperbaiki dan catatan pembinaan untuk installer.')
                 ->icon('heroicon-o-wrench-screwdriver')
@@ -89,7 +90,7 @@ class BookingReworkResource extends Resource
                     Forms\Components\Textarea::make('reason')->label('Apa yang perlu diperbaiki')->required()->rows(3),
                     Forms\Components\Textarea::make('notes')->label('Catatan pembinaan (opsional)')->rows(2),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table

@@ -71,10 +71,9 @@ class BookingServiceTypeResource extends Resource
 
     public static function form(Form $form): Form
     {
-        return $form->columns(1)->schema([
+        return $form->columns(1)->schema(\App\Support\FormLayout::twoOne([
             Forms\Components\Section::make('Layanan')
                 ->description('Nama dan deskripsi yang dilihat pelanggan di aplikasi.')
-                ->icon('heroicon-o-squares-2x2')
                 ->columns(2)
                 ->schema([
                     Forms\Components\TextInput::make('key')
@@ -99,7 +98,6 @@ class BookingServiceTypeResource extends Resource
 
             Forms\Components\Section::make('Kapasitas dan Jadwal')
                 ->description('Menentukan cara layanan ini dihitung terhadap kapasitas toko.')
-                ->icon('heroicon-o-clock')
                 ->columns(['default' => 1, 'md' => 3])
                 ->schema([
                     Forms\Components\Select::make('capacity_category')
@@ -129,14 +127,14 @@ class BookingServiceTypeResource extends Resource
                         ->helperText('Angka kecil tampil lebih dulu.'),
                 ]),
 
+        ], [
             Forms\Components\Section::make('Tampilan di Aplikasi')
-                ->icon('heroicon-o-device-phone-mobile')
                 ->schema([
                     Forms\Components\Toggle::make('is_active')
                         ->label('Tampil di Aplikasi')
                         ->helperText('Matikan untuk menyembunyikan layanan dari pilihan booking pelanggan.'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function table(Table $table): Table
@@ -150,18 +148,19 @@ class BookingServiceTypeResource extends Resource
                 // Nama tegas, deskripsi sebagai keterangan di bawahnya (satu sel, mudah dipindai).
                 Tables\Columns\TextColumn::make('label')
                     ->label('Layanan')
-                    ->weight('semibold')
+                    ->weight('medium')
                     ->description(fn (BookingServiceType $record) => $record->description ?: null)
                     ->wrap(),
 
-                Tables\Columns\TextColumn::make('key')->label('Kode')->badge()->color('gray'),
+                // Kode teknis (terhubung ke penanda produk di booking): berguna untuk staf IT, bukan untuk pemindaian harian, jadi disembunyikan bawaan.
+                Tables\Columns\TextColumn::make('key')->label('Kode')->badge()->color('gray')->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('capacity_category')
                     ->label('Kapasitas')
                     ->badge()
-                    ->icon(fn (string $state) => $state === BookingServiceType::CATEGORY_LIGHT ? 'heroicon-o-clock' : 'heroicon-o-calendar-days')
                     ->formatStateUsing(fn (string $state) => $state === BookingServiceType::CATEGORY_LIGHT ? 'Ringan (slot jam)' : 'Berat (harian)')
-                    ->color(fn (string $state) => $state === BookingServiceType::CATEGORY_LIGHT ? 'info' : 'warning'),
+                    // Berat menandai layanan yang memakan kapasitas harian toko (yang perlu diperhatikan); ringan netral.
+                    ->color(fn (string $state) => $state === BookingServiceType::CATEGORY_LIGHT ? 'gray' : 'warning'),
 
                 Tables\Columns\TextColumn::make('estimated_duration_days')->label('Lama')->suffix(' hari kerja')->alignEnd(),
 

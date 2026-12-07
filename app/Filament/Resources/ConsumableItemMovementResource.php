@@ -119,11 +119,11 @@ class ConsumableItemMovementResource extends Resource
                         default => $state,
                     }),
 
-                Tables\Columns\TextColumn::make('quantity')
+                Tables\Columns\TextColumn::make('quantity')->alignEnd()
                     ->label('Jumlah')
                     ->formatStateUsing(fn ($state, ConsumableItemMovement $record) => ($state > 0 && $record->type === 'adjustment' ? '+' : '') . number_format((float) $state, 2) . ' ' . ($record->consumableItem?->unit ?? '')),
 
-                Tables\Columns\TextColumn::make('unit_cost')
+                Tables\Columns\TextColumn::make('unit_cost')->alignEnd()
                     ->label('Harga/Satuan')
                     ->visible(fn () => static::canSeeCost())
                     ->money('IDR')
@@ -354,8 +354,8 @@ class ConsumableItemMovementResource extends Resource
 
     public static function infolist(Infolist $infolist): Infolist
     {
-        return $infolist->schema([
-            Infolists\Components\Section::make('Pergerakan')->columns(3)->schema([
+        return $infolist->schema(\App\Support\FormLayout::twoOneInfo([
+            Infolists\Components\Section::make('Pergerakan')->columns(2)->schema([
                 Infolists\Components\TextEntry::make('created_at')->label('Waktu')->dateTime('d M Y, H:i'),
                 Infolists\Components\TextEntry::make('type')->label('Jenis')->badge()
                     ->color(fn (string $state) => match ($state) {
@@ -375,20 +375,21 @@ class ConsumableItemMovementResource extends Resource
                     ->state(fn (ConsumableItemMovement $record) => $record->sourceText())->placeholder('—'),
                 Infolists\Components\TextEntry::make('note')->label('Catatan')->placeholder('—')->columnSpanFull(),
             ]),
-            Infolists\Components\Section::make('Barang')->columns(3)->schema([
+        ], [
+            Infolists\Components\Section::make('Barang')->columns(1)->schema([
                 Infolists\Components\TextEntry::make('consumableItem.name')->label('Barang Habis Pakai')->placeholder('— (barang sudah dihapus)'),
                 Infolists\Components\TextEntry::make('consumableItem.category')->label('Kategori')->placeholder('—'),
                 Infolists\Components\TextEntry::make('consumableItem.current_stock')->label('Stok Sekarang')
                     ->formatStateUsing(fn ($state, ConsumableItemMovement $record) => number_format((float) $state, 2) . ' ' . ($record->consumableItem?->unit ?? '')),
             ]),
-            Infolists\Components\Section::make('Pembatalan')->columns(3)
+            Infolists\Components\Section::make('Pembatalan')->columns(1)
                 ->visible(fn (ConsumableItemMovement $record) => $record->reversed_at !== null)
                 ->schema([
                     Infolists\Components\TextEntry::make('reversed_at')->label('Dibatalkan Pada')->dateTime('d M Y, H:i'),
                     Infolists\Components\TextEntry::make('reverser.name')->label('Dibatalkan Oleh')->placeholder('—'),
                     Infolists\Components\TextEntry::make('reversed_reason')->label('Alasan')->placeholder('—'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function getPages(): array

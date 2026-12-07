@@ -61,41 +61,39 @@ class BookingStatsWidget extends BaseWidget
         $stats = [];
 
         if ($user?->hasMenuAccess(BookingResource::class) ?? false) {
+            // Warna kartu angka punya satu arti: kuning atau merah hanya bila ada yang perlu ditindak; selain itu abu-abu netral tanpa ikon
+            // (visual redesign 2026-12-03). Sparkline dibuang: bentuknya tidak membantu keputusan dan datar saat angkanya kecil.
             $stats[] = Stat::make('Booking Hari Ini', $this->countTodayBookings($user, $isSuperAdmin))
-                ->description('Jadwal servis/pemasangan yang masuk hari ini')
-                ->descriptionIcon('heroicon-m-calendar-days')
-                ->color('info')
-                ->chart($this->dailyTrend(Booking::class, 'created_at', $user, $isSuperAdmin))
+                ->description('Jadwal yang masuk hari ini')
+                ->color('gray')
                 ->url(BookingResource::getUrl('index'));
         }
 
         if ($user?->hasMenuAccess(WarrantyResource::class) ?? false) {
             $stats[] = Stat::make('Garansi Aktif', $this->countActiveWarranties($user, $isSuperAdmin))
-                ->description('QA Certificate approved & belum kedaluwarsa')
-                ->descriptionIcon('heroicon-m-shield-check')
-                ->color('success')
-                ->chart($this->dailyTrend(Warranty::class, 'created_at', $user, $isSuperAdmin))
+                ->description('Sudah disetujui dan belum kedaluwarsa')
+                ->color('gray')
                 ->url(WarrantyResource::getUrl('index', ['tableFilters' => ['status' => ['value' => 'active']]]));
 
-            $stats[] = Stat::make('Menunggu Review QA', $this->countPendingReview($user, $isSuperAdmin))
-                ->description('QA Certificate belum di-approve/reject')
-                ->descriptionIcon('heroicon-m-clock')
-                ->color('warning')
+            $pendingReview = $this->countPendingReview($user, $isSuperAdmin);
+            $stats[] = Stat::make('Menunggu Review QA', $pendingReview)
+                ->description($pendingReview > 0 ? 'Sertifikat QA belum disetujui atau ditolak' : 'Tidak ada yang menunggu')
+                ->descriptionIcon($pendingReview > 0 ? 'heroicon-m-clock' : null)
+                ->color($pendingReview > 0 ? 'warning' : 'gray')
                 ->url(WarrantyResource::getUrl('index', ['tableFilters' => ['review_status' => ['value' => 'pending_review']]]));
 
-            $stats[] = Stat::make('Garansi Hampir Kedaluwarsa', $this->countExpiringWarranties($user, $isSuperAdmin))
-                ->description('Garansi berakhir dalam 30 hari ke depan')
-                ->descriptionIcon('heroicon-m-exclamation-triangle')
-                ->color('danger')
+            $expiring = $this->countExpiringWarranties($user, $isSuperAdmin);
+            $stats[] = Stat::make('Garansi Hampir Kedaluwarsa', $expiring)
+                ->description($expiring > 0 ? 'Berakhir dalam 30 hari ke depan' : 'Tidak ada dalam 30 hari ke depan')
+                ->descriptionIcon($expiring > 0 ? 'heroicon-m-exclamation-triangle' : null)
+                ->color($expiring > 0 ? 'danger' : 'gray')
                 ->url(WarrantyResource::getUrl('index', ['tableFilters' => ['status' => ['value' => 'active']]]));
         }
 
         if ($user?->hasMenuAccess(QuotationResource::class) ?? false) {
             $stats[] = Stat::make('Quotation Baru (7 Hari)', $this->countRecentQuotations($user, $isSuperAdmin))
-                ->description('Permintaan quotation masuk minggu ini')
-                ->descriptionIcon('heroicon-m-document-text')
-                ->color('warning')
-                ->chart($this->dailyTrend(Quotation::class, 'created_at', $user, $isSuperAdmin))
+                ->description('Permintaan masuk minggu ini')
+                ->color('gray')
                 ->url(QuotationResource::getUrl('index'));
         }
 
@@ -109,40 +107,6 @@ class BookingStatsWidget extends BaseWidget
         return ($user?->hasMenuAccess(BookingResource::class) ?? false)
             || ($user?->hasMenuAccess(WarrantyResource::class) ?? false)
             || ($user?->hasMenuAccess(QuotationResource::class) ?? false);
-    }
-
-    /**
-     * Angka mentah 7 hari terakhir untuk sparkline mini-chart di tiap Stat
-     * card — cuma hiasan visual (tren naik/turun sekilas), bukan sumber
-     * data utama, jadi query-nya dibuat seringan mungkin (1 groupBy per
-     * stat, bukan N+1).
-     */
-    protected function dailyTrend(string $modelClass, string $dateColumn, $user, bool $isSuperAdmin): array
-    {
-        $start = now()->subDays(6)->startOfDay();
-
-        $query = $modelClass::query()->where($dateColumn, '>=', $start);
-
-        if (! $isSuperAdmin) {
-            $query->where(function ($q) use ($user) {
-                $q->where('store_id', $user->store_id)
-                    ->orWhereNull('store_id');
-            });
-        } elseif ($this->storeId) {
-            $query->where('store_id', $this->storeId);
-        }
-
-        $rows = $query
-            ->selectRaw("DATE({$dateColumn}) as date, COUNT(*) as total")
-            ->groupBy('date')
-            ->pluck('total', 'date');
-
-        $data = [];
-        for ($date = $start->copy(); $date->lte(now()); $date->addDay()) {
-            $data[] = (int) ($rows[$date->format('Y-m-d')] ?? 0);
-        }
-
-        return $data;
     }
 
     protected function countActiveWarranties($user, bool $isSuperAdmin): int

@@ -66,6 +66,38 @@ class InvoiceFromBookingTest extends TestCase
         ]);
     }
 
+    public function test_the_product_price_follows_the_vehicle_size_then_the_base_price(): void
+    {
+        $ppf = $this->product('ppf', 'Black Crystal');
+        \App\Models\FilmProductPrice::create(['film_product_id' => $ppf->id, 'vehicle_size' => 'S', 'price' => 35_000_000]);
+        \App\Models\FilmProductPrice::create(['film_product_id' => $ppf->id, 'vehicle_size' => 'L', 'price' => 39_000_000]);
+
+        $this->assertEquals(35_000_000, \App\Filament\Resources\InvoiceResource::priceForProduct($ppf->fresh(), 'S'));
+        $this->assertEquals(39_000_000, \App\Filament\Resources\InvoiceResource::priceForProduct($ppf->fresh(), 'L'));
+        $this->assertEquals(100_000, \App\Filament\Resources\InvoiceResource::priceForProduct($ppf->fresh(), 'XXL'), 'Ukuran tanpa harga memakai harga dasar.');
+        $this->assertEquals(100_000, \App\Filament\Resources\InvoiceResource::priceForProduct($ppf->fresh(), null), 'Tanpa ukuran memakai harga dasar.');
+    }
+
+    public function test_choosing_the_vehicle_size_reprices_the_rows_that_use_a_listed_product_automatically(): void
+    {
+        $ppf = $this->product('ppf', 'Black Crystal');
+        \App\Models\FilmProductPrice::create(['film_product_id' => $ppf->id, 'vehicle_size' => 'L', 'price' => 39_000_000]);
+
+        Livewire::test(\App\Filament\Resources\InvoiceResource\Pages\CreateInvoice::class)
+            ->fillForm([
+                'items' => [
+                    ['film_product_id' => $ppf->id, 'name' => 'Black Crystal', 'quantity' => 1, 'unit' => 'Unit', 'price' => 100_000, 'discount_percent' => 0],
+                    ['film_product_id' => null, 'name' => 'Jasa lain', 'quantity' => 1, 'unit' => 'Unit', 'price' => 250_000, 'discount_percent' => 0],
+                ],
+            ])
+            ->set('data.vehicle_size', 'L')
+            ->assertFormSet(function (array $state) {
+                $prices = collect($state['items'])->pluck('price')->map(fn ($p) => (float) $p)->values()->all();
+
+                $this->assertEquals([39_000_000.0, 250_000.0], $prices, 'Baris produk dari daftar mengikuti ukuran; baris lain tidak berubah.');
+            });
+    }
+
     public function test_prefill_carries_vehicle_size_referral_code_and_billing_address_from_the_booking(): void
     {
         $this->customer->update(['address' => 'Jl. Mawar 5, Jakarta']);
@@ -121,7 +153,7 @@ class InvoiceFromBookingTest extends TestCase
         BookingFilmProduct::create(['booking_id' => $booking->id, 'film_product_id' => $a->id, 'position' => Booking::PPF_ALL]);
         BookingFilmProduct::create(['booking_id' => $booking->id, 'film_product_id' => $b->id, 'position' => Booking::PPF_ALL]);
 
-        $ppfLines = array_values(array_filter(InvoiceBookingPrefill::items($booking->fresh()), fn ($i) => str_contains($i['name'], 'Seluruh Bagian PPF')));
+        $ppfLines = array_values(array_filter(InvoiceBookingPrefill::items($booking->fresh()), fn ($i) => str_contains($i['name'], 'Full Body')));
 
         $this->assertCount(2, $ppfLines);
         $this->assertSame([$a->id, $b->id], array_column($ppfLines, 'film_product_id'));

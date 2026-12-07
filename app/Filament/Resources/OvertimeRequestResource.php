@@ -132,7 +132,7 @@ class OvertimeRequestResource extends Resource
                     ->label('Jam')
                     ->formatStateUsing(fn (OvertimeRequest $record) => $record->starts_at->format('H:i') . '–' . $record->ends_at->format('H:i')),
 
-                Tables\Columns\TextColumn::make('minutes')
+                Tables\Columns\TextColumn::make('minutes')->alignEnd()
                     ->label('Durasi')
                     ->formatStateUsing(fn (int $state) => rtrim(rtrim(number_format($state / 60, 1, ',', ''), '0'), ',') . ' jam'),
 

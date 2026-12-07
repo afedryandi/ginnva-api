@@ -172,7 +172,7 @@ class PointTransactionResource extends Resource
                     ])
                     ->formatStateUsing(fn (string $state): string => $state === 'earn' ? 'Dapat Poin' : 'Pakai Poin'),
 
-                Tables\Columns\TextColumn::make('points')
+                Tables\Columns\TextColumn::make('points')->alignEnd()
                     ->label('Poin')
                     ->numeric()
                     ->sortable(),

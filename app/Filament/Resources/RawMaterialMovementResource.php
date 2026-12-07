@@ -140,7 +140,7 @@ class RawMaterialMovementResource extends Resource
                 // Harga batch yang tersalin saat "Catat Masuk" — supaya
                 // tidak perlu buka tab Batch terpisah dan cocokkan tanggal
                 // manual untuk tahu harga beli suatu kejadian masuk.
-                Tables\Columns\TextColumn::make('unit_cost')
+                Tables\Columns\TextColumn::make('unit_cost')->alignEnd()
                     ->label('Harga/Satuan')
                     ->money('IDR')
                     ->placeholder('—')
@@ -385,8 +385,8 @@ class RawMaterialMovementResource extends Resource
 
     public static function infolist(Infolist $infolist): Infolist
     {
-        return $infolist->schema([
-            Infolists\Components\Section::make('Pergerakan')->columns(3)->schema([
+        return $infolist->schema(\App\Support\FormLayout::twoOneInfo([
+            Infolists\Components\Section::make('Pergerakan')->columns(2)->schema([
                 Infolists\Components\TextEntry::make('created_at')->label('Waktu')->dateTime('d M Y, H:i'),
                 Infolists\Components\TextEntry::make('type')->label('Jenis')->badge()
                     ->color(fn (string $state) => match ($state) {
@@ -406,20 +406,21 @@ class RawMaterialMovementResource extends Resource
                     ->state(fn (RawMaterialMovement $record) => $record->sourceText())->placeholder('—'),
                 Infolists\Components\TextEntry::make('note')->label('Catatan')->placeholder('—')->columnSpanFull(),
             ]),
-            Infolists\Components\Section::make('Bahan')->columns(3)->schema([
+        ], [
+            Infolists\Components\Section::make('Bahan')->columns(1)->schema([
                 Infolists\Components\TextEntry::make('rawMaterial.name')->label('Bahan Baku')->placeholder('— (bahan sudah dihapus)'),
                 Infolists\Components\TextEntry::make('rawMaterial.category')->label('Kategori')->placeholder('—'),
                 Infolists\Components\TextEntry::make('rawMaterial.current_stock')->label('Stok Sekarang')
                     ->formatStateUsing(fn ($state, RawMaterialMovement $record) => number_format((float) $state, 2) . ' ' . ($record->rawMaterial?->unit ?? '')),
             ]),
-            Infolists\Components\Section::make('Pembatalan')->columns(3)
+            Infolists\Components\Section::make('Pembatalan')->columns(1)
                 ->visible(fn (RawMaterialMovement $record) => $record->reversed_at !== null)
                 ->schema([
                     Infolists\Components\TextEntry::make('reversed_at')->label('Dibatalkan Pada')->dateTime('d M Y, H:i'),
                     Infolists\Components\TextEntry::make('reverser.name')->label('Dibatalkan Oleh')->placeholder('—'),
                     Infolists\Components\TextEntry::make('reversed_reason')->label('Alasan')->placeholder('—'),
                 ]),
-        ]);
+        ]));
     }
 
     public static function getPages(): array

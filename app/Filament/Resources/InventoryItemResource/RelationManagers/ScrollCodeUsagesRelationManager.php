@@ -40,7 +40,7 @@ class ScrollCodeUsagesRelationManager extends RelationManager
         return $table
             ->recordTitleAttribute('id')
             ->columns([
-                Tables\Columns\TextColumn::make('meters')
+                Tables\Columns\TextColumn::make('meters')->alignEnd()
                     ->label('Meter Dipakai')
                     ->formatStateUsing(fn ($state) => number_format((float) $state, 2) . ' m')
                     ->badge()

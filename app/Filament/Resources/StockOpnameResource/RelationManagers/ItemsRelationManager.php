@@ -35,15 +35,15 @@ class ItemsRelationManager extends RelationManager
                     ->badge()
                     ->formatStateUsing(fn (string $state) => \App\Models\StockOpnameItem::typeLabel($state)),
 
-                Tables\Columns\TextColumn::make('system_quantity')
+                Tables\Columns\TextColumn::make('system_quantity')->alignEnd()
                     ->label('Stok Sistem')
                     ->formatStateUsing(fn ($state, $record) => number_format((float) $state, 2) . ' ' . $record->unit),
 
-                Tables\Columns\TextColumn::make('actual_quantity')
+                Tables\Columns\TextColumn::make('actual_quantity')->alignEnd()
                     ->label('Hasil Hitung Fisik')
                     ->formatStateUsing(fn ($state, $record) => number_format((float) $state, 2) . ' ' . $record->unit),
 
-                Tables\Columns\TextColumn::make('delta')
+                Tables\Columns\TextColumn::make('delta')->alignEnd()
                     ->label('Selisih')
                     ->formatStateUsing(fn ($state, $record) => ($state > 0 ? '+' : '') . number_format((float) $state, 2) . ' ' . $record->unit)
                     ->color(fn ($state) => match (true) {
@@ -60,7 +60,7 @@ class ItemsRelationManager extends RelationManager
                     ->tooltip(fn ($record) => filled($record->note) && mb_strlen($record->note) > 40 ? $record->note : null),
 
                 // Hanya untuk draf: stok sekarang dibanding stok saat dihitung. Selisih diterapkan relatif, jadi ini sekadar informasi.
-                Tables\Columns\TextColumn::make('stock_moved')
+                Tables\Columns\TextColumn::make('stock_moved')->alignEnd()
                     ->label('Stok berubah sejak dihitung')
                     ->state(function ($record) {
                         if (! $this->getOwnerRecord()->isDraft()) {
@@ -80,7 +80,7 @@ class ItemsRelationManager extends RelationManager
                     ->placeholder('—')
                     ->color('warning'),
 
-                Tables\Columns\TextColumn::make('applied_system_quantity')
+                Tables\Columns\TextColumn::make('applied_system_quantity')->alignEnd()
                     ->label('Stok saat diterapkan')
                     ->formatStateUsing(fn ($state, $record) => number_format((float) $state, 2) . ' ' . $record->unit)
                     ->placeholder('—')

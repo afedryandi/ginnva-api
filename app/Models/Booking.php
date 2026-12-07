@@ -88,10 +88,8 @@ class Booking extends Model
     /** Bagian kaca Window Film yang bisa dipilih. */
     public const WF_AREAS = ['Kaca Depan', 'Kaca Samping', 'Kaca Belakang', 'Sun Roof'];
 
-    /** Pilihan bagian untuk varian yang dipakai di seluruh bagian (booking boleh punya lebih dari satu varian produk). */
-    public const PPF_ALL = 'Seluruh Bagian PPF';
-
-    public const WF_ALL = 'Seluruh Kaca';
+    /** Pilihan bagian untuk varian PPF yang dipakai di seluruh bagian (booking boleh punya lebih dari satu varian produk). Kaca dipilih per bagian (WF_AREAS), tanpa "seluruh kaca". */
+    public const PPF_ALL = 'Full Body';
 
     /**
      * Panel eksterior yang bisa dipilih untuk PPF Part (kunci => label). Seluruhnya bahasa Indonesia sejak 2026-11-27 (migrasi
