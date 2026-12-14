@@ -442,7 +442,7 @@ class BookingController extends Controller
     /** Hanya staf toko yang punya menu Booking boleh membuat booking; installer dan partner tidak. */
     private function assertCanCreateBooking(User $user): void
     {
-        abort_unless($user->canAccessStaffArea() && $user->hasBookingAccess() && ! $user->hasRole('partner') && ! $this->isInstallerOnly($user), 403, 'Akun ini tidak bisa membuat booking.');
+        abort_unless($user->canAccessStaffArea() && $user->hasBookingMenu() && ! $user->hasRole('partner') && ! $this->isInstallerOnly($user), 403, 'Akun ini tidak bisa membuat booking.');
     }
 
     /**

@@ -6,6 +6,8 @@ use Filament\Clusters\Cluster;
 
 class MarketingKontenCluster extends Cluster
 {
+    use \App\Filament\Clusters\Concerns\ChecksVisibleClusterItems;
+
     protected static ?string $navigationIcon = 'heroicon-o-megaphone';
 
     protected static ?string $navigationLabel = 'Marketing/Konten';

@@ -287,7 +287,11 @@ class InstallFailureService
                 $ids = User::where('is_active', true)->where('store_id', $request->store_id)->role('store_manager')->pluck('id');
                 app(StaffNotifier::class)->toUsers($ids, 'Gagal pasang menunggu persetujuan', "Pengajuan {$label} sudah diverifikasi leader installer", ['type' => 'install_failure', 'id' => $request->id]);
             } elseif ($request->status === InstallFailureRequest::STATUS_DISETUJUI) {
-                app(StaffNotifier::class)->toUsers([$request->responsible_user_id], 'Gagal pasang disetujui', "{$label}: silakan ambil bahan lewat Catat Pemakaian roll", ['type' => 'install_failure', 'id' => $request->id]);
+                // Bahan diambil petugas gudang toko itu (menu PPF/WF atau Barang); penanggung jawab hanya diberi tahu pengajuannya disetujui.
+                $warehouse = User::where('is_active', true)->where('store_id', $request->store_id)->get()
+                    ->filter(fn (User $u) => ! $u->isFullAccess() && $u->isWarehouseStaff())->pluck('id');
+                app(StaffNotifier::class)->toUsers($warehouse, 'Gagal pasang disetujui', "{$label}: siapkan bahan lewat Catat Pemakaian roll", ['type' => 'install_failure', 'id' => $request->id]);
+                app(StaffNotifier::class)->toUsers([$request->responsible_user_id], 'Gagal pasang disetujui', "{$label} disetujui. Bahan disiapkan petugas gudang.", ['type' => 'install_failure', 'id' => $request->id]);
                 $direksi = User::where('is_active', true)->role('direksi')->pluck('id');
                 app(StaffNotifier::class)->toUsers($direksi, 'Info: gagal pasang disetujui', "Pengajuan {$label} disetujui store manager", ['type' => 'install_failure', 'id' => $request->id]);
             }

@@ -22,11 +22,12 @@ class InstallFailureController extends Controller
     {
     }
 
-    private function denies(Request $request): ?\Illuminate\Http\JsonResponse
+    /** $allowWarehouse: petugas gudang (menu PPF/WF atau Barang) hanya boleh melihat daftar pengambilan bahan, apa pun perannya. */
+    private function denies(Request $request, bool $allowWarehouse = false): ?\Illuminate\Http\JsonResponse
     {
         $user = $request->user('api');
 
-        if (! $user || $user->hasRole('partner') || ! ($user->isFullAccess() || $user->hasAnyRole(['installer', 'installer_leader', 'store_manager']))) {
+        if (! $user || $user->hasRole('partner') || ! ($user->isFullAccess() || $user->hasAnyRole(['installer', 'installer_leader', 'store_manager']) || ($allowWarehouse && $user->isWarehouseStaff()))) {
             return response()->json(['success' => false, 'message' => 'Akun ini tidak punya akses ke gagal pasang.'], 403);
         }
 
@@ -81,16 +82,30 @@ class InstallFailureController extends Controller
 
     /**
      * GET /api/staff/failures?scope=inbox|mine|all&booking_id=&status=
-     * inbox = yang menunggu tindakan akun ini (verifikasi untuk leader, persetujuan untuk store manager, pengambilan untuk penanggung jawab).
+     * inbox = yang menunggu tindakan akun ini (verifikasi untuk leader, persetujuan untuk store manager).
+     * pickup = yang sudah disetujui dan menunggu bahan, untuk petugas gudang (menu PPF/WF atau Barang).
      */
     public function index(Request $request)
     {
-        if ($denied = $this->denies($request)) {
+        if ($denied = $this->denies($request, $request->query('scope') === 'pickup')) {
             return $denied;
         }
 
         $user = $request->user('api');
         $query = $this->scoped($request)->orderByDesc('id');
+
+        // pickup = pengajuan Disetujui yang menunggu bahan, untuk petugas gudang yang mencatat pemakaian roll (bukan hanya penanggung jawabnya).
+        if ($request->query('scope') === 'pickup') {
+            if (! $user->isWarehouseStaff()) {
+                return response()->json(['success' => true, 'data' => []]);
+            }
+
+            $query = InstallFailureRequest::query()
+                ->with(['booking:id,booking_number,customer_name', 'responsible:id,name', 'requester:id,name'])
+                ->where('status', InstallFailureRequest::STATUS_DISETUJUI)
+                ->when(! $user->isFullAccess(), fn ($q) => $q->where('store_id', $user->store_id))
+                ->orderByDesc('id');
+        }
 
         if ($request->filled('booking_id')) {
             $query->where('booking_id', (int) $request->booking_id);
@@ -103,13 +118,15 @@ class InstallFailureController extends Controller
         match ($request->query('scope')) {
             'mine' => $query->where(fn ($q) => $q->where('requested_by', $user->id)->orWhere('responsible_user_id', $user->id)),
             'inbox' => $query->where(function ($q) use ($user) {
+                // Tanpa kewenangan memutuskan, tidak ada yang menunggu tindakan akun ini (kondisi mustahil, bukan "semua").
+                $q->whereRaw('1 = 0');
+
                 if ($user->hasRole('installer_leader')) {
                     $q->orWhere('status', InstallFailureRequest::STATUS_DIAJUKAN);
                 }
                 if ($user->hasRole('store_manager') || $user->isFullAccess()) {
                     $q->orWhere('status', InstallFailureRequest::STATUS_DIVERIFIKASI);
                 }
-                $q->orWhere(fn ($inner) => $inner->where('status', InstallFailureRequest::STATUS_DISETUJUI)->where('responsible_user_id', $user->id));
             }),
             default => null,
         };

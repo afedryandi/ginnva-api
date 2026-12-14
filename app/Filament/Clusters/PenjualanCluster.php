@@ -31,6 +31,8 @@ use Filament\Clusters\Cluster;
  */
 class PenjualanCluster extends Cluster
 {
+    use \App\Filament\Clusters\Concerns\ChecksVisibleClusterItems;
+
     protected static ?string $navigationIcon = 'heroicon-o-document-chart-bar';
 
     protected static ?string $navigationLabel = 'Laporan';

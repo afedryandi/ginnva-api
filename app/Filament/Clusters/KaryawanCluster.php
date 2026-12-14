@@ -6,6 +6,8 @@ use Filament\Clusters\Cluster;
 
 class KaryawanCluster extends Cluster
 {
+    use \App\Filament\Clusters\Concerns\ChecksVisibleClusterItems;
+
     protected static ?string $navigationIcon = 'heroicon-o-user-group';
 
     protected static ?string $navigationLabel = 'Karyawan';

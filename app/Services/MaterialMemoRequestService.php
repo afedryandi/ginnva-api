@@ -495,6 +495,7 @@ class MaterialMemoRequestService
                 $ids,
                 'Memo Barang Dibuat Gudang',
                 "{$creator->name} mencatat pengambilan barang" . ($item ? " ({$item})" : '') . ($memo->store ? " untuk {$memo->store->name}" : '') . '. ' . $this->summary($memo),
+                $this->notifyData($memo),
                 color: 'info',
             );
         } catch (\Throwable $e) {
@@ -510,7 +511,7 @@ class MaterialMemoRequestService
                 ->filter(fn (User $u) => $this->canApprove($u, $memo))->pluck('id')->values();
 
             app(StaffNotifier::class)->toUsers($ids, 'Memo Barang Menunggu Persetujuan',
-                ($memo->creator?->name ?? 'Staff') . ' mengajukan pengambilan barang' . ($memo->store ? " untuk {$memo->store->name}" : '') . '. ' . $this->summary($memo), color: 'warning');
+                ($memo->creator?->name ?? 'Staff') . ' mengajukan pengambilan barang' . ($memo->store ? " untuk {$memo->store->name}" : '') . '. ' . $this->summary($memo), $this->notifyData($memo), color: 'warning');
 
             app(ApprovalMailer::class)->requested('Memo Barang', $memo->creator?->name ?? 'Staff', $this->summary($memo), $memo->store?->name, $ids);
         } catch (\Throwable $e) {
@@ -521,9 +522,9 @@ class MaterialMemoRequestService
     private function notifyApproved(MaterialMemo $memo, User $by): void
     {
         try {
-            app(StaffNotifier::class)->toUsers([$memo->created_by], 'Memo Barang Disetujui', "{$by->name} menyetujui memo {$memo->memo_number}. Ambil barangnya di gudang.", color: 'success');
+            app(StaffNotifier::class)->toUsers([$memo->created_by], 'Memo Barang Disetujui', "{$by->name} menyetujui memo {$memo->memo_number}. Ambil barangnya di gudang.", $this->notifyData($memo), color: 'success');
             app(StaffNotifier::class)->toUsers($this->warehouseUsers($memo)->pluck('id'), 'Memo Barang Siap Diserahkan',
-                'Memo disetujui, catat barang yang diambil. ' . $this->summary($memo), color: 'warning');
+                'Memo disetujui, catat barang yang diambil. ' . $this->summary($memo), $this->notifyData($memo), color: 'warning');
         } catch (\Throwable $e) {
             report($e);
         }
@@ -532,7 +533,7 @@ class MaterialMemoRequestService
     private function notifyRejected(MaterialMemo $memo, User $by): void
     {
         try {
-            app(StaffNotifier::class)->toUsers([$memo->created_by], 'Memo Barang Ditolak', "{$by->name} menolak memo {$memo->memo_number}: {$memo->reject_reason}", color: 'danger');
+            app(StaffNotifier::class)->toUsers([$memo->created_by], 'Memo Barang Ditolak', "{$by->name} menolak memo {$memo->memo_number}: {$memo->reject_reason}", $this->notifyData($memo), color: 'danger');
         } catch (\Throwable $e) {
             report($e);
         }
@@ -545,15 +546,21 @@ class MaterialMemoRequestService
             $memo->loadMissing(['creator:id,name', 'store:id,name']);
             $count = $memo->items()->where('created_at', '>=', $memo->approved_at)->count();
 
-            app(StaffNotifier::class)->toUsers([$memo->created_by], 'Barang Memo Sudah Diserahkan', "{$by->name} menyerahkan {$count} barang untuk memo {$memo->memo_number}.", color: 'success');
+            app(StaffNotifier::class)->toUsers([$memo->created_by], 'Barang Memo Sudah Diserahkan', "{$by->name} menyerahkan {$count} barang untuk memo {$memo->memo_number}.", $this->notifyData($memo), color: 'success');
 
             $directors = User::query()->where('is_active', true)->get()
                 ->filter(fn (User $u) => $u->isFullAccess() && (int) $u->id !== (int) $by->id)->pluck('id');
 
             app(StaffNotifier::class)->toUsers($directors, 'Memo Barang Diserahkan',
-                "{$memo->memo_number}" . ($memo->store ? " · {$memo->store->name}" : '') . " · diminta {$memo->creator?->name}, diserahkan {$by->name} ({$count} barang).");
+                "{$memo->memo_number}" . ($memo->store ? " · {$memo->store->name}" : '') . " · diminta {$memo->creator?->name}, diserahkan {$by->name} ({$count} barang).", $this->notifyData($memo));
         } catch (\Throwable $e) {
             report($e);
         }
+    }
+
+    /** Tujuan ketuk notifikasi (kotak masuk dan push): layar detail memo di aplikasi staf. */
+    private function notifyData(MaterialMemo $memo): array
+    {
+        return ['type' => 'material_memo', 'memo_id' => $memo->id, 'route' => "/staff/memos/{$memo->id}"];
     }
 }

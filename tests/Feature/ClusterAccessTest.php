@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Clusters\BookingCluster;
+use App\Filament\Clusters\InventarisCluster;
 use App\Filament\Clusters\SistemCluster;
 use App\Models\Store;
 use App\Models\User;
@@ -45,6 +46,23 @@ class ClusterAccessTest extends TestCase
 
         $this->assertFalse(SistemCluster::canAccess(), 'Riwayat Aktivitas khusus full-access, jadi Sistem kosong untuk store_manager.');
         $this->assertTrue(BookingCluster::canAccess());
+    }
+
+    /**
+     * Bug 2026-12-08: store_manager yang hanya punya akses ke Kode Roll (komponen Inventaris yang tidak tampil di menu) lolos canAccess(),
+     * tidak ada item menu untuk dialihkan, lalu halaman induk dirender tanpa tampilan dan menghasilkan galat 500.
+     */
+    public function test_user_with_only_a_hidden_cluster_component_cannot_open_the_cluster(): void
+    {
+        $user = $this->user('store_manager');
+        $user->update(['menu_access' => ['ScrollCodeResource']]);
+        $this->actingAs($user, 'web');
+
+        $this->assertFalse(InventarisCluster::canAccess(), 'Kode Roll tidak tampil di menu, jadi tidak cukup untuk membuka Inventaris.');
+
+        $status = $this->get(InventarisCluster::getUrl())->getStatusCode();
+
+        $this->assertContains($status, [403, 404], "Status {$status}: harus ditolak, bukan error server.");
     }
 
     public function test_full_access_user_can_access_every_cluster(): void

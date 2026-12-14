@@ -622,10 +622,20 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
      */
     public function hasBookingAccess(): bool
     {
-        if ($this->hasRole('installer')) {
+        // Leader installer memegang semua akses installer (keputusan pemilik 2026-12-07), tanpa perlu menu Booking dicentang.
+        if ($this->hasAnyRole(['installer', 'installer_leader'])) {
             return true;
         }
 
+        return $this->hasBookingMenu();
+    }
+
+    /**
+     * Menu Booking benar-benar tercentang (tanpa pengecualian peran). Dipakai untuk MEMBUAT booking: leader installer mendapat akses lihat
+     * booking dari perannya, tetapi hak membuat booking tetap mengikuti menu Booking di Hak Akses seperti sebelumnya.
+     */
+    public function hasBookingMenu(): bool
+    {
         return $this->canAccessStaffArea()
             && $this->hasMenuAccess(\App\Filament\Resources\BookingResource::class);
     }
@@ -685,7 +695,8 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
 
     public function hasSpkAccess(): bool
     {
-        if ($this->hasRole('installer')) {
+        // Leader installer memegang semua akses installer (keputusan pemilik 2026-12-07); cakupannya seluruh SPK tokonya (controller).
+        if ($this->hasAnyRole(['installer', 'installer_leader'])) {
             return true;
         }
 
@@ -720,6 +731,15 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
 
         // Eksplisit (bukan akses bawaan): lihat ConsumableItemResource::canViewAny().
         return $this->hasExplicitMenuAccess(\App\Filament\Resources\ConsumableItemResource::class);
+    }
+
+    /**
+     * Petugas gudang: akun dengan menu gudang (PPF/WF atau Barang) di Hak Akses, akses penuh ikut. Mereka yang mencatat pengambilan bahan
+     * (Catat Pemakaian roll), termasuk untuk pengajuan gagal pasang yang sudah disetujui (keputusan pemilik 2026-12-07).
+     */
+    public function isWarehouseStaff(): bool
+    {
+        return $this->hasPpfWfAccess() || $this->hasConsumableAccess();
     }
 
     /**

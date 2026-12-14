@@ -6,6 +6,8 @@ use Filament\Clusters\Cluster;
 
 class KeuanganCluster extends Cluster
 {
+    use \App\Filament\Clusters\Concerns\ChecksVisibleClusterItems;
+
     protected static ?string $navigationIcon = 'heroicon-o-banknotes';
 
     protected static ?string $navigationLabel = 'Keuangan';

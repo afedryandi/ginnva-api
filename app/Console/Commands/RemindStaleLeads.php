@@ -33,8 +33,8 @@ class RemindStaleLeads extends Command
         $cutoff = now()->subHours($sla);
 
         $types = [
-            ['label' => 'inquiry produk', 'title' => 'Inquiry Produk', 'resource' => ProductInquiryResource::class, 'leads' => ProductInquiry::class, 'route' => '/staff'],
-            ['label' => 'kemitraan', 'title' => 'Kemitraan', 'resource' => PartnershipInquiryResource::class, 'leads' => PartnershipInquiry::class, 'route' => '/staff'],
+            ['label' => 'inquiry produk', 'title' => 'Inquiry Produk', 'resource' => ProductInquiryResource::class, 'leads' => ProductInquiry::class, 'route' => '/staff/leads'],
+            ['label' => 'kemitraan', 'title' => 'Kemitraan', 'resource' => PartnershipInquiryResource::class, 'leads' => PartnershipInquiry::class, 'route' => '/staff/leads'],
         ];
 
         $sent = 0;

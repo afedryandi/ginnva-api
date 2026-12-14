@@ -576,6 +576,10 @@ Route::prefix('staff')->group(function () {
         Route::get('/stock-opnames', [\App\Http\Controllers\Api\Staff\StockOpnameController::class, 'index']);
         Route::post('/stock-opnames', [\App\Http\Controllers\Api\Staff\StockOpnameController::class, 'store'])
             ->middleware('throttle:20,1');
+        Route::get('/stock-count-draft', [\App\Http\Controllers\Api\Staff\StockCountDraftController::class, 'show']);
+        Route::put('/stock-count-draft', [\App\Http\Controllers\Api\Staff\StockCountDraftController::class, 'save'])
+            ->middleware('throttle:60,1');
+        Route::delete('/stock-count-draft', [\App\Http\Controllers\Api\Staff\StockCountDraftController::class, 'destroy']);
         Route::get('/stock-opnames/rolls', [\App\Http\Controllers\Api\Staff\StockOpnameController::class, 'rolls']);
         Route::get('/stock-opnames/{id}', [\App\Http\Controllers\Api\Staff\StockOpnameController::class, 'show']);
         Route::get('/stock-scan', [\App\Http\Controllers\Api\Staff\StockScanController::class, 'lookup'])

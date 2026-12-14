@@ -128,7 +128,7 @@ class StockOpnameController extends Controller
             return response()->json(['success' => true, 'data' => []]);
         }
 
-        $rolls = ScrollCode::query()->with('filmProduct:id,name')
+        $rolls = ScrollCode::query()->with('filmProduct:id,name', 'inventoryItem:id,scroll_code_id,code')
             ->where('store_id', $storeId)->where('status', 'allocated')->whereNotNull('remaining_length_meters')
             ->orderBy('code')->get();
 
@@ -138,6 +138,8 @@ class StockOpnameController extends Controller
                 'id' => $r->id,
                 'name' => $r->code . ($r->filmProduct ? ' · ' . $r->filmProduct->name : ''),
                 'code' => $r->code,
+                // Kode barang (INV-xxx) pada QR kardus/kemasan, dipakai layar Hitung untuk mencocokkan hasil scan ke gulungan ini.
+                'item_code' => $r->inventoryItem?->code,
                 'unit' => 'm',
             ])->values(),
         ]);

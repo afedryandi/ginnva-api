@@ -19,6 +19,8 @@ use Filament\Clusters\Cluster;
  */
 class MasterDataCluster extends Cluster
 {
+    use \App\Filament\Clusters\Concerns\ChecksVisibleClusterItems;
+
     protected static ?string $navigationIcon = 'heroicon-o-circle-stack';
 
     protected static ?string $navigationLabel = 'Master Data';

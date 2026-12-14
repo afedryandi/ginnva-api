@@ -66,6 +66,9 @@
         box-shadow: inset 0 0 0 1px rgba(var(--danger-500), .35) !important;
     }
     .fi-header .fi-btn.fi-color-danger:hover { background-color: rgb(var(--danger-50)) !important; }
+    /* Ikon tombol merah bawaan Filament putih (untuk latar merah penuh); di atas latar putih di sini harus ikut merah, kalau tidak tampak hilang (ikon Tolak). */
+    .fi-header .fi-btn.fi-color-danger .fi-btn-icon { color: rgb(var(--danger-600)) !important; }
+    .dark .fi-header .fi-btn.fi-color-danger .fi-btn-icon { color: rgb(var(--danger-400)) !important; }
     .dark .fi-header .fi-btn.fi-color-danger { background-color: transparent !important; color: rgb(var(--danger-400)) !important; box-shadow: inset 0 0 0 1px rgba(var(--danger-400), .4) !important; }
     .dark .fi-header .fi-btn.fi-color-danger:hover { background-color: rgba(var(--danger-500), .12) !important; }
     .fi-header .fi-btn:focus-visible { outline: 2px solid rgba(var(--primary-500), .55); outline-offset: 2px; }

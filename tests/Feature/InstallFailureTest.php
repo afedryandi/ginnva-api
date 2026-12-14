@@ -242,4 +242,46 @@ class InstallFailureTest extends TestCase
         $this->assertCount(1, $this->actingAs($this->installer, 'api')->getJson('/api/staff/failures?scope=mine')->json('data'));
         $this->assertTrue($this->actingAs($manager, 'api')->getJson("/api/staff/failures/{$id}")->json('data.can_approve'));
     }
+
+    public function test_warehouse_staff_see_and_are_told_about_approved_requests_not_only_the_responsible_person(): void
+    {
+        $leader = $this->user('installer_leader');
+        $manager = $this->user('store_manager');
+
+        // Petugas gudang = akun dengan menu PPF/WF (atau Barang) tercentang; akun tanpa menu itu bukan petugas gudang.
+        // Peran admin biasa (bukan installer/leader/store manager): tetap boleh melihat daftar pengambilan karena menu gudangnya.
+        Role::findOrCreate('admin', 'web');
+        $warehouse = $this->user('admin');
+        $warehouse->update(['menu_access' => ['InventoryItemResource']]);
+        $notWarehouse = $this->user('admin');
+        $notWarehouse->update(['menu_access' => ['BookingResource']]);
+        $otherStore = Store::create(['city' => 'Bandung', 'address' => 'Jl. Test 2', 'name' => 'Toko B', 'is_active' => true]);
+        $otherWarehouse = $this->user('admin', $otherStore);
+        $otherWarehouse->update(['menu_access' => ['InventoryItemResource']]);
+
+        $this->submit()->assertStatus(201);
+        $id = $this->failure()->id;
+        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertOk();
+
+        // Belum disetujui: belum ada yang menunggu bahan.
+        $this->assertCount(0, $this->actingAs($warehouse, 'api')->getJson('/api/staff/failures?scope=pickup')->json('data'));
+
+        $this->actingAs($manager, 'api')->postJson("/api/staff/failures/{$id}/approve")->assertOk();
+
+        $list = $this->actingAs($warehouse, 'api')->getJson('/api/staff/failures?scope=pickup')->assertOk()->json('data');
+        $this->assertCount(1, $list);
+        $this->assertSame($this->installer->id, $list[0]['responsible']['id']);
+        $this->actingAs($notWarehouse, 'api')->getJson('/api/staff/failures?scope=pickup')->assertForbidden();
+        $this->assertCount(0, $this->actingAs($otherWarehouse, 'api')->getJson('/api/staff/failures?scope=pickup')->json('data'));
+        // Penanggung jawab tidak lagi menerima pengajuan ini di inbox pengambilan.
+        $this->assertCount(0, $this->actingAs($this->installer, 'api')->getJson('/api/staff/failures?scope=pickup')->json('data'));
+        $this->assertCount(0, $this->actingAs($this->installer, 'api')->getJson('/api/staff/failures?scope=inbox')->json('data'));
+
+        // Notifikasi persetujuan: petugas gudang toko itu dan penanggung jawab, bukan yang lain.
+        $titles = fn (User $u) => $u->fresh()->notifications->map(fn ($n) => $n->data['title'] ?? json_encode($n->data))->all();
+        $this->assertNotEmpty(array_filter($titles($warehouse), fn ($t) => str_contains($t, 'Gagal pasang disetujui')));
+        $this->assertEmpty(array_filter($titles($notWarehouse), fn ($t) => str_contains($t, 'Gagal pasang disetujui')));
+        $this->assertEmpty(array_filter($titles($otherWarehouse), fn ($t) => str_contains($t, 'Gagal pasang disetujui')));
+        $this->assertNotEmpty(array_filter($titles($this->installer), fn ($t) => str_contains($t, 'Gagal pasang disetujui')));
+    }
 }

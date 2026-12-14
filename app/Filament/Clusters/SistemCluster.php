@@ -11,6 +11,8 @@ use Filament\Clusters\Cluster;
  */
 class SistemCluster extends Cluster
 {
+    use \App\Filament\Clusters\Concerns\ChecksVisibleClusterItems;
+
     protected static ?string $navigationIcon = 'heroicon-o-cog-6-tooth';
 
     protected static ?string $navigationLabel = 'Sistem';

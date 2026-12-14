@@ -283,6 +283,11 @@ class SpkApiFlowTest extends TestCase
         $this->assertTrue($ids->contains($mineSpk->id));
         $this->assertFalse($ids->contains($notMineSpk->id));
 
+        // Detail SPK memuat installer penugasan booking (ditampilkan di aplikasi).
+        $this->actingAs($installer, 'api')->getJson("/api/staff/spks/{$mineSpk->id}")
+            ->assertOk()
+            ->assertJsonPath('data.booking.installers.0.id', $installer->id);
+
         $this->actingAs($installer, 'api')->getJson("/api/staff/spks/{$notMineSpk->id}")->assertStatus(404);
         $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$notMineSpk->id}/damage-marks", ['damage_marks' => []])->assertStatus(404);
         $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$mineSpk->id}", ['customer_name' => 'Budi Baru'])->assertSuccessful();
@@ -530,5 +535,33 @@ class SpkApiFlowTest extends TestCase
         $booking->installers()->attach($installer->id);
 
         $this->actingAs($installer, 'api')->getJson("/api/staff/spks/{$spk->id}")->assertSuccessful();
+    }
+
+    public function test_installer_leader_has_every_installer_access_without_menu_ticks(): void
+    {
+        Role::findOrCreate('installer_leader', 'web');
+
+        $booking = $this->booking();
+        $spk = $this->createSpk($booking);
+        $otherStoreSpk = $this->createSpk($this->booking([], $this->otherStore), $this->staff('store_manager', $this->otherStore));
+
+        // Menu dibatasi ke hal lain: tetap boleh SPK dan Booking karena perannya (keputusan pemilik 2026-12-07).
+        $leader = User::create([
+            'name' => 'Leader', 'email' => uniqid() . '@test.local', 'password' => 'x',
+            'store_id' => $this->store->id, 'menu_access' => ['SomeOtherResource'],
+        ]);
+        $leader->assignRole('installer_leader');
+
+        $this->assertTrue($leader->hasSpkAccess());
+        $this->assertTrue($leader->hasBookingAccess());
+        // ...tetapi membuat booking tetap butuh menu Booking.
+        $this->assertFalse($leader->hasBookingMenu());
+
+        $ids = collect($this->actingAs($leader, 'api')->getJson('/api/staff/spks')->assertOk()->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($spk->id));
+        $this->assertFalse($ids->contains($otherStoreSpk->id));
+
+        $this->actingAs($leader, 'api')->getJson("/api/staff/spks/{$spk->id}")->assertSuccessful();
+        $this->actingAs($leader, 'api')->getJson("/api/staff/spks/{$otherStoreSpk->id}")->assertNotFound();
     }
 }

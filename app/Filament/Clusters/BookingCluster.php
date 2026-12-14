@@ -14,6 +14,8 @@ use Filament\Clusters\Cluster;
  */
 class BookingCluster extends Cluster
 {
+    use \App\Filament\Clusters\Concerns\ChecksVisibleClusterItems;
+
     protected static ?string $navigationIcon = 'heroicon-o-calendar-days';
 
     protected static ?string $navigationLabel = 'Booking';

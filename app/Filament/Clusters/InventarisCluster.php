@@ -15,6 +15,8 @@ use Filament\Clusters\Cluster;
  */
 class InventarisCluster extends Cluster
 {
+    use \App\Filament\Clusters\Concerns\ChecksVisibleClusterItems;
+
     protected static ?string $navigationIcon = 'heroicon-o-archive-box';
 
     protected static ?string $navigationLabel = 'Inventaris';

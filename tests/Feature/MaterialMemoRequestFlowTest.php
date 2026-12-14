@@ -388,6 +388,25 @@ class MaterialMemoRequestFlowTest extends TestCase
         $this->assertContains('Memo Barang Siap Diserahkan', $titles($admin), 'Admin ikut diberi tahu sebagai pencatat.');
     }
 
+    public function test_memo_notifications_open_the_memo_detail_screen_when_tapped(): void
+    {
+        $memo = $this->closedFirstRound();
+        $this->manager->notifications()->delete();
+        $this->warehouse->notifications()->delete();
+
+        $this->service->resubmit($memo, $this->installer, 'Cairan kurang');
+        $this->service->approve($memo->fresh(), $this->manager);
+
+        foreach ([$this->manager, $this->warehouse] as $user) {
+            $notifications = $user->notifications()->get();
+            $this->assertNotEmpty($notifications);
+
+            foreach ($notifications as $n) {
+                $this->assertSame("/staff/memos/{$memo->id}", $n->data['viewData']['payload']['route'] ?? null, "Notifikasi \"{$n->data['title']}\" harus membuka detail memo.");
+            }
+        }
+    }
+
     public function test_the_handover_roles_can_be_changed_in_config(): void
     {
         $memo = $this->approved();
