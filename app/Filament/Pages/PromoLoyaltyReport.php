@@ -358,6 +358,7 @@ class PromoLoyaltyReport extends Page implements HasForms
         // tapi katalog SpendPromo sendiri (aturan promo) tetap
         // company-wide.
         $spendPromoBookings = Booking::query()
+            ->penjualan()
             ->whereNotNull('spend_promo_id')
             ->whereBetween('created_at', [$from, $to])
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId))

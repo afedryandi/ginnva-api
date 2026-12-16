@@ -268,12 +268,18 @@ class InvoiceService
                 throw new RuntimeException('Hanya invoice berstatus Draf yang bisa diterbitkan.');
             }
 
-            if ((float) $locked->total <= 0) {
+            $booking = $locked->booking_id ? \App\Models\Booking::withoutGlobalScopes()->find($locked->booking_id) : null;
+
+            // Giveaway dan Tester (rancangan 2026-12-14): invoice tetap terbit sebagai dokumen berlabel FREE, jadi total justru wajib Rp 0.
+            if ($booking && ! $booking->isPenjualan()) {
+                if ((float) $locked->total > 0) {
+                    throw new RuntimeException('Booking ' . $booking->categoryLabel() . ' harus berharga Rp 0: kosongkan harga di baris invoice, atau ubah kategori booking ke Penjualan.');
+                }
+            } elseif ((float) $locked->total <= 0) {
                 throw new RuntimeException('Isi harga dulu: total invoice masih Rp 0.');
             }
 
             // Booking dengan lebih dari satu jenis layanan: setiap baris wajib punya jenis layanan (dasar pembagian pendapatan).
-            $booking = $locked->booking_id ? \App\Models\Booking::withoutGlobalScopes()->find($locked->booking_id) : null;
             if ($booking && count($booking->serviceKeys()) > 1 && $locked->items()->whereNull('service_type')->exists()) {
                 throw new RuntimeException('Booking ini punya lebih dari satu jenis layanan: pilih jenis layanan di setiap baris invoice dulu.');
             }
@@ -326,7 +332,7 @@ class InvoiceService
         }
 
         // Kolom harga di baris invoice tidak boleh kosong: harga yang belum diketahui disimpan Rp 0 dan diisi manual sebelum terbit.
-        $items = array_map(fn (array $item) => array_merge($item, ['price' => $item['price'] ?? 0, 'quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? 'Unit', 'discount_percent' => $item['discount_percent'] ?? 0]), $items);
+        $items = array_map(fn (array $item) => array_merge($item, ['price' => $booking->isPenjualan() ? ($item['price'] ?? 0) : 0, 'quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? 'Unit', 'discount_percent' => $item['discount_percent'] ?? 0]), $items);
 
         return $this->create($data, $items, null, 'draft');
     }

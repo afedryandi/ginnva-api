@@ -6,6 +6,7 @@ use App\Exports\AttendanceReportExport;
 use App\Exports\AttendanceSummaryExport;
 use App\Filament\Pages\AttendanceReport;
 use App\Models\Attendance;
+use App\Models\PartialLeaveRequest;
 use App\Models\EmployeeScheduleAssignment;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
@@ -250,6 +251,23 @@ class AttendanceReportTest extends TestCase
         $this->assertSame('Manual', $rows['Budi|2026-10-05'][7]);
     }
 
+    public function test_early_leave_count_also_counts_approved_early_leave_permits_once_per_day(): void
+    {
+        $this->october();
+        $make = fn (User $u, string $date, string $status) => PartialLeaveRequest::withoutGlobalScopes()->create([
+            'user_id' => $u->id, 'store_id' => $this->storeA->id, 'date' => $date, 'category' => 'early_leave',
+            'start_time' => '15:00:00', 'end_time' => '23:59:00', 'reason' => 'Urusan pribadi', 'status' => $status,
+        ]);
+        $make($this->budi, '2026-10-05', 'approved'); // Budi absen 5 Okt, pulang cepat tercakup izin: dihitung.
+        $make($this->andi, '2026-10-06', 'approved'); // Andi 6 Okt sudah pulang cepat 60 menit: tetap 1 hari, tidak ganda.
+        $make($this->budi, '2026-10-07', 'pending'); // belum disetujui: tidak dihitung.
+
+        $summary = collect($this->page()->instance()->summaryByEmployee($this->page()->instance()->getResult()['rows']))->keyBy('name');
+
+        $this->assertSame(1, $summary['Budi']['early_leave_count']);
+        $this->assertSame(1, $summary['Andi']['early_leave_count']);
+    }
+
     public function test_exports_download_and_the_log_records_the_effective_store(): void
     {
         $this->october();
@@ -323,8 +341,10 @@ class AttendanceReportTest extends TestCase
         $this->assertCount(4, $rows, '3 karyawan + 1 baris total.');
         $total = end($rows);
         $this->assertSame('TOTAL', $total['Karyawan']);
-        $this->assertSame([4, 37.0], [$total['Hadir (Hari)'], $total['Total Jam Kerja']], 'Hadir: Andi 2 + Budi 1 + Citra 1; jam: 19 + 9 + 9.');
-        $this->assertSame([1, 1], [$total['Alpha (Hari)'], $total['Izin/Cuti (Hari)']], 'Alpha 1 dan Izin/Cuti 1 (Budi).');
+        $this->assertSame(4, $total['Hadir (Hari)'], 'Hadir: Andi 2 + Budi 1 + Citra 1.');
+        $this->assertNotContains('Total Jam Kerja', $export->headings(), 'Kolom Total Jam Kerja dihapus dari rekap.');
+        $this->assertNotContains('Izin/Cuti (Hari)', $export->headings(), 'Kolom total Izin/Cuti dihapus; yang ada hanya kolom per jenis.');
+        $this->assertSame([1, 1], [$total['Alpha (Hari)'], $total['Tanpa Pengajuan (Hari)']], 'Alpha 1 dan izin tanpa pengajuan 1 (Budi).');
     }
 
     public function test_summary_export_has_employee_number_and_leave_columns_per_type(): void
@@ -343,10 +363,9 @@ class AttendanceReportTest extends TestCase
         $this->assertSame('No. Karyawan', $export->headings()[0]);
         $this->assertSame('EMP-001', $byName['Andi']['No. Karyawan']);
         $this->assertSame('-', $byName['Budi']['No. Karyawan'], 'Belum punya nomor: strip.');
-        $this->assertContains('  - Sakit (Hari)', $export->headings());
-        $this->assertSame([1, 1, 0], [$byName['Andi']['  - Sakit (Hari)'], $byName['Budi']['  - Sakit (Hari)'], $byName['Citra']['  - Sakit (Hari)']]);
-        $this->assertSame(2, $byName['TOTAL']['  - Sakit (Hari)'], 'Baris total ikut menjumlah kolom jenis.');
-        $this->assertSame(2, $byName['TOTAL']['Izin/Cuti (Hari)'], 'Total Izin/Cuti tetap memuat semua baris leave.');
+        $this->assertContains('Sakit (Hari)', $export->headings());
+        $this->assertSame([1, 1, 0], [$byName['Andi']['Sakit (Hari)'], $byName['Budi']['Sakit (Hari)'], $byName['Citra']['Sakit (Hari)']]);
+        $this->assertSame(2, $byName['TOTAL']['Sakit (Hari)'], 'Baris total ikut menjumlah kolom jenis.');
     }
 
     public function test_leave_without_a_matching_request_is_listed_as_without_request(): void
@@ -356,8 +375,8 @@ class AttendanceReportTest extends TestCase
         [$export, $rows] = $this->exportRows();
         $budi = collect($rows)->firstWhere('Karyawan', 'Budi');
 
-        $this->assertContains('  - Tanpa Pengajuan (Hari)', $export->headings());
-        $this->assertSame(1, $budi['  - Tanpa Pengajuan (Hari)']);
+        $this->assertContains('Tanpa Pengajuan (Hari)', $export->headings());
+        $this->assertSame(1, $budi['Tanpa Pengajuan (Hari)']);
     }
 
     public function test_summary_export_downloads_and_is_logged(): void

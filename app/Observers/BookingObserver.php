@@ -168,7 +168,10 @@ class BookingObserver
             // Poin kunjungan maintenance (0 = nonaktif, lihat config/loyalty.php). Kegagalan poin tidak boleh
             // menggagalkan penyelesaian booking.
             try {
-                app(\App\Services\MaintenanceVisitPointService::class)->award($visit);
+                // Giveaway dan Tester tidak memberi poin (rancangan 2026-12-14); kunjungannya tetap tercatat.
+                if ($booking->isPenjualan()) {
+                    app(\App\Services\MaintenanceVisitPointService::class)->award($visit);
+                }
             } catch (\Throwable $e) {
                 report($e);
             }

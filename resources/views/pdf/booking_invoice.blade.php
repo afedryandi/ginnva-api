@@ -45,6 +45,9 @@
             <td class="title">
                 Invoice
                 <div class="title-sub">No. {{ $invoiceNumber }}</div>
+                @if (! $booking->isPenjualan())
+                    <br><span style="font-size: 18px; font-weight: bold; color: #1d4ed8;">FREE</span>
+                @endif
                 @if ($outstanding <= 0)
                     <br><span class="paid-badge">LUNAS</span>
                 @else

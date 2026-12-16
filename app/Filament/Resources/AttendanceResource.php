@@ -117,6 +117,16 @@ class AttendanceResource extends Resource
      * ('clock') selalu datang dari endpoint mobile (Attendance::clockIn/
      * clockOut), tidak lewat form Filament ini sama sekali.
      */
+    /** Menggabungkan field Tanggal dengan jam dari kolom jam (JJ:MM atau JJ:MM:DD); kosong bila salah satunya kosong. */
+    public static function withDate(?string $date, ?string $time): ?string
+    {
+        if (blank($date) || blank($time)) {
+            return null;
+        }
+
+        return Carbon::parse(substr($date, 0, 10) . ' ' . $time)->format('Y-m-d H:i:s');
+    }
+
     public static function form(Form $form): Form
     {
         $isSuperAdmin = auth()->user()?->isFullAccess();
@@ -186,30 +196,25 @@ class AttendanceResource extends Resource
                         ->disabled(fn (?Attendance $record) => $record && in_array($record->entry_type, ['clock', 'alpha', 'leave']))
                         ->dehydrated(),
 
-                    Forms\Components\DateTimePicker::make('clock_in_at')
+                    // Kolom jam hanya berisi JAM (JJ:MM); tanggalnya selalu field Tanggal di atas, digabung saat disimpan
+                    // (self::withDate). Dulu pengguna harus mengetik tanggal lagi dan form menolak kalau beda dari Tanggal.
+                    Forms\Components\TimePicker::make('clock_in_at')
                         ->label('Jam Masuk')
                         ->seconds(false)
+                        ->dehydrateStateUsing(fn ($state, Forms\Get $get) => static::withDate($get('date'), $state))
                         // Super_admin/direksi TETAP bisa koreksi jam pada
                         // baris 'clock' asli (mis. GPS meleset), tapi
                         // staff/store_manager biasa tidak boleh — cegah
                         // "koreksi" jadi celah manipulasi jam absen sendiri.
-                        ->disabled(fn (?Attendance $record) => $record && in_array($record->entry_type, ['clock', 'alpha', 'leave']) && ! auth()->user()?->isFullAccess())
-                        ->rule(fn (Forms\Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
-                            if (! $value || ! $get('date')) return;
-                            if (Carbon::parse($value)->toDateString() !== $get('date')) {
-                                $fail('Jam Masuk harus di tanggal yang sama dengan field Tanggal.');
-                            }
-                        }),
+                        ->disabled(fn (?Attendance $record) => $record && in_array($record->entry_type, ['clock', 'alpha', 'leave']) && ! auth()->user()?->isFullAccess()),
 
-                    Forms\Components\DateTimePicker::make('clock_out_at')
+                    Forms\Components\TimePicker::make('clock_out_at')
                         ->label('Jam Keluar')
                         ->seconds(false)
+                        ->dehydrateStateUsing(fn ($state, Forms\Get $get) => static::withDate($get('date'), $state))
                         ->disabled(fn (?Attendance $record) => $record && in_array($record->entry_type, ['clock', 'alpha', 'leave']) && ! auth()->user()?->isFullAccess())
                         ->rule(fn (Forms\Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
                             if (! $value) return;
-                            if ($get('date') && Carbon::parse($value)->toDateString() !== $get('date')) {
-                                $fail('Jam Keluar harus di tanggal yang sama dengan field Tanggal.');
-                            }
                             if ($get('clock_in_at') && Carbon::parse($value)->lessThanOrEqualTo(Carbon::parse($get('clock_in_at')))) {
                                 $fail('Jam Keluar harus setelah Jam Masuk.');
                             }
@@ -545,11 +550,11 @@ class AttendanceResource extends Resource
                     ->color('gray')
                     ->visible(fn () => ! static::canEdit(null))
                     ->form([
-                        Forms\Components\DateTimePicker::make('clock_in_at')
+                        Forms\Components\TimePicker::make('clock_in_at')
                             ->label('Jam Masuk')
                             ->seconds(false),
 
-                        Forms\Components\DateTimePicker::make('clock_out_at')
+                        Forms\Components\TimePicker::make('clock_out_at')
                             ->label('Jam Keluar')
                             ->seconds(false),
 
@@ -560,8 +565,8 @@ class AttendanceResource extends Resource
                             ->columnSpanFull(),
                     ])
                     ->fillForm(fn (Attendance $record) => [
-                        'clock_in_at' => $record->clock_in_at,
-                        'clock_out_at' => $record->clock_out_at,
+                        'clock_in_at' => $record->clock_in_at?->format('H:i'),
+                        'clock_out_at' => $record->clock_out_at?->format('H:i'),
                     ])
                     ->action(function (Attendance $record, array $data) {
                         try {
@@ -572,8 +577,8 @@ class AttendanceResource extends Resource
                                 'date' => $record->date->toDateString(),
                                 // Baris Alpha/Izin yang dikoreksi jadi entri manual, bukan tetap Alpha dengan jam.
                                 'entry_type' => in_array($record->entry_type, ['alpha', 'leave'], true) ? 'manual' : $record->entry_type,
-                                'clock_in_at' => $data['clock_in_at'] ?: null,
-                                'clock_out_at' => $data['clock_out_at'] ?: null,
+                                'clock_in_at' => static::withDate($record->date->toDateString(), $data['clock_in_at'] ?? null),
+                                'clock_out_at' => static::withDate($record->date->toDateString(), $data['clock_out_at'] ?? null),
                                 'reason' => $data['reason'],
                             ], auth()->id());
                         } catch (\RuntimeException $e) {

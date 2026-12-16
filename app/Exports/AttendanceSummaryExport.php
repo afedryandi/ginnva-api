@@ -19,10 +19,13 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  *
  * 2026-11-11: kolom No. Karyawan (nomor induk internal, bukan NIK KTP) untuk mencocokkan dengan Accurate tanpa bergantung pada ejaan nama, dan
  * pecahan Izin/Cuti per jenis (satu kolom per jenis yang muncul pada rentang itu, di kanan kolom total Izin/Cuti).
+ *
+ * 2026-12-16: kolom Total Jam Kerja dan kolom total Izin/Cuti (Hari) dihapus atas permintaan pemilik; yang tersisa kolom per jenis
+ * (Cuti Tahunan, Izin, Sakit, dst., tanpa awalan "  - ") di kanan kolom Alpha. Angka work_hours dan leave tetap ada di summaryByEmployee().
  */
 class AttendanceSummaryExport implements FromArray, WithHeadings, WithStyles, WithTitle
 {
-    /** Kolom tetap: kunci data => judul. Kolom angka dijumlah di baris TOTAL; 'work_hours' berdesimal, sisanya bilangan bulat. */
+    /** Kolom tetap: kunci data => judul. Kolom angka dijumlah di baris TOTAL; kolom jam lembur berdesimal, sisanya bilangan bulat. */
     private const COLUMNS = [
         'employee_number' => 'No. Karyawan',
         'name' => 'Karyawan',
@@ -31,12 +34,10 @@ class AttendanceSummaryExport implements FromArray, WithHeadings, WithStyles, Wi
         'late_count' => 'Terlambat (Kali)',
         'late_minutes' => 'Telat (Menit)',
         'early_leave_count' => 'Pulang Cepat (Kali)',
-        'work_hours' => 'Total Jam Kerja',
         'overtime_hours' => 'Jam Lembur Disetujui',
         'unapproved_hours' => 'Jam Luar Jam Resmi Tanpa Persetujuan',
         'missing_clock_out' => 'Belum Absen Keluar (Hari)',
         'alpha' => 'Alpha (Hari)',
-        'leave' => 'Izin/Cuti (Hari)',
     ];
 
     /** Kolom tetap tanpa kolom lembur bila lembur belum diberlakukan (FEATURE_OVERTIME_REQUESTS). @return array<string, string> */
@@ -54,7 +55,7 @@ class AttendanceSummaryExport implements FromArray, WithHeadings, WithStyles, Wi
     private const TEXT_COLUMNS = ['employee_number', 'name', 'store'];
 
     /** Kolom berdesimal (jam); kolom angka lain bilangan bulat. */
-    private const DECIMAL_COLUMNS = ['work_hours', 'overtime_hours', 'unapproved_hours'];
+    private const DECIMAL_COLUMNS = ['overtime_hours', 'unapproved_hours'];
 
     /** @param array<int, array<string, mixed>> $rows */
     public function __construct(private array $rows, private Carbon $from, private Carbon $to) {}
@@ -78,7 +79,7 @@ class AttendanceSummaryExport implements FromArray, WithHeadings, WithStyles, Wi
 
     public function headings(): array
     {
-        return array_merge(array_values(self::columns()), array_map(fn (string $type) => "  - {$type} (Hari)", $this->leaveTypes()));
+        return array_merge(array_values(self::columns()), array_map(fn (string $type) => "{$type} (Hari)", $this->leaveTypes()));
     }
 
     public function array(): array

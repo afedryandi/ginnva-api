@@ -735,6 +735,16 @@ class BookingResource extends Resource
                         ->live()
                         ->disabledOn('edit'),
 
+                    // Kategori booking (rancangan 2026-12-14). Hanya peran berwenang yang melihat pilihan ini; perubahan di Edit lewat
+                    // BookingCategoryService (aturan pembayaran dan status selesai), lihat EditBooking::handleRecordUpdate().
+                    Forms\Components\Select::make('booking_category')
+                        ->label('Kategori')
+                        ->options(Booking::CATEGORIES)
+                        ->default(Booking::CATEGORY_PENJUALAN)
+                        ->required()
+                        ->helperText('Giveaway dan Tester tidak masuk laporan penjualan, komisi, dan poin. Invoice tetap diterbitkan, berlabel FREE.')
+                        ->visible(fn (): bool => (bool) auth()->user()?->canSetBookingCategory()),
+
                     Forms\Components\TextInput::make('booking_number')
                         ->label('No. Booking')
                         ->disabled()
@@ -1154,6 +1164,13 @@ class BookingResource extends Resource
                     ->getStateUsing(fn (Booking $record): string => $record->display_phone_number)
                     ->toggleable(isToggledHiddenByDefault: true),
 
+                Tables\Columns\TextColumn::make('booking_category')
+                    ->label('Kategori')
+                    ->badge()
+                    ->color(fn (?string $state) => match ($state) { Booking::CATEGORY_GIVEAWAY => 'warning', Booking::CATEGORY_TESTER => 'info', default => 'gray' })
+                    ->formatStateUsing(fn (?string $state): string => Booking::CATEGORIES[$state ?? Booking::CATEGORY_PENJUALAN] ?? (string) $state)
+                    ->toggleable(),
+
                 Tables\Columns\TextColumn::make('source')
                     ->label('Asal')
                     ->badge()
@@ -1277,6 +1294,10 @@ class BookingResource extends Resource
             ->defaultGroup('preferred_date')
             ->filters([
                 // Pilihan (kotak pilih) di baris pertama, lalu kotak centang: baris dengan isi sejenis rapi dan tidak berselang-seling tinggi.
+                Tables\Filters\SelectFilter::make('booking_category')
+                    ->label('Kategori')
+                    ->options(Booking::CATEGORIES),
+
                 Tables\Filters\SelectFilter::make('source')
                     ->label('Asal Booking')
                     ->options([
@@ -1332,12 +1353,6 @@ class BookingResource extends Resource
                     ->label('Ada pengajuan pembatalan')
                     ->query(fn (Builder $query) => $query->whereHas('cancellationRequests', fn ($q) => $q->where('status', 'pending'))),
 
-                Tables\Filters\Filter::make('upcoming')
-                    ->label('Aktif & akan datang')
-                    ->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q
-                        ->whereIn('status', ['pending', 'confirmed'])
-                        ->orWhereDate('preferred_date', '>=', today()))),
-
                 // Booking sudah SELESAI tapi nominal/pendapatannya belum
                 // dicatat (belum "Proses Referral") — dipakai juga sebagai
                 // target link dari banner "Belum Diproses" di Dashboard.
@@ -1349,7 +1364,7 @@ class BookingResource extends Resource
 
                 Tables\Filters\Filter::make('selesai_belum_diproses')
                     ->label('Selesai, belum diproses')
-                    ->query(fn (Builder $query) => $query->where('status', 'completed')->unsold()),
+                    ->query(fn (Builder $query) => $query->where('status', 'completed')->penjualan()->unsold()),
             ], layout: FiltersLayout::AboveContentCollapsible)
             ->filtersFormColumns(3)
             // Aksi utama (Lihat, Ubah) sebagai ikon; sisanya dikelompokkan di menu "...", supaya baris tidak penuh tombol.
@@ -1508,6 +1523,11 @@ class BookingResource extends Resource
                     ->color('gray')
                     ->visible(fn (Booking $record) => $record->status === 'completed' && $record->transaction_amount !== null && (float) $record->transaction_amount > 0)
                     ->action(fn (Booking $record) => static::downloadInvoicePdf($record)),
+
+                // Surat izin keluar kendaraan (2026-12-15): kode izin dikirim ke pemilik; penjaga memeriksanya di aplikasi staf.
+                \App\Filament\Actions\ExitPermitActions::issue(),
+                \App\Filament\Actions\ExitPermitActions::print(),
+                \App\Filament\Actions\ExitPermitActions::void(),
 
                 // Kirim reminder maintenance/servis (WA+Push+Email) kapan
                 // saja tanpa menunggu tanggal `next_service_reminder_at`

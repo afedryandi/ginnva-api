@@ -342,6 +342,12 @@ Route::prefix('staff')->group(function () {
             ->middleware('throttle:30,1');
         Route::delete('/bookings/{id}/intake-photos/{photoId}', [StaffBookingIntakeController::class, 'destroy'])
             ->middleware('throttle:30,1');
+        // Surat izin keluar kendaraan (2026-12-15): kode izin hanya diketahui pemilik mobil.
+        Route::get('/exit-permits', [\App\Http\Controllers\Api\Staff\VehicleExitPermitController::class, 'index']);
+        Route::get('/bookings/{id}/exit-permit', [\App\Http\Controllers\Api\Staff\VehicleExitPermitController::class, 'show']);
+        Route::post('/bookings/{id}/exit-permit', [\App\Http\Controllers\Api\Staff\VehicleExitPermitController::class, 'store'])->middleware('throttle:20,1');
+        Route::post('/bookings/{id}/exit-permit/void', [\App\Http\Controllers\Api\Staff\VehicleExitPermitController::class, 'void'])->middleware('throttle:20,1');
+        Route::post('/bookings/{id}/exit-permit/verify', [\App\Http\Controllers\Api\Staff\VehicleExitPermitController::class, 'verify'])->middleware('throttle:10,1');
         Route::get('/bookings/{id}/handover', [StaffBookingHandoverController::class, 'show']);
         Route::post('/bookings/{id}/handover', [StaffBookingHandoverController::class, 'store'])
             ->middleware('throttle:20,1');

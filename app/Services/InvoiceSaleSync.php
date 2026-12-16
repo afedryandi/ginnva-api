@@ -63,7 +63,9 @@ class InvoiceSaleSync
             $method = $invoice->payments->groupBy('method')->map(fn ($rows) => (float) $rows->sum('amount'))->sortDesc()->keys()->first();
 
             // Voucher: lepas klaim lama bila diganti, lalu tandai klaim invoice terpakai. Gagal = pesan, nilai penjualan tetap tersalin.
-            $claimId = $invoice->voucher_claim_id;
+            // Giveaway dan Tester (rancangan 2026-12-14) tidak memakai voucher, tidak punya baris penjualan, dan tidak memberi poin.
+            $penjualan = $locked->isPenjualan();
+            $claimId = $penjualan ? $invoice->voucher_claim_id : null;
             if ($locked->voucher_claim_id && (int) $locked->voucher_claim_id !== (int) $claimId) {
                 app(VoucherService::class)->releaseFromBooking((int) $locked->voucher_claim_id);
             }
@@ -89,7 +91,7 @@ class InvoiceSaleSync
                 'sale_invoice_id' => $invoice->id,
             ]);
 
-            $rows = $this->saleLineRows($locked, $invoice);
+            $rows = $penjualan ? $this->saleLineRows($locked, $invoice) : [];
             app(BookingSaleLineService::class)->replace($locked, $rows);
 
             app(BookingPostingService::class)->sync($locked->refresh());
@@ -106,6 +108,10 @@ class InvoiceSaleSync
         // Poin referral: partner (kode referral) dan bonus ajak teman; idempotent, kegagalan menjadi pesan.
         $fresh = Booking::withoutGlobalScopes()->find($booking->id);
         $points = app(ReferralPointService::class);
+
+        if (! $fresh->isPenjualan()) {
+            return $messages;
+        }
 
         if ($fresh->referral_code) {
             try {

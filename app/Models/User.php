@@ -189,6 +189,58 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
         return $this->hasAnyRole(['super_admin', 'direksi']);
     }
 
+    /** Menerbitkan dan membatalkan surat izin keluar kendaraan: kasir/admin Tab kantor, spv finance, akses penuh. */
+    public function canIssueExitPermit(?\App\Models\Booking $booking = null): bool
+    {
+        if ($this->isFullAccess()) {
+            return true;
+        }
+
+        if (! $this->hasAnyRole(['admin', 'spv_finance'])) {
+            return false;
+        }
+
+        return $booking === null || ($this->store_id !== null && (int) $this->store_id === (int) $booking->store_id);
+    }
+
+    /** Memeriksa kode surat izin keluar: akses penuh (semua toko), leader installer, atau akun yang menunya dicentang, di toko booking itu. */
+    public function canVerifyExitPermit(\App\Models\Booking $booking): bool
+    {
+        if ($this->isFullAccess()) {
+            return true;
+        }
+
+        return $this->canVerifyAnyExitPermit() && (int) $this->store_id === (int) $booking->store_id;
+    }
+
+    /** Punya hak penjaga di tokonya sendiri (akses penuh: semua toko). Dipakai menu Izin Keluar di beranda aplikasi staf. */
+    public function canVerifyAnyExitPermit(): bool
+    {
+        if ($this->isFullAccess()) {
+            return true;
+        }
+
+        if ($this->store_id === null) {
+            return false;
+        }
+
+        // Dicek langsung pada menu_access (bukan hasExplicitMenuAccess) supaya tidak bergantung pada role panel.
+        return $this->hasRole('installer_leader')
+            || (is_array($this->menu_access) && in_array('VehicleExitPermitVerify', $this->menu_access, true));
+    }
+
+    /** Admin Tab kantor: input data harian, tanpa menu sensitif (lihat App\Support\DeskAdminPolicy). */
+    public function isDeskAdmin(): bool
+    {
+        return ! $this->isFullAccess() && $this->hasRole(\App\Support\DeskAdminPolicy::ROLE);
+    }
+
+    /** Void invoice: semua akun dengan menu Invoice seperti sebelumnya, kecuali admin Tab kantor. */
+    public function canVoidInvoices(): bool
+    {
+        return ! $this->isDeskAdmin();
+    }
+
     /**
      * Dipakai untuk tahap pertama approval berjenjang Transaksi Keuangan
      * (Fase 4 — Kontrol & Kepatuhan, 2026-09-15) — lihat
@@ -407,6 +459,10 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
             return true;
         }
 
+        if ($this->isDeskAdmin() && \App\Support\DeskAdminPolicy::hidesMenu($resourceClass)) {
+            return false;
+        }
+
         if ($this->menu_access === null) {
             return true;
         }
@@ -565,6 +621,10 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
             return false;
         }
 
+        if ($this->isDeskAdmin() && \App\Support\DeskAdminPolicy::blocksAction($resourceClass, $action)) {
+            return false;
+        }
+
         $basename = class_basename($resourceClass);
         $menuPermissions = $this->menu_permissions ?? [];
         $allowed = $menuPermissions[$resourceClass] ?? $menuPermissions[$basename] ?? [];
@@ -593,6 +653,10 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
             return false;
         }
 
+        if ($this->isDeskAdmin() && \App\Support\DeskAdminPolicy::blocksAction($resourceClass, $action)) {
+            return false;
+        }
+
         $menuPermissions = $this->menu_permissions ?? [];
         $entry = $menuPermissions[$resourceClass] ?? $menuPermissions[class_basename($resourceClass)] ?? null;
 
@@ -610,6 +674,11 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
      */
     public function canDecideAttendanceCorrections(): bool
     {
+        // Persetujuan bukan wewenang admin Tab kantor (keputusan pemilik 2026-12-14).
+        if ($this->isDeskAdmin()) {
+            return false;
+        }
+
         return $this->moduleActionOrRoleDefault(\App\Filament\Resources\AttendanceResource::class, 'update', $this->isStoreManager());
     }
 
@@ -628,6 +697,14 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
         }
 
         return $this->hasBookingMenu();
+    }
+
+    /**
+     * Boleh memilih/mengubah kategori booking ke Giveaway atau Tester (rancangan 2026-12-14). Peran lain selalu Penjualan.
+     */
+    public function canSetBookingCategory(): bool
+    {
+        return $this->hasAnyRole(['store_manager', 'spv_finance', 'admin', 'super_admin', 'direksi']);
     }
 
     /**
@@ -690,7 +767,13 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
 
     public function canCreateSpk(): bool
     {
-        return $this->isFullAccess() || $this->hasAnyRole(['store_manager', 'installer_leader', 'installer']);
+        return $this->isFullAccess() || $this->hasAnyRole(['store_manager', 'installer_leader', 'installer', 'admin']);
+    }
+
+    /** Admin Tab kantor yang menu Memo-nya dicentang otomatis boleh membuat dan mengubah memo, tanpa centang Hak Akses Detail. */
+    public function canWriteMemo(): bool
+    {
+        return $this->isDeskAdmin() && $this->hasExplicitMenuAccess(\App\Filament\Resources\MaterialMemoResource::class);
     }
 
     public function hasSpkAccess(): bool

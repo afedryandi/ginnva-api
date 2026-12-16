@@ -147,7 +147,8 @@ class BookingRevenueTrendChart extends ChartWidget
         $query = Booking::query()
             ->when($finance, fn ($q) => $q->join('journal_entries', 'journal_entries.id', '=', 'bookings.journal_entry_id'))
             ->whereBetween($dateColumn, [$start->toDateString(), $end->toDateString()])
-            ->where('bookings.transaction_amount', '>', 0);
+            ->where('bookings.transaction_amount', '>', 0)
+            ->where('bookings.booking_category', Booking::CATEGORY_PENJUALAN);
 
         // Staff toko SELALU dikunci ke tokonya (tidak boleh dioverride
         // oleh $this->storeId) — full-access boleh override lewat filter

@@ -89,7 +89,7 @@ class BookingFilamentSmokeTest extends TestCase
 
     public function test_every_booking_filter_can_be_applied(): void
     {
-        foreach (['pending_sla', 'reschedule_requested', 'cancellation_requested', 'overdue_confirmed', 'siap_qc', 'upcoming'] as $filter) {
+        foreach (['pending_sla', 'reschedule_requested', 'cancellation_requested', 'overdue_confirmed', 'siap_qc'] as $filter) {
             Livewire::test(ListBookings::class)
                 ->filterTable($filter)
                 ->assertSuccessful();

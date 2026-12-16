@@ -344,7 +344,7 @@ class AttendanceCorrectionApprovalTest extends TestCase
         $this->actingAs($this->user('super_admin'), 'web');
 
         Livewire::test(EditAttendance::class, ['record' => $row->getKey()])
-            ->fillForm(['clock_in_at' => self::DATE . ' 08:58:00', 'clock_out_at' => self::DATE . ' 18:05:00', 'note' => 'Koreksi admin, salah sensor'])
+            ->fillForm(['clock_in_at' => '08:58', 'clock_out_at' => '18:05', 'note' => 'Koreksi admin, salah sensor'])
             ->call('save')->assertHasNoFormErrors();
 
         $fresh = $row->fresh();
@@ -359,7 +359,7 @@ class AttendanceCorrectionApprovalTest extends TestCase
         $this->actingAs($this->user('store_manager'), 'web');
 
         Livewire::test(EditAttendance::class, ['record' => $row->getKey()])
-            ->fillForm(['clock_in_at' => self::DATE . ' 08:00:00', 'note' => 'Coba ubah jam'])
+            ->fillForm(['clock_in_at' => '08:00', 'note' => 'Coba ubah jam'])
             ->call('save');
 
         $fresh = $row->fresh();
@@ -377,7 +377,7 @@ class AttendanceCorrectionApprovalTest extends TestCase
         Livewire::test(CreateAttendance::class)
             ->fillForm([
                 'user_id' => $employee->id, 'store_id' => $this->store->id, 'date' => self::DATE, 'entry_type' => 'manual',
-                'clock_in_at' => self::DATE . ' 09:05:00', 'clock_out_at' => self::DATE . ' 18:00:00', 'note' => 'Lupa absen pulang',
+                'clock_in_at' => '09:05', 'clock_out_at' => '18:00', 'note' => 'Lupa absen pulang',
             ])
             ->call('create')->assertHasNoFormErrors();
 

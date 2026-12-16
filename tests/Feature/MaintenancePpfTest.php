@@ -718,4 +718,37 @@ class MaintenancePpfTest extends TestCase
         $this->assertGreaterThan($quota, $interval, 'Interval mengikuti Kuota.');
         $this->assertGreaterThan($interval, $vin, 'Blok maintenance tidak menyelip di atas isian lain setelah Kategori Produk.');
     }
+    // ------------------------------------------------------------- kategori booking (2026-12-14)
+
+    /** Booking maintenance dari konfirmasi app, diselesaikan staf; kategori diganti lebih dulu bila diminta. */
+    private function completeMaintenanceBooking(Customer $me, string $category): void
+    {
+        config(['loyalty.maintenance_visit_points' => 20]);
+        $warranty = $this->warranty(['customer_id' => $me->id, 'maintenance_interval_months' => 6]);
+        $schedule = $warranty->maintenanceSchedules()->firstOrFail();
+        $this->actingAs($me, 'customer')->postJson("/api/customer/maintenance-schedules/{$schedule->id}/confirm")->assertStatus(201);
+        $booking = Booking::firstOrFail();
+        $booking->update(['booking_category' => $category]);
+
+        $this->actingAs($this->staff('super_admin'), 'web');
+        $booking->update(['status' => 'confirmed']);
+        $booking->update(['status' => 'completed', 'current_stage' => 'completed']);
+    }
+
+    public function test_a_penjualan_maintenance_booking_gives_visit_points(): void
+    {
+        $me = $this->customer();
+        $this->completeMaintenanceBooking($me, Booking::CATEGORY_PENJUALAN);
+
+        $this->assertSame([['earn', 20, 'maintenance_visit']], $this->points($me));
+    }
+
+    public function test_a_non_penjualan_maintenance_booking_logs_the_visit_but_gives_no_points(): void
+    {
+        $me = $this->customer();
+        $this->completeMaintenanceBooking($me, Booking::CATEGORY_GIVEAWAY);
+
+        $this->assertSame(1, WarrantyMaintenanceVisit::count(), 'Kunjungan tetap tercatat.');
+        $this->assertSame([], $this->points($me));
+    }
 }

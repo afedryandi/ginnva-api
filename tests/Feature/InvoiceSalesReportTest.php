@@ -70,6 +70,21 @@ class InvoiceSalesReportTest extends TestCase
         $this->assertEquals(750000.0, $result['average']);
     }
 
+    public function test_free_invoices_of_giveaway_and_tester_bookings_are_not_counted(): void
+    {
+        $this->actingAs($this->user('super_admin'), 'web');
+        $customer = \App\Models\Customer::create(['name' => 'Budi', 'phone_number' => '0812' . random_int(1000000, 9999999)]);
+        $sale = $this->invoice($this->storeA, 'paid', '2026-11-12', 500000, 500000);
+        $free = $this->invoice($this->storeA, 'paid', '2026-11-12', 0);
+        $booking = \App\Models\Booking::create(['booking_number' => 'BKG-F-1', 'customer_id' => $customer->id, 'store_id' => $this->storeA->id, 'service_type' => 'PPF', 'product_ppf' => true, 'preferred_date' => '2026-11-12', 'status' => 'completed', 'booking_category' => 'giveaway']);
+        $free->update(['booking_id' => $booking->id]);
+
+        $result = Livewire::withQueryParams(['from' => '2026-11-01', 'to' => '2026-11-30'])->test(InvoiceSalesReport::class)->instance()->getResult();
+
+        $this->assertSame(1, $result['count']);
+        $this->assertEquals(500000.0, $result['total']);
+    }
+
     public function test_the_page_shows_totals_periods_and_links_to_the_invoices(): void
     {
         $this->actingAs($this->user('super_admin'), 'web');

@@ -284,11 +284,12 @@ class AttendanceReport extends Page implements HasForms
     {
         $leaveTypes = $this->leaveTypeByRow($rows);
         [$overtimeRecognized, $overtimeUnapproved] = config('features.overtime_requests') ? $this->overtimeMinutesByUser($rows) : [[], []];
+        $earlyLeavePermitDates = $this->earlyLeavePermitDatesByUser($rows);
 
         return $rows
             ->filter(fn (Attendance $a) => $a->user !== null)
             ->groupBy('user_id')
-            ->map(function (\Illuminate\Support\Collection $group) use ($leaveTypes, $overtimeRecognized, $overtimeUnapproved) {
+            ->map(function (\Illuminate\Support\Collection $group) use ($leaveTypes, $overtimeRecognized, $overtimeUnapproved, $earlyLeavePermitDates) {
                 $real = $group->filter(fn (Attendance $a) => in_array($a->entry_type, ['clock', 'manual', 'field_duty'], true));
 
                 return [
@@ -298,7 +299,12 @@ class AttendanceReport extends Page implements HasForms
                     'present' => $real->count(),
                     'late_count' => $group->where('late_minutes', '>', 0)->count(),
                     'late_minutes' => (int) $group->sum('late_minutes'),
-                    'early_leave_count' => $group->where('early_leave_minutes', '>', 0)->count(),
+                    // Pulang Cepat (Kali): hari pulang sebelum jam selesai TANPA izin (menit > 0) digabung dengan hari pulang cepat yang sudah diizinkan
+                    // (Izin Sebagian Hari kategori Pulang Cepat, disetujui), masing-masing hari dihitung sekali. Izin yang menutupi menit pulang cepat
+                    // membuat early_leave_minutes jadi 0, jadi tanpa penggabungan ini pemakaian izin tidak terlihat di rekap.
+                    'early_leave_count' => $group->filter(fn (Attendance $a) => $a->early_leave_minutes > 0
+                            || isset($earlyLeavePermitDates[$group->first()->user_id][$a->date->toDateString()]))
+                        ->pluck('date')->map(fn ($d) => $d->toDateString())->unique()->count(),
                     // Total jam kerja dari jam masuk sampai keluar; hari yang belum absen keluar (atau jamnya terbalik) tidak ikut dijumlah.
                     'work_hours' => round($real->sum(fn (Attendance $a) => ($a->clock_in_at && $a->clock_out_at && $a->clock_out_at->gt($a->clock_in_at))
                         ? $a->clock_in_at->diffInMinutes($a->clock_out_at) : 0) / 60, 2),
@@ -317,6 +323,30 @@ class AttendanceReport extends Page implements HasForms
             })
             ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
             ->values()
+            ->all();
+    }
+
+    /**
+     * Tanggal Izin Sebagian Hari kategori Pulang Cepat yang disetujui, per karyawan, untuk rentang tanggal baris Absensi ini.
+     * Satu query untuk semua karyawan di rekap.
+     *
+     * @param  \Illuminate\Support\Collection<int, Attendance>  $rows
+     * @return array<int, array<string, true>> [user_id => [Y-m-d => true]]
+     */
+    private function earlyLeavePermitDatesByUser(\Illuminate\Support\Collection $rows): array
+    {
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        return \App\Models\PartialLeaveRequest::withoutGlobalScopes()
+            ->where('status', \App\Models\PartialLeaveRequest::STATUS_APPROVED)
+            ->where('category', \App\Models\PartialLeaveRequest::CATEGORY_EARLY_LEAVE)
+            ->whereIn('user_id', $rows->pluck('user_id')->unique()->all())
+            ->whereBetween('date', [$rows->min('date')->toDateString(), $rows->max('date')->toDateString()])
+            ->get(['user_id', 'date'])
+            ->groupBy('user_id')
+            ->map(fn ($g) => $g->mapWithKeys(fn ($r) => [$r->date->toDateString() => true])->all())
             ->all();
     }
 

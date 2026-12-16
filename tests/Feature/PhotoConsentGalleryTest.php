@@ -71,6 +71,12 @@ class PhotoConsentGalleryTest extends TestCase
         // Sudah lulus QC: serah terima ditolak sebelum itu.
         $booking->forceFill(['ready_at' => now()])->saveQuietly();
 
+        // Serah terima butuh surat izin keluar yang sudah diverifikasi penjaga.
+        \App\Models\VehicleExitPermit::create([
+            'booking_id' => $booking->id, 'permit_number' => 'SIK-' . uniqid(), 'pickup_name' => 'Budi', 'pickup_relation' => 'owner',
+            'code_hash' => bcrypt('123456'), 'expires_at' => now()->addHours(24), 'used_at' => now(),
+        ]);
+
         return $booking->fresh();
     }
 

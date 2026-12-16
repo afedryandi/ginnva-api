@@ -118,6 +118,10 @@ class MaterialMemoController extends Controller
             return $action === 'create';
         }
 
+        if ($request->user('api')->canWriteMemo()) {
+            return true;
+        }
+
         return $request->user('api')->hasModuleAction(\App\Filament\Resources\MaterialMemoResource::class, $action, false);
     }
 

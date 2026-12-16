@@ -153,6 +153,11 @@ class BookingHandoverController extends Controller
             return 'Kendaraan belum lulus Quality Check, jadi belum bisa diserahkan.';
         }
 
+        // Surat izin keluar kendaraan: serah terima dicatat setelah penjaga memverifikasi kode pengambil.
+        if (! \App\Models\VehicleExitPermit::where('booking_id', $booking->id)->whereNotNull('used_at')->exists()) {
+            return 'Serah terima baru bisa dicatat setelah surat izin keluar kendaraan terverifikasi oleh penjaga.';
+        }
+
         return null;
     }
 }

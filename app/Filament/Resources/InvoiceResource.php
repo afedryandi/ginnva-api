@@ -756,8 +756,10 @@ class InvoiceResource extends Resource
                     ->label('Void')
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
-                    ->visible(fn (Invoice $r) => $r->status !== 'void')
+                    ->visible(fn (Invoice $r) => $r->status !== 'void' && (auth()->user()?->canVoidInvoices() ?? false))
                     ->action(function (Invoice $r) {
+                        abort_unless(auth()->user()?->canVoidInvoices(), 403);
+
                         try {
                             app(InvoiceService::class)->void($r);
                         } catch (RuntimeException $e) {

@@ -114,6 +114,8 @@ class UserResource extends Resource
                 // bisnis baru, cuma menutup celah checklist yang tertinggal.
                 'InvoiceResource' => 'Invoice',
                 'SpkResource' => 'SPK',
+                // Penjaga yang boleh memeriksa kode surat izin keluar kendaraan (2026-12-15); leader installer dan akses penuh otomatis boleh.
+                'VehicleExitPermitVerify' => 'Verifikasi Surat Izin Keluar',
             ],
             // Halaman laporan yang dijaga menu_access tetapi dulu TIDAK punya kotak di sini, jadi staf yang dibatasi mustahil diberi
             // aksesnya (hanya akses penuh yang bisa). Grup berawalan "Laporan " tampil sebagai satu tab "Laporan" berisi sub-bagian.
@@ -136,6 +138,7 @@ class UserResource extends Resource
                 'MonthlyJobReport' => 'Laporan Bulanan',
                 'JobDurationByServiceReport' => 'Proses Produk',
                 'ReservationReport' => 'Laporan Reservasi',
+                'NonSalesMaterialUsageReport' => 'Bahan Non-Penjualan',
                 'ReservationUtilizationReport' => 'Laporan Reservasi & Utilisasi',
                 'BayZoneUtilizationReport' => 'Utilisasi Zona/Bay',
                 'TechnicianServiceDurationReport' => 'Durasi Servis Installer',

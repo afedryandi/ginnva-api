@@ -171,7 +171,7 @@ class BookingController extends Controller
             // cancelled_by_type disembunyikan global ($hidden); staff perlu melihatnya. Installer hanya menerima bidang kerja.
             'data'    => $installerOnly
                 ? collect($bookings->items())->map(fn (Booking $b) => $this->installerPayload($b, false))->all()
-                : collect($bookings->items())->each->makeVisible('cancelled_by_type')->all(),
+                : collect($bookings->items())->each->makeVisible('cancelled_by_type')->each->append('booking_category_label')->all(),
             'meta'    => [
                 'current_page' => $bookings->currentPage(),
                 'last_page'    => $bookings->lastPage(),
@@ -226,7 +226,7 @@ class BookingController extends Controller
         // Izin chat per installer (dipakai sheet Assignment di aplikasi).
         $booking->installers->each(fn ($i) => $i->setAttribute('can_chat', (bool) $i->pivot?->can_chat));
 
-        return response()->json(['success' => true, 'data' => $booking->makeVisible('cancelled_by_type')]);
+        return response()->json(['success' => true, 'data' => $booking->makeVisible('cancelled_by_type')->append('booking_category_label')]);
     }
 
     /**
@@ -495,6 +495,8 @@ class BookingController extends Controller
 
         $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'source' => 'required|in:walk_in,whatsapp',
+            // Kategori (Penjualan, Giveaway, Tester); hanya peran berwenang yang boleh selain Penjualan (dicek di bawah).
+            'booking_category' => 'sometimes|nullable|in:' . implode(',', array_keys(Booking::CATEGORIES)),
             'store_id' => [$user->isFullAccess() ? 'required' : 'nullable', 'exists:stores,id,is_active,1'],
             'customer_name' => 'required|string|max:255',
             'phone_number' => 'required|string|max:50',
@@ -532,6 +534,12 @@ class BookingController extends Controller
 
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => 'Data yang dikirim tidak valid.', 'errors' => $validator->errors()], 422);
+        }
+
+        $category = $request->input('booking_category') ?: Booking::CATEGORY_PENJUALAN;
+
+        if ($category !== Booking::CATEGORY_PENJUALAN && ! $user->canSetBookingCategory()) {
+            return response()->json(['success' => false, 'message' => 'Akun ini tidak bisa memilih kategori Giveaway atau Tester.'], 403);
         }
 
         $storeId = $user->isFullAccess() ? (int) $request->input('store_id') : (int) $user->store_id;
@@ -612,6 +620,7 @@ class BookingController extends Controller
 
         $attributes = [
             'source' => $request->input('source'),
+            'booking_category' => $category,
             'status' => $confirm ? 'confirmed' : 'pending',
             'customer_name' => trim($request->input('customer_name')),
             'phone_number' => trim($request->input('phone_number')),

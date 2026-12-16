@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\AttendanceResource;
 use App\Filament\Resources\AttendanceResource\Pages\CreateAttendance;
+use App\Filament\Resources\AttendanceResource\Pages\EditAttendance;
 use App\Filament\Resources\AttendanceResource\Pages\ListAttendances;
 use App\Models\Attendance;
 use App\Models\AttendanceCorrectionRequest;
@@ -153,7 +154,7 @@ class AttendanceResourceTest extends TestCase
     {
         return array_merge([
             'user_id' => $employee->id, 'store_id' => $employee->store_id, 'date' => $this->yesterday, 'entry_type' => 'manual',
-            'clock_in_at' => "{$this->yesterday} 09:00:00", 'clock_out_at' => "{$this->yesterday} 18:00:00", 'note' => 'Device absen toko mati',
+            'clock_in_at' => '09:00', 'clock_out_at' => '18:00', 'note' => 'Device absen toko mati',
         ], $overrides);
     }
 
@@ -170,6 +171,34 @@ class AttendanceResourceTest extends TestCase
         $this->assertSame($admin->id, $row->recorded_by);
         $this->assertSame('Device absen toko mati', $row->note);
         $this->assertSame($this->store->id, $row->store_id);
+    }
+
+    public function test_time_fields_take_only_the_time_and_use_the_date_field(): void
+    {
+        $this->actingAs($this->user('super_admin'), 'web');
+        $employee = $this->user('kasir');
+
+        Livewire::test(CreateAttendance::class)->fillForm($this->manualForm($employee))->call('create')->assertHasNoFormErrors();
+
+        $row = Attendance::where('user_id', $employee->id)->firstOrFail();
+        $this->assertSame("{$this->yesterday} 09:00:00", $row->clock_in_at->format('Y-m-d H:i:s'));
+        $this->assertSame("{$this->yesterday} 18:00:00", $row->clock_out_at->format('Y-m-d H:i:s'));
+    }
+
+    public function test_editing_a_time_keeps_the_date_and_the_other_time(): void
+    {
+        $this->actingAs($this->user('super_admin'), 'web');
+        $row = $this->row($this->user('kasir'), [
+            'entry_type' => 'manual', 'date' => $this->yesterday, 'note' => 'Device absen toko mati',
+            'clock_in_at' => "{$this->yesterday} 09:00:00", 'clock_out_at' => null,
+        ]);
+
+        Livewire::test(EditAttendance::class, ['record' => $row->getKey()])
+            ->fillForm(['clock_out_at' => '18:30'])->call('save')->assertHasNoFormErrors();
+
+        $fresh = $row->fresh();
+        $this->assertSame("{$this->yesterday} 09:00:00", $fresh->clock_in_at->format('Y-m-d H:i:s'));
+        $this->assertSame("{$this->yesterday} 18:30:00", $fresh->clock_out_at->format('Y-m-d H:i:s'));
     }
 
     public function test_field_duty_entries_are_supported(): void
@@ -201,14 +230,12 @@ class AttendanceResourceTest extends TestCase
     {
         $this->actingAs($this->user('super_admin'), 'web');
         $employee = $this->user('kasir');
-        $today = now()->toDateString();
         $create = fn (array $over) => Livewire::test(CreateAttendance::class)->fillForm($this->manualForm($employee, $over))->call('create');
 
         $create(['note' => ''])->assertHasFormErrors(['note' => 'required']);
         $create(['date' => now()->addDays(2)->toDateString(), 'clock_in_at' => null, 'clock_out_at' => null])->assertHasFormErrors(['date']);
-        $create(['clock_in_at' => "{$today} 09:00:00"])->assertHasFormErrors(['clock_in_at']);
-        $create(['clock_out_at' => "{$this->yesterday} 08:00:00"])->assertHasFormErrors(['clock_out_at']);
-        $create(['clock_out_at' => "{$this->yesterday} 09:00:00"])->assertHasFormErrors(['clock_out_at']);
+        $create(['clock_out_at' => '08:00'])->assertHasFormErrors(['clock_out_at']);
+        $create(['clock_out_at' => '09:00'])->assertHasFormErrors(['clock_out_at']);
 
         $this->assertSame(0, Attendance::count());
     }
@@ -286,12 +313,14 @@ class AttendanceResourceTest extends TestCase
         Livewire::test(ListAttendances::class)
             ->assertTableActionVisible('requestCorrectionExisting', $record)
             ->callTableAction('requestCorrectionExisting', $record, data: [
-                'clock_in_at' => "{$this->yesterday} 09:00:00", 'clock_out_at' => "{$this->yesterday} 18:00:00", 'reason' => 'Lupa absen pulang',
+                'clock_in_at' => '09:00', 'clock_out_at' => '18:00', 'reason' => 'Lupa absen pulang',
             ])
             ->assertHasNoTableActionErrors();
 
         $request = AttendanceCorrectionRequest::where('user_id', $staff->id)->firstOrFail();
         $this->assertSame(AttendanceCorrectionRequest::STATUS_PENDING, $request->status);
+        $this->assertSame("{$this->yesterday} 09:00", $request->clock_in_at->format('Y-m-d H:i'), 'Jam digabung dengan tanggal baris absensi, tanpa mengisi tanggal lagi.');
+        $this->assertSame("{$this->yesterday} 18:00", $request->clock_out_at->format('Y-m-d H:i'));
         $this->assertNull($record->fresh()->clock_out_at, 'Data absensi baru berubah setelah disetujui.');
     }
 
@@ -331,11 +360,12 @@ class AttendanceResourceTest extends TestCase
         Livewire::test(ListAttendances::class)
             ->callAction('requestCorrection', data: [
                 'date' => $this->yesterday, 'entry_type' => 'manual',
-                'clock_in_at' => "{$this->yesterday} 09:00:00", 'reason' => 'Lupa absen',
+                'clock_in_at' => '09:00', 'reason' => 'Lupa absen',
             ]);
 
         $this->assertSame(0, AttendanceCorrectionRequest::where('user_id', $colleague->id)->count());
         $this->assertSame(1, AttendanceCorrectionRequest::where('user_id', $staff->id)->count());
+        $this->assertSame("{$this->yesterday} 09:00", AttendanceCorrectionRequest::where('user_id', $staff->id)->firstOrFail()->clock_in_at->format('Y-m-d H:i'));
     }
 
     public function test_list_defaults_to_the_last_30_days_and_can_filter_by_period_and_employee(): void

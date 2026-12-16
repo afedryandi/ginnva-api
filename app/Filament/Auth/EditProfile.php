@@ -49,7 +49,7 @@ class EditProfile extends BaseEditProfile
                                 $this->getNameFormComponent(),
                                 $this->getEmailFormComponent(),
                             ]),
-                        Section::make('Kata sandi')
+                        Section::make('Password')
                             ->description('Kosongkan kalau tidak ingin mengganti.')
                             ->columns(['default' => 1, 'md' => 2])
                             ->schema([

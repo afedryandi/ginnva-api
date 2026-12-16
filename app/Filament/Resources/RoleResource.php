@@ -53,10 +53,10 @@ class RoleResource extends Resource
 
     /**
      * Nama role yang dipakai langsung di kode sebagai penentu wewenang. spv_finance (Penggajian, pengajuan pembayaran, keputusan izin/cuti)
-     * dan installer_leader (membuat SPK, konfirmasi booking di aplikasi) ditambahkan 2026-10-31: mengganti namanya akan diam-diam
-     * menghilangkan wewenang itu.
+     * dan installer_leader (membuat SPK, konfirmasi booking di aplikasi) ditambahkan 2026-10-31, dan admin (memilih kategori booking Giveaway atau
+     * Tester) ditambahkan 2026-12-14: mengganti namanya akan diam-diam menghilangkan wewenang itu.
      */
-    public const PROTECTED_ROLES = ['super_admin', 'direksi', 'installer', 'partner', 'store_manager', 'spv_finance', 'installer_leader'];
+    public const PROTECTED_ROLES = ['super_admin', 'direksi', 'installer', 'partner', 'store_manager', 'spv_finance', 'installer_leader', 'admin'];
 
     /** Teks untuk role selain yang dikenal sistem: hanya label, tanpa wewenang bawaan. */
     public const GENERIC_DESCRIPTION = 'Hanya nama jabatan. Akses menu diatur per akun di menu User.';
@@ -67,6 +67,7 @@ class RoleResource extends Resource
         'direksi' => 'Akses penuh ke semua menu dan semua toko; memutuskan hal yang butuh persetujuan, mis. pembayaran gaji.',
         'store_manager' => 'Wajib terikat satu toko. Memutuskan izin/cuti dan koreksi absensi tokonya, dan wewenang khusus booking (batal, tidak datang, koreksi tahap).',
         'spv_finance' => 'Menjalankan Penggajian (mengajukan pembayaran ke direksi) dan memutuskan izin/cuti tokonya. Menu lain dicentang per akun di User.',
+        'admin' => 'Boleh memilih kategori booking Giveaway atau Tester. Menu lain dicentang per akun di User.',
         'installer_leader' => 'Pemimpin tim installer: boleh menjalankan booking di aplikasi dan membuat SPK untuk booking mana pun di tokonya.',
         'installer' => 'Wajib terikat satu toko. Login lewat aplikasi saja, tidak masuk panel ini.',
         'partner' => 'Akun mitra referral. Dikelola di menu Partner, login lewat aplikasi saja.',

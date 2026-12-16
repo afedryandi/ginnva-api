@@ -37,6 +37,11 @@ class ReferralPointService
      */
     public function awardForBooking(Booking $booking): ?Partner
     {
+        // Giveaway dan Tester tidak memberi poin (rancangan 2026-12-14).
+        if (! $booking->isPenjualan()) {
+            return null;
+        }
+
         if (empty($booking->referral_code)) {
             return null;
         }
@@ -156,6 +161,10 @@ class ReferralPointService
      */
     public function awardForCustomerReferral(Booking $booking): ?Customer
     {
+        if (! $booking->isPenjualan()) {
+            return null;
+        }
+
         if (! $booking->customer_id) {
             return null;
         }

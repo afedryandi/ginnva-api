@@ -334,6 +334,7 @@ class SalesDashboard extends Page
                 fn ($q) => $q->whereBetween('bookings.sale_date', [$start->toDateString(), $end->toDateString()])
             )
             ->where('bookings.transaction_amount', '>', 0)
+            ->where('bookings.booking_category', Booking::CATEGORY_PENJUALAN)
             ->groupBy('booking_installers.user_id')
             ->selectRaw('booking_installers.user_id, COUNT(*) as job_count, COALESCE(SUM(bookings.transaction_amount), 0) as sales_total')
             ->get()

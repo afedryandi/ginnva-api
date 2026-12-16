@@ -216,6 +216,21 @@ class EditBooking extends EditRecord
      */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
+        // Kategori booking tidak ditulis langsung: BookingCategoryService menegakkan peran, pembayaran, dan status selesai.
+        $category = $data['booking_category'] ?? null;
+        unset($data['booking_category']);
+
+        if ($category !== null && $category !== $record->booking_category) {
+            try {
+                app(\App\Services\BookingCategoryService::class)->change($record, $category, auth()->user());
+                $record->refresh();
+            } catch (\RuntimeException $e) {
+                Notification::make()->title('Kategori tidak bisa diubah')->body($e->getMessage())->danger()->persistent()->send();
+
+                throw new Halt();
+            }
+        }
+
         try {
             return $this->updateInTransaction($record, $data);
         } catch (\DomainException $e) {

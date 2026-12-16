@@ -129,11 +129,11 @@ class ListAttendances extends ListRecords
                         ->default('manual')
                         ->required(),
 
-                    Forms\Components\DateTimePicker::make('clock_in_at')
+                    Forms\Components\TimePicker::make('clock_in_at')
                         ->label('Jam Masuk')
                         ->seconds(false),
 
-                    Forms\Components\DateTimePicker::make('clock_out_at')
+                    Forms\Components\TimePicker::make('clock_out_at')
                         ->label('Jam Keluar')
                         ->seconds(false),
 
@@ -154,8 +154,8 @@ class ListAttendances extends ListRecords
                             'store_id' => auth()->user()?->store_id,
                             'date' => $data['date'],
                             'entry_type' => $data['entry_type'],
-                            'clock_in_at' => $data['clock_in_at'] ?: null,
-                            'clock_out_at' => $data['clock_out_at'] ?: null,
+                            'clock_in_at' => AttendanceResource::withDate($data['date'], $data['clock_in_at'] ?? null),
+                            'clock_out_at' => AttendanceResource::withDate($data['date'], $data['clock_out_at'] ?? null),
                             'reason' => $data['reason'],
                         ], auth()->id());
                     } catch (\RuntimeException $e) {

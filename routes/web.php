@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AdminTourController;
 use App\Http\Controllers\ReferralRedirectController;
+use App\Http\Controllers\VehicleExitPermitPdfController;
 use App\Http\Controllers\WebPushController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,3 +26,6 @@ Route::middleware('auth:web')->prefix('web-push')->name('web-push.')->group(func
     Route::post('/unsubscribe', [WebPushController::class, 'unsubscribe'])->middleware('throttle:30,1')->name('unsubscribe');
     Route::post('/test', [WebPushController::class, 'test'])->middleware('throttle:6,1')->name('test');
 });
+
+// Surat izin keluar kendaraan (2026-12-15): PDF lewat tautan bertanda tangan yang ikut dikirim ke pemilik bersama kodenya.
+Route::get('/izin-keluar/{permit}', VehicleExitPermitPdfController::class)->middleware(['signed', 'throttle:30,1'])->name('exit-permits.pdf');

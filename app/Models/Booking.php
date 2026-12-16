@@ -188,6 +188,19 @@ class Booking extends Model
     // Stok-Ginnva.docx"): harga customer SUDAH inclusive PPN 11%.
     public const PPN_RATE = 0.11;
 
+    /** Kategori booking (rancangan 2026-12-14): Giveaway dan Tester tetap lewat alur biasa tetapi bukan penjualan. */
+    public const CATEGORY_PENJUALAN = 'penjualan';
+
+    public const CATEGORY_GIVEAWAY = 'giveaway';
+
+    public const CATEGORY_TESTER = 'tester';
+
+    public const CATEGORIES = [
+        self::CATEGORY_PENJUALAN => 'Penjualan',
+        self::CATEGORY_GIVEAWAY => 'Giveaway',
+        self::CATEGORY_TESTER => 'Tester',
+    ];
+
     public const PENDING_RESCHEDULE_BLOCKS_CONFIRM = 'Pelanggan mengajukan jadwal ulang yang belum diputuskan. Setujui atau tolak pengajuannya dulu, baru booking ini bisa dikonfirmasi.';
 
     /** Label kanal pembayaran (audit Majoo f3, "Breakdown Metode Pembayaran"). */
@@ -249,6 +262,7 @@ class Booking extends Model
         'pending_reminder_sent_at',
         'pending_reminder_count',
         'source',
+        'booking_category',
         'status',
         'current_stage',
         'secondary_stage',
@@ -1007,6 +1021,17 @@ class Booking extends Model
     }
 
     /** Catatan serah terima unit (Fase 3B); satu per booking. */
+    public function exitPermits()
+    {
+        return $this->hasMany(VehicleExitPermit::class);
+    }
+
+    /** Surat izin keluar boleh terbit setelah QC lulus (Siap Diambil, ready_at terisi) atau booking selesai; booking batal tidak pernah. */
+    public function isReadyForExit(): bool
+    {
+        return $this->status !== 'cancelled' && ($this->status === 'completed' || $this->ready_at !== null);
+    }
+
     public function handover()
     {
         return $this->hasOne(BookingHandover::class);
@@ -1246,6 +1271,9 @@ class Booking extends Model
         $from = $from instanceof \DateTimeInterface ? $from->format('Y-m-d') : (string) $from;
         $to = $to instanceof \DateTimeInterface ? $to->format('Y-m-d') : (string) $to;
 
+        // Hanya Penjualan (rancangan 2026-12-14): Giveaway dan Tester tetap berisi sale_date setelah selesai tetapi bukan penjualan.
+        $query->penjualan();
+
         if (config('features.finance')) {
             return $query->whereHas('journalEntry', fn ($q) => $q->withoutGlobalScopes()->whereBetween('entry_date', [$from, $to]));
         }
@@ -1256,6 +1284,8 @@ class Booking extends Model
     /** Sudah diproses penjualannya, tanpa batas tanggal. */
     public function scopeSold($query)
     {
+        $query->penjualan();
+
         return config('features.finance')
             ? $query->whereHas('journalEntry', fn ($q) => $q->withoutGlobalScopes())
             : $query->whereNotNull('sale_date');
@@ -1265,6 +1295,7 @@ class Booking extends Model
     public function scopeSoldBefore($query, $date)
     {
         $date = $date instanceof \DateTimeInterface ? $date->format('Y-m-d') : (string) $date;
+        $query->penjualan();
 
         return config('features.finance')
             ? $query->whereHas('journalEntry', fn ($q) => $q->withoutGlobalScopes()->where('entry_date', '<', $date))
@@ -1648,10 +1679,31 @@ class Booking extends Model
         }
     }
 
+    /** Hanya booking yang benar-benar penjualan (bukan Giveaway/Tester); dipakai laporan penjualan, komisi, dan poin. */
+    public function scopePenjualan($query)
+    {
+        return $query->where($query->getModel()->getTable() . '.booking_category', self::CATEGORY_PENJUALAN);
+    }
+
+    public function isPenjualan(): bool
+    {
+        return ($this->booking_category ?? self::CATEGORY_PENJUALAN) === self::CATEGORY_PENJUALAN;
+    }
+
+    public function getBookingCategoryLabelAttribute(): string
+    {
+        return $this->categoryLabel();
+    }
+
+    public function categoryLabel(): string
+    {
+        return self::CATEGORIES[$this->booking_category ?? self::CATEGORY_PENJUALAN] ?? ucfirst((string) $this->booking_category);
+    }
+
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['status', 'current_stage', 'secondary_stage', 'store_id', 'preferred_date', 'duration_days', 'notes', 'referral_code', 'transaction_amount', 'partner_id', 'voucher_claim_id', 'voucher_discount', 'next_service_reminder_at', 'warranty_claim_id', 'warranty_id', 'cancel_reason', 'cancelled_by_type', 'cancelled_at', 'no_show_at', 'completed_at'])
+            ->logOnly(['status', 'booking_category', 'current_stage', 'secondary_stage', 'store_id', 'preferred_date', 'duration_days', 'notes', 'referral_code', 'transaction_amount', 'partner_id', 'voucher_claim_id', 'voucher_discount', 'next_service_reminder_at', 'warranty_claim_id', 'warranty_id', 'cancel_reason', 'cancelled_by_type', 'cancelled_at', 'no_show_at', 'completed_at'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
             ->useLogName('booking')

@@ -137,6 +137,8 @@ class InvoiceSalesReport extends Page
 
         $query = Invoice::query()
             ->whereIn('status', self::COUNTED_STATUSES)
+            // Invoice Free (Giveaway dan Tester, rancangan 2026-12-14) bukan penjualan.
+            ->whereDoesntHave('booking', fn ($q) => $q->withoutGlobalScopes()->where('booking_category', '!=', \App\Models\Booking::CATEGORY_PENJUALAN))
             ->whereBetween('issue_date', [$from->toDateString(), $to->toDateString()]);
 
         if ($this->isFullAccess() && filled($this->storeId)) {

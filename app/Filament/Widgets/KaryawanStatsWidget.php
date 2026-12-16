@@ -72,7 +72,7 @@ class KaryawanStatsWidget extends BaseWidget
                 $totalUserQuery->where('store_id', $this->storeId);
             }
             $stats[] = Stat::make('Total User Admin', $totalUserQuery->count())
-                ->description('Staf, admin, dan installer (tanpa partner)')
+                ->description('Staff, admin, dan installer (tanpa partner)')
                 ->color('gray')
                 ->url(UserResource::getUrl('index'));
         }

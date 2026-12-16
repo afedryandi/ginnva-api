@@ -127,6 +127,7 @@ class SalesSnapshotService
     {
         return Booking::query()
             ->where('status', 'completed')
+            ->penjualan()
             ->unsold()
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
             ->count();

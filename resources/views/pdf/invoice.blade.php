@@ -72,7 +72,7 @@
     <table class="top">
         <tr>
             <td class="doc-title">Invoice</td>
-            <td class="doc-status">{{ $statusText }}</td>
+            <td class="doc-status">{{ $statusText }}@if ($invoice->booking && ! $invoice->booking->isPenjualan())<br><span style="font-size: 22px; color: #1d4ed8;">FREE</span>@endif</td>
         </tr>
     </table>
 

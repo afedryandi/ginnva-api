@@ -49,6 +49,11 @@ class CreateBooking extends CreateRecord
             $data['store_id'] = $user->store_id;
         }
 
+        // Kategori selain Penjualan hanya untuk peran berwenang (rancangan 2026-12-14); data kiriman paksa dari peran lain diabaikan.
+        if (! $user?->canSetBookingCategory()) {
+            unset($data['booking_category']);
+        }
+
         // Booking aktif (pending/confirmed): tanggal tidak boleh lampau & toko
         // harus buka di hari itu -- sama dengan mobile & reschedule.
         if (in_array($data['status'] ?? 'pending', ['pending', 'confirmed'], true) && ! empty($data['preferred_date'])) {

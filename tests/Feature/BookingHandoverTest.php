@@ -47,7 +47,8 @@ class BookingHandoverTest extends TestCase
     private function booking(array $overrides = []): Booking
     {
         $readyAt = array_key_exists('ready_at', $overrides) ? $overrides['ready_at'] : now();
-        unset($overrides['ready_at']);
+        $withPermit = ! array_key_exists('no_permit', $overrides);
+        unset($overrides['ready_at'], $overrides['no_permit']);
 
         $booking = Booking::create(array_merge([
             'booking_number' => 'BKG-HO-' . uniqid(),
@@ -63,12 +64,48 @@ class BookingHandoverTest extends TestCase
         // Bawaan: sudah lulus QC (ready_at terisi; bukan mass-assignable), karena layanan punya checklist QC bawaan migrasi.
         $booking->forceFill(['ready_at' => $readyAt])->saveQuietly();
 
+        // Bawaan: surat izin keluar sudah diverifikasi penjaga, karena itu syarat mencatat serah terima.
+        if ($withPermit) {
+            $this->verifiedPermit($booking);
+        }
+
         return $booking->fresh();
+    }
+
+    /** Surat izin keluar yang sudah diverifikasi penjaga (syarat serah terima). */
+    private function verifiedPermit(Booking $booking, array $overrides = []): \App\Models\VehicleExitPermit
+    {
+        return \App\Models\VehicleExitPermit::create(array_merge([
+            'booking_id' => $booking->id, 'permit_number' => 'SIK-' . uniqid(), 'pickup_name' => 'Budi', 'pickup_relation' => 'owner',
+            'code_hash' => bcrypt('123456'), 'expires_at' => now()->addHours(24), 'used_at' => now(),
+        ], $overrides));
     }
 
     private function light(array $overrides = []): Booking
     {
         return $this->booking(array_merge(['service_type' => 'Premium Wash', 'product_ppf' => false, 'product_premium_wash' => true, 'current_stage' => null], $overrides));
+    }
+
+    public function test_handover_needs_a_verified_exit_permit_first(): void
+    {
+        $booking = $this->light(['no_permit' => true]);
+        $manager = $this->user('store_manager');
+        $payload = ['care_instructions_given' => true, 'wet_signature_received' => false];
+
+        $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/handover", $payload)
+            ->assertStatus(422)->assertSee('surat izin keluar');
+        $this->actingAs($manager, 'api')->getJson("/api/staff/bookings/{$booking->id}/handover")
+            ->assertJsonPath('data.can_record', false);
+
+        // Surat belum dipakai (aktif), dibatalkan, atau kedaluwarsa tanpa dipakai: belum cukup.
+        $this->verifiedPermit($booking, ['used_at' => null]);
+        $this->verifiedPermit($booking, ['used_at' => null, 'voided_at' => now()]);
+        $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/handover", $payload)->assertStatus(422);
+        $this->assertNull($booking->fresh()->handover);
+
+        $this->verifiedPermit($booking);
+        $this->actingAs($manager, 'api')->getJson("/api/staff/bookings/{$booking->id}/handover")->assertJsonPath('data.can_record', true);
+        $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/handover", $payload)->assertCreated();
     }
 
     public function test_heavy_services_need_the_wet_signature(): void
