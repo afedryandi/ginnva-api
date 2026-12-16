@@ -50,7 +50,8 @@ class PricelistDataService
             }
         }
 
-        $result = array_keys($brands);
+        // array_keys mengubah kunci angka ("911", "320") menjadi integer; kalkulator web memanggil .toLowerCase() pada tiap nama, jadi harus string.
+        $result = array_map('strval', array_keys($brands));
         sort($result);
 
         return $result;
@@ -77,7 +78,7 @@ class PricelistDataService
             }
         }
 
-        $result = array_keys($models);
+        $result = array_map('strval', array_keys($models));
         sort($result);
 
         return $result;

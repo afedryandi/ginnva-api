@@ -67,6 +67,25 @@ class VehicleGlassAreaTest extends TestCase
         $this->app->instance(GoogleSheetsService::class, $mock);
     }
 
+    public function test_sheet_models_and_brands_are_always_strings_even_when_named_with_digits(): void
+    {
+        config(['features.pricelist_from_database' => false]);
+        $this->fakeSheet([
+            ['BMW', '320', '1.0', '1.0', '1.0', '0.5'],
+            ['BMW', '520', '1.0', '1.0', '1.0', '0.5'],
+            ['BMW', 'X5', '1.0', '1.0', '1.0', '0.5'],
+            ['911', 'Carrera', '1.0', '1.0', '1.0', '0.5'],
+        ]);
+
+        $service = app(PricelistDataService::class);
+
+        foreach ([...$service->getModels('BMW'), ...$service->getBrands()] as $name) {
+            $this->assertIsString($name, 'Angka lolos sebagai integer dan membuat kalkulator web crash saat mengetik.');
+        }
+
+        $this->assertEqualsCanonicalizing(['320', '520', 'X5'], $service->getModels('BMW'));
+    }
+
     private function admin(): User
     {
         return tap(User::create(['name' => 'Admin', 'email' => uniqid() . '@test.local', 'password' => 'x']), fn (User $u) => $u->assignRole('super_admin'));
