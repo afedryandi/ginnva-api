@@ -193,6 +193,7 @@ class UserResource extends Resource
                 'ConsumableItemResource' => 'Barang Habis Pakai',
                 'ConsumableItemMovementResource' => 'Riwayat Barang Habis Pakai',
                 'MaterialMemoResource' => 'Memo Pengambilan/Pengembalian',
+                'InstallFailureRequestResource' => 'Pengajuan Gagal Pasang',
                 'PurchaseRequestResource' => 'Permohonan Pembelian',
                 'StockCardReport' => 'Daftar Stok (Kartu Stok)',
                 'StockWriteOffResource' => 'Stok Terbuang',

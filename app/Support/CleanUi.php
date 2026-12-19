@@ -25,6 +25,7 @@ class CleanUi
         \App\Filament\Resources\InventoryItemResource::class,
         \App\Filament\Resources\RawMaterialResource::class,
         \App\Filament\Resources\MaterialMemoResource::class,
+        \App\Filament\Resources\InstallFailureRequestResource::class,
         \App\Filament\Resources\PurchaseRequestResource::class,
         \App\Filament\Resources\SupplierResource::class,
         \App\Filament\Resources\InventoryMovementResource::class,

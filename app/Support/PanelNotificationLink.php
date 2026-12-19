@@ -19,6 +19,7 @@ use App\Filament\Resources\OvertimeRequestResource;
 use App\Filament\Resources\PartialLeaveRequestResource;
 use App\Filament\Resources\PayableResource;
 use App\Filament\Resources\PayrollResource;
+use App\Filament\Resources\InstallFailureRequestResource;
 use App\Filament\Resources\PurchaseRequestResource;
 use App\Filament\Resources\QuotationResource;
 use App\Filament\Resources\ReceivableResource;
@@ -57,6 +58,7 @@ class PanelNotificationLink
         ['/absensi belum lengkap|belum absen masuk|lupa absen/i', AttendanceResource::class],
         ['/surat peringatan/i', WarningLetterResource::class],
         ['/gaji/i', PayrollResource::class],
+        ['/gagal pasang/i', InstallFailureRequestResource::class],
         ['/permohonan pembelian/i', PurchaseRequestResource::class],
         ['/jam shift/i', ShiftResource::class],
         ['/jadwal kerja/i', WorkScheduleResource::class],

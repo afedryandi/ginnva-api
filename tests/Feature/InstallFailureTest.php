@@ -286,4 +286,84 @@ class InstallFailureTest extends TestCase
         $this->assertEmpty(array_filter($titles($otherWarehouse), fn ($t) => str_contains($t, 'Gagal pasang disetujui')));
         $this->assertNotEmpty(array_filter($titles($this->installer), fn ($t) => str_contains($t, 'Gagal pasang disetujui')));
     }
+
+    public function test_the_store_manager_can_decide_a_verified_failure_from_the_approval_center(): void
+    {
+        $leader = $this->user('installer_leader');
+        $manager = $this->user('store_manager');
+        $otherManager = $this->user('store_manager', Store::create(['city' => 'Bandung', 'address' => 'Jl. Test 2', 'name' => 'Toko B', 'is_active' => true]));
+        $center = app(\App\Services\ApprovalCenterService::class);
+
+        $this->submit()->assertStatus(201);
+        $id = $this->failure()->id;
+
+        // Belum diverifikasi leader: belum menunggu store manager.
+        $this->assertCount(0, $center->items($manager, 'install_failure'));
+
+        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertOk();
+
+        $items = $center->items($manager, 'install_failure');
+        $this->assertCount(1, $items);
+        $this->assertStringContainsString('Kap Mesin', $items->first()->summary);
+        $this->assertCount(0, $center->items($otherManager, 'install_failure'), 'Store manager toko lain tidak melihatnya.');
+
+        $this->expectException(\RuntimeException::class);
+        $center->source('install_failure')->reject($id, $manager, '  ');
+    }
+
+    public function test_approving_from_the_approval_center_moves_the_failure_to_approved(): void
+    {
+        $leader = $this->user('installer_leader');
+        $manager = $this->user('store_manager');
+
+        $this->submit()->assertStatus(201);
+        $id = $this->failure()->id;
+        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertOk();
+
+        app(\App\Services\ApprovalCenterService::class)->source('install_failure')->approve($id, $manager);
+
+        $this->assertSame(InstallFailureRequest::STATUS_DISETUJUI, $this->failure()->status);
+        $this->assertCount(0, app(\App\Services\ApprovalCenterService::class)->items($manager, 'install_failure'));
+    }
+
+    public function test_the_panel_menu_lets_the_store_manager_approve_and_reject_with_a_reason(): void
+    {
+        $leader = $this->user('installer_leader');
+        $manager = $this->user('store_manager');
+        $manager->update(['menu_access' => ['InstallFailureRequestResource']]);
+
+        $this->submit()->assertStatus(201);
+        $record = $this->failure();
+        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$record->id}/verify")->assertOk();
+        $record = $this->failure();
+
+        $this->actingAs($manager);
+        $list = \Livewire\Livewire::test(\App\Filament\Resources\InstallFailureRequestResource\Pages\ListInstallFailureRequests::class);
+        $list->assertCanSeeTableRecords([$record])
+            ->callTableAction('reject', $record, ['reason' => ''])
+            ->assertHasTableActionErrors(['reason' => 'required']);
+        $this->assertSame(InstallFailureRequest::STATUS_DIVERIFIKASI, $this->failure()->status);
+
+        // Komponen baru: modal Tolak yang gagal validasi masih terpasang di komponen sebelumnya.
+        \Livewire\Livewire::test(\App\Filament\Resources\InstallFailureRequestResource\Pages\ListInstallFailureRequests::class)
+            ->callTableAction('approve', $record)->assertHasNoTableActionErrors();
+        $this->assertSame(InstallFailureRequest::STATUS_DISETUJUI, $this->failure()->status);
+    }
+
+    public function test_the_panel_menu_hides_other_stores_and_ticks_are_required(): void
+    {
+        $this->submit()->assertStatus(201);
+        $record = $this->failure();
+        $otherStore = Store::create(['city' => 'Bandung', 'address' => 'Jl. Test 2', 'name' => 'Toko B', 'is_active' => true]);
+        $other = $this->user('store_manager', $otherStore);
+        $other->update(['menu_access' => ['InstallFailureRequestResource']]);
+        $unticked = $this->user('store_manager');
+
+        $this->actingAs($other);
+        \Livewire\Livewire::test(\App\Filament\Resources\InstallFailureRequestResource\Pages\ListInstallFailureRequests::class)
+            ->assertCanNotSeeTableRecords([$record]);
+
+        $this->actingAs($unticked);
+        $this->assertFalse(\App\Filament\Resources\InstallFailureRequestResource::canViewAny());
+    }
 }

@@ -19,6 +19,7 @@ use App\Support\Approvals\Sources\FieldDutySource;
 use App\Support\Approvals\Sources\PartialLeaveSource;
 use App\Support\Approvals\Sources\LeaveSource;
 use App\Support\Approvals\Sources\LinkSource;
+use App\Support\Approvals\Sources\InstallFailureSource;
 use App\Support\Approvals\Sources\MaterialMemoHandoverSource;
 use App\Support\Approvals\Sources\MaterialMemoSource;
 use App\Support\Approvals\Sources\OvertimeSource;
@@ -52,6 +53,7 @@ class ApprovalCenterService
             new StockOpnameSource(),
             new MaterialMemoSource(),
             new MaterialMemoHandoverSource(),
+            new InstallFailureSource(),
             new TransactionSource(),
             $this->warrantySource(),
             $this->technicianSource(),
