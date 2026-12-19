@@ -54,6 +54,21 @@ class DeskAdminPolicyTest extends TestCase
         }
     }
 
+    public function test_admin_gets_explicit_menus_like_memo_and_stock_without_ticking_but_not_the_closed_ones(): void
+    {
+        $admin = $this->userWith('admin'); // menu_access kosong = pilihan "Akses penuh"
+        $kasir = $this->userWith('store_manager');
+        config(['features.consumables' => false]);
+
+        foreach ([\App\Filament\Resources\MaterialMemoResource::class, \App\Filament\Resources\PurchaseRequestResource::class, \App\Filament\Resources\InventoryItemResource::class] as $menu) {
+            $this->assertTrue($admin->hasExplicitMenuAccess($menu), class_basename($menu) . ' terbuka untuk admin tanpa dicentang.');
+            $this->assertFalse($kasir->hasExplicitMenuAccess($menu), class_basename($menu) . ' tetap eksplisit untuk role lain.');
+        }
+
+        $this->assertFalse($admin->hasExplicitMenuAccess(SalesSummaryReport::class), 'Menu omzet tetap tertutup untuk admin.');
+        $this->assertFalse($admin->hasExplicitMenuAccess(\App\Filament\Resources\ConsumableItemResource::class), 'Menu yang dimatikan saklar fitur tetap tertutup.');
+    }
+
     public function test_admin_cannot_open_revenue_employee_and_system_menus_even_when_ticked(): void
     {
         $ticked = ['SalesSummaryReport', 'LeaveRequestResource', 'ActivityResource', 'PayrollResource'];

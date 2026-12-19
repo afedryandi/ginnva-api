@@ -26,7 +26,7 @@ class AttendanceExemptRoleTest extends TestCase
         parent::setUp();
 
         Http::fake();
-        foreach (['direksi', 'kasir'] as $role) {
+        foreach (['direksi', 'admin', 'kasir'] as $role) {
             Role::findOrCreate($role, 'web');
         }
         Carbon::setTestNow('2026-11-04 09:00:00');
@@ -55,6 +55,22 @@ class AttendanceExemptRoleTest extends TestCase
         $ids = User::requiresAttendance()->pluck('id');
         $this->assertTrue($ids->contains(User::where('name', 'like', 'Kasir%')->value('id')));
         $this->assertFalse($ids->contains(User::where('name', 'like', 'Direksi%')->value('id')));
+    }
+
+    public function test_admin_desk_role_is_exempt_too_and_the_app_hides_attendance(): void
+    {
+        $admin = $this->user('admin');
+        $kasir = $this->user('kasir');
+
+        $this->assertTrue($admin->isAttendanceExempt(), 'Role admin (Tab kantor) tidak perlu absen, keputusan pemilik 2026-12-17.');
+        $this->assertFalse(User::requiresAttendance()->pluck('id')->contains($admin->id));
+
+        $this->actingAs($admin, 'api')->getJson('/api/staff/attendance/today')->assertSuccessful()->assertJsonPath('attendance_required', false);
+        $this->actingAs($admin, 'api')->postJson('/api/staff/attendance/clock-in', [])->assertStatus(403);
+        $this->actingAs($kasir, 'api')->getJson('/api/staff/attendance/today')->assertJsonPath('attendance_required', true);
+
+        $this->artisan('attendance:mark-absences')->assertSuccessful();
+        $this->assertSame(0, Attendance::where('user_id', $admin->id)->count(), 'Admin tidak ditandai Alpha.');
     }
 
     public function test_direksi_is_never_marked_alpha_but_other_staff_are(): void

@@ -509,8 +509,8 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
         return $names->sort()->first();
     }
 
-    /** Role yang tidak wajib absen (keputusan 2026-11-02): direksi. */
-    public const ATTENDANCE_EXEMPT_ROLES = ['direksi'];
+    /** Role yang tidak wajib absen: direksi (2026-11-02) dan admin Tab kantor, perangkat bersama banyak orang (2026-12-17). */
+    public const ATTENDANCE_EXEMPT_ROLES = ['direksi', 'admin'];
 
     public function isAttendanceExempt(): bool
     {
@@ -558,6 +558,12 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
         // staf (has_*_access), widget Dashboard Inventaris, dan endpoint API yang memakai hasAssetAccess()/hasConsumableAccess().
         if (self::isMenuSwitchedOff($resourceClass)) {
             return false;
+        }
+
+        // Admin Tab kantor (keputusan pemilik 2026-12-17, opsi 1): menu eksplisit seperti Memo, Permohonan Pembelian, dan stok terbuka tanpa
+        // dicentang satu per satu; yang ditutup DeskAdminPolicy (omzet, karyawan, keuangan, sistem) tetap tertutup.
+        if ($this->isDeskAdmin() && ! \App\Support\DeskAdminPolicy::hidesMenu($resourceClass)) {
+            return true;
         }
 
         return $this->isFullAccess()
@@ -700,7 +706,7 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
     }
 
     /**
-     * Boleh memilih/mengubah kategori booking ke Giveaway atau Tester (rancangan 2026-12-14). Peran lain selalu Penjualan.
+     * Boleh memilih/mengubah kategori booking ke Giveaway atau Maintenance (rancangan 2026-12-14). Peran lain selalu Penjualan.
      */
     public function canSetBookingCategory(): bool
     {
@@ -831,7 +837,9 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
      */
     public function canRequestMemo(): bool
     {
-        return $this->hasAnyRole(['installer', 'installer_leader']);
+        // Alur memo admin (2026-12-17): teknisi menyebutkan kebutuhannya ke admin, admin yang mengajukan lengkap dengan barang dan jumlah.
+        // Installer dan installer leader tidak lagi mengajukan sendiri.
+        return $this->isDeskAdmin();
     }
 
     /**

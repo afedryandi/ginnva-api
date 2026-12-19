@@ -139,6 +139,32 @@ class VehicleExitPermitApiTest extends TestCase
             ->assertOk()->assertJsonPath('data.permit.status', 'used');
     }
 
+    public function test_verifying_the_permit_also_marks_the_spk_as_checked_out(): void
+    {
+        $booking = $this->booking();
+        $spk = \App\Models\Spk::create(['spk_number' => 'SPK-' . uniqid(), 'booking_id' => $booking->id, 'store_id' => $this->store->id, 'customer_name' => 'Budi']);
+        $issued = app(VehicleExitPermitService::class)->issue($booking, $this->staff('admin'), 'Pak Supir', 'representative');
+
+        $this->actingAs($this->staff('installer_leader'), 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit/verify", ['code' => $issued['code']])->assertOk();
+
+        $this->assertNotNull($spk->fresh()->checked_out_at, 'Kendaraan keluar = SPK ikut ditandai keluar.');
+    }
+
+    public function test_verify_is_refused_while_a_roll_tracked_spk_has_no_roll_usage_and_the_permit_stays_valid(): void
+    {
+        $product = \App\Models\FilmProduct::create(['sku' => 'PPF-TRACK', 'name' => 'PPF Lacak Roll', 'product_type' => 'ppf', 'position' => 'all', 'base_price' => 1_000_000, 'is_active' => true, 'tracks_batch' => true]);
+        $booking = $this->booking(['film_product_id' => $product->id]);
+        $spk = \App\Models\Spk::create(['spk_number' => 'SPK-' . uniqid(), 'booking_id' => $booking->id, 'store_id' => $this->store->id, 'customer_name' => 'Budi']);
+        $issued = app(VehicleExitPermitService::class)->issue($booking, $this->staff('admin'), 'Pak Supir', 'representative');
+        $leader = $this->staff('installer_leader');
+
+        $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit/verify", ['code' => $issued['code']])
+            ->assertStatus(422);
+
+        $this->assertNull($spk->fresh()->checked_out_at);
+        $this->assertNull($issued['permit']->fresh()->used_at, 'Surat belum terpakai, bisa diperiksa lagi setelah roll dicatat.');
+    }
+
     public function test_verify_forbidden_for_staff_without_guard_rights(): void
     {
         $booking = $this->booking();

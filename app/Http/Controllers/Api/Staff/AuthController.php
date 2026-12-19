@@ -296,7 +296,7 @@ class AuthController extends Controller
             'can_create_spk'       => $user->canCreateSpk(),
             // Tombol Buat Booking (walk-in atau WhatsApp): staf toko dengan menu Booking; installer dan partner tidak.
             'can_create_booking'   => $user->canAccessStaffArea() && $user->hasBookingMenu() && ! $user->hasRole('partner') && $user->primaryRoleName() !== 'installer',
-            // Boleh memilih kategori Giveaway atau Tester di Buat Booking (sama dengan gate server di BookingController::store()).
+            // Boleh memilih kategori Giveaway atau Maintenance di Buat Booking (sama dengan gate server di BookingController::store()).
             'can_set_booking_category' => $user->canSetBookingCategory(),
             // Surat izin keluar kendaraan: terbit (kasir/admin) dan verifikasi kode (penjaga). Hak per booking tetap dicek server.
             'can_issue_exit_permit' => $user->canIssueExitPermit(),

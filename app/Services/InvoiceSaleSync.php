@@ -63,7 +63,7 @@ class InvoiceSaleSync
             $method = $invoice->payments->groupBy('method')->map(fn ($rows) => (float) $rows->sum('amount'))->sortDesc()->keys()->first();
 
             // Voucher: lepas klaim lama bila diganti, lalu tandai klaim invoice terpakai. Gagal = pesan, nilai penjualan tetap tersalin.
-            // Giveaway dan Tester (rancangan 2026-12-14) tidak memakai voucher, tidak punya baris penjualan, dan tidak memberi poin.
+            // Giveaway dan Maintenance (rancangan 2026-12-14) tidak memakai voucher, tidak punya baris penjualan, dan tidak memberi poin.
             $penjualan = $locked->isPenjualan();
             $claimId = $penjualan ? $invoice->voucher_claim_id : null;
             if ($locked->voucher_claim_id && (int) $locked->voucher_claim_id !== (int) $claimId) {

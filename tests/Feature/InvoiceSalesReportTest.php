@@ -70,7 +70,7 @@ class InvoiceSalesReportTest extends TestCase
         $this->assertEquals(750000.0, $result['average']);
     }
 
-    public function test_free_invoices_of_giveaway_and_tester_bookings_are_not_counted(): void
+    public function test_free_invoices_of_giveaway_and_maintenance_bookings_are_not_counted(): void
     {
         $this->actingAs($this->user('super_admin'), 'web');
         $customer = \App\Models\Customer::create(['name' => 'Budi', 'phone_number' => '0812' . random_int(1000000, 9999999)]);

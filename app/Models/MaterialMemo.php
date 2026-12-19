@@ -57,6 +57,8 @@ class MaterialMemo extends Model
         'spk_number',
         'notes',
         'created_by',
+        // Teknisi pengambil barang (karyawan), diisi admin pada memo alur admin.
+        'taken_by_user_id',
         'unlocked_at',
         'unlocked_by',
         'unlock_reason',
@@ -260,6 +262,23 @@ class MaterialMemo extends Model
     public function items(): HasMany
     {
         return $this->hasMany(MaterialMemoItem::class);
+    }
+
+    /** Rencana pengambilan memo alur admin (belum menyentuh stok sampai Serahkan). */
+    public function requestLines(): HasMany
+    {
+        return $this->hasMany(MaterialMemoRequestLine::class)->orderBy('id');
+    }
+
+    public function takenBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'taken_by_user_id');
+    }
+
+    /** Memo ini memakai alur admin: ada daftar rencana, jadi gudang menyerahkan apa adanya, tidak mencatat barang satu per satu. */
+    public function usesRequestLines(): bool
+    {
+        return $this->requestLines()->exists();
     }
 
     public function getActivitylogOptions(): LogOptions

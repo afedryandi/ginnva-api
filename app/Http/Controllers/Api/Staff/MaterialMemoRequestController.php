@@ -25,13 +25,16 @@ class MaterialMemoRequestController extends Controller
 
     private function shape(MaterialMemo $memo, User $user): array
     {
-        $memo->load(['creator:id,name', 'store:id,name', 'items', 'booking:id,booking_number,customer_name']);
+        $memo->load(['creator:id,name', 'store:id,name', 'takenBy:id,name', 'requestLines', 'items', 'booking:id,booking_number,customer_name']);
 
         return $memo->toArray() + [
             'request_status_label' => MaterialMemo::REQUEST_STATUS_LABELS[$memo->request_status] ?? null,
             'is_locked' => $memo->isLocked(),
             'can_approve' => $memo->request_status === MaterialMemo::REQ_PENDING && $this->service->canApprove($user, $memo),
             'can_hand_over' => $memo->request_status === MaterialMemo::REQ_APPROVED && $this->service->canHandOver($user, $memo),
+            // Memo alur admin: gudang cukup menekan Serahkan (isi tidak bisa diubah); kalau tidak sesuai, dikembalikan ke admin dengan alasan.
+            'uses_request_lines' => $memo->requestLines->isNotEmpty(),
+            'can_serahkan' => $memo->request_status === MaterialMemo::REQ_APPROVED && $memo->requestLines->isNotEmpty() && $this->service->canHandOver($user, $memo),
             // Pengembalian bahan tetap boleh dicatat setelah memo terkunci (Sudah diserahkan), selama booking-nya belum Selesai.
             'can_record_return' => $memo->request_status !== MaterialMemo::REQ_REJECTED
                 && ! $memo->isBookingLocked() && ($user->isFullAccess() || $this->service->hasAnyStockAccess($user)),
@@ -128,14 +131,21 @@ class MaterialMemoRequestController extends Controller
             return $memo;
         }
 
-        $validator = Validator::make($request->all(), ['note' => 'nullable|string|max:500']);
+        $validator = Validator::make($request->all(), [
+            'note' => 'nullable|string|max:500',
+            'lines' => 'nullable|array|max:50',
+            'lines.*.item_type' => 'required|string|max:30',
+            'lines.*.item_id' => 'required|integer',
+            'lines.*.qty' => 'required|numeric|gt:0|max:1000000',
+            'lines.*.note' => 'nullable|string|max:255',
+        ]);
 
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => 'Data yang dikirim tidak valid.', 'errors' => $validator->errors()], 422);
         }
 
         try {
-            $this->service->resubmit($memo, $request->user('api'), $request->input('note'));
+            $this->service->resubmit($memo, $request->user('api'), $request->input('note'), $request->has('lines') ? (array) $request->input('lines') : null);
         } catch (InvalidArgumentException $e) {
             return $this->fail($e);
         }
@@ -181,6 +191,67 @@ class MaterialMemoRequestController extends Controller
         }
 
         return $this->ok('Memo ditolak.', $memo, $request);
+    }
+
+    /** GET /api/staff/memos/pickup-staff?search=: installer dan leader installer aktif di toko admin untuk memilih pengambil barang (dicari lewat nama, maksimal 20 hasil). Hanya admin pengaju memo. */
+    public function pickupStaff(Request $request)
+    {
+        $user = $request->user('api');
+
+        if (! $user->canRequestMemo()) {
+            return response()->json(['success' => false, 'message' => 'Hanya admin yang mengajukan memo.'], 403);
+        }
+
+        $search = trim((string) $request->query('search', ''));
+
+        $staff = User::query()->where('is_active', true)->where('store_id', $user->store_id)->where('id', '!=', $user->id)
+            ->role(['installer', 'installer_leader'])
+            ->when($search !== '', fn ($q) => $q->where('name', 'like', '%' . addcslashes($search, '%_\\') . '%'))
+            ->orderBy('name')->limit(20)->get(['id', 'name'])->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name])->values();
+
+        return response()->json(['success' => true, 'data' => $staff]);
+    }
+
+    /** POST /api/staff/memos/{id}/serahkan: gudang menyerahkan semua barang daftar admin; stok berkurang sekarang (semua atau tidak sama sekali). */
+    public function serahkan(Request $request, int $id)
+    {
+        $memo = $this->find($id);
+
+        if ($memo instanceof JsonResponse) {
+            return $memo;
+        }
+
+        try {
+            $this->service->handOverLines($memo, $request->user('api'));
+        } catch (InvalidArgumentException $e) {
+            return $this->fail($e);
+        }
+
+        return $this->ok('Barang diserahkan. Stok sudah dikurangi.', $memo, $request);
+    }
+
+    /** POST /api/staff/memos/{id}/return-to-requester: gudang mengembalikan memo ke admin karena isinya tidak sesuai. Body: {"reason": "..."}. */
+    public function returnToRequester(Request $request, int $id)
+    {
+        $memo = $this->find($id);
+
+        if ($memo instanceof JsonResponse) {
+            return $memo;
+        }
+
+        $validator = Validator::make($request->all(), ['reason' => 'required|string|max:500']);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'Isi alasan pengembalian.', 'errors' => $validator->errors()], 422);
+        }
+
+        try {
+            $this->service->returnToRequester($memo, $request->user('api'), (string) $request->reason);
+        } catch (InvalidArgumentException $e) {
+            return $this->fail($e);
+        }
+
+        return $this->ok('Memo dikembalikan ke admin.', $memo, $request);
     }
 
     /** Gudang mencatat barang yang diserahkan. Bahan: qty wajib. Gulungan PPF/WF (inventory_item): tanpa meter. */

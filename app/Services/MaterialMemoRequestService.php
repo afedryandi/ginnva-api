@@ -108,7 +108,8 @@ class MaterialMemoRequestService
     private function warehouseUsers(MaterialMemo $memo)
     {
         return User::query()->where('is_active', true)->get()
-            ->filter(fn (User $u) => ! $u->isFullAccess() && $this->canHandOver($u, $memo));
+            // Hanya yang di toko memo (atau tanpa toko, mis. admin kantor): gudang/admin toko lain tidak perlu tahu (2026-12-18).
+            ->filter(fn (User $u) => ! $u->isFullAccess() && ($u->store_id === null || (int) $u->store_id === (int) $memo->store_id) && $this->canHandOver($u, $memo));
     }
 
     // ------------------------------------------------------------- pengajuan
@@ -134,10 +135,79 @@ class MaterialMemoRequestService
         $this->notifySubmitted($memo);
     }
 
-    /** Pengajuan ulang setelah ditolak, atau minta tambahan setelah selesai diserahkan. */
-    public function resubmit(MaterialMemo $memo, User $by, ?string $note = null): MaterialMemo
+    /**
+     * Pengajuan memo alur admin: barang dan jumlah diisi admin saat mengajukan (rencana, belum menyentuh stok). Tanpa baris yang sah,
+     * pengajuan ditolak dan tidak ada baris yang tersisa.
+     *
+     * @param  list<array{item_type: string, item_id: int, qty: float|int|string, note?: string|null}>  $lines
+     *
+     * @throws InvalidArgumentException
+     */
+    public function submitWithLines(MaterialMemo $memo, array $lines, ?string $note = null): MaterialMemo
     {
-        $locked = DB::transaction(function () use ($memo, $by, $note) {
+        $this->replaceLines($memo, $lines, (int) $memo->addition_round);
+
+        return $this->submitNew($memo, $note);
+    }
+
+    /**
+     * Ganti baris rencana putaran $round yang belum diserahkan dengan $lines (semua atau tidak sama sekali).
+     *
+     * @param  list<array{item_type: string, item_id: int, qty: float|int|string, note?: string|null}>  $lines
+     *
+     * @throws InvalidArgumentException
+     */
+    public function replaceLines(MaterialMemo $memo, array $lines, int $round): void
+    {
+        if ($lines === []) {
+            throw new InvalidArgumentException('Isi minimal satu barang yang diminta.');
+        }
+
+        $allowed = \App\Support\HiddenInventoryTypes::allowed(['raw_material', 'consumable_item']);
+        $prepared = [];
+
+        foreach ($lines as $line) {
+            $type = (string) ($line['item_type'] ?? '');
+            $qty = $line['qty'] ?? null;
+
+            if (! in_array($type, $allowed, true)) {
+                throw new InvalidArgumentException('Jenis barang ini tidak bisa diminta lewat memo.');
+            }
+
+            if (! is_numeric($qty) || (float) $qty <= 0) {
+                throw new InvalidArgumentException('Jumlah yang diminta harus lebih besar dari 0.');
+            }
+
+            $material = $this->material($type, (int) ($line['item_id'] ?? 0));
+
+            // Bahan berkelipatan (mis. botol 30 ml): dicek sejak pengajuan supaya salah hitung tidak baru ketahuan saat gudang menekan Serahkan.
+            if ($material instanceof RawMaterial && ($problem = $material->withdrawalMultipleProblem((float) $qty))) {
+                throw new InvalidArgumentException($problem);
+            }
+
+            $note = isset($line['note']) ? trim((string) $line['note']) : '';
+
+            $prepared[] = [
+                'round' => $round,
+                'item_type' => $type,
+                'item_id' => $material->id,
+                'item_name' => $material->name,
+                'unit' => $material->unit,
+                'qty' => (float) $qty,
+                'note' => $note !== '' ? $note : null,
+            ];
+        }
+
+        DB::transaction(function () use ($memo, $prepared, $round) {
+            $memo->requestLines()->where('round', $round)->whereNull('handed_over_at')->delete();
+            $memo->requestLines()->createMany($prepared);
+        });
+    }
+
+    /** Pengajuan ulang setelah ditolak, atau minta tambahan setelah selesai diserahkan. Memo alur admin wajib menyertakan barangnya ($lines). */
+    public function resubmit(MaterialMemo $memo, User $by, ?string $note = null, ?array $lines = null): MaterialMemo
+    {
+        $locked = DB::transaction(function () use ($memo, $by, $note, $lines) {
             $locked = MaterialMemo::withoutGlobalScopes()->whereKey($memo->id)->lockForUpdate()->firstOrFail();
 
             if (! $locked->isRequestFlow()) {
@@ -160,10 +230,17 @@ class MaterialMemoRequestService
                 throw new InvalidArgumentException('Booking-nya sudah selesai, jadi memo ini tidak bisa meminta tambahan.');
             }
 
+            $round = $locked->request_status === MaterialMemo::REQ_FULFILLED ? (int) $locked->addition_round + 1 : (int) $locked->addition_round;
+
+            // Memo alur admin: setiap putaran membawa barangnya sendiri (ajukan ulang mengganti rencana yang ditolak, tambahan membuat putaran baru).
+            if ($locked->usesRequestLines()) {
+                $this->replaceLines($locked, $lines ?? [], $round);
+            }
+
             $locked->update([
                 'request_status' => MaterialMemo::REQ_PENDING,
                 // Minta tambahan setelah selesai diserahkan = putaran pengambilan tambahan baru (persetujuan dan pencatat berbeda).
-                'addition_round' => $locked->request_status === MaterialMemo::REQ_FULFILLED ? (int) $locked->addition_round + 1 : (int) $locked->addition_round,
+                'addition_round' => $round,
                 'request_note' => ($note !== null && trim($note) !== '') ? trim($note) : $locked->request_note,
                 'submitted_at' => now(),
                 'rejected_by' => null,
@@ -287,7 +364,7 @@ class MaterialMemoRequestService
     // ------------------------------------------------------------- penyerahan oleh gudang
 
     /** Memo harus berstatus disetujui dan penyerahnya berhak; dikunci agar dua orang tidak mencatat bersamaan dengan status yang basi. */
-    private function lockForHandover(MaterialMemo $memo, User $by): MaterialMemo
+    private function lockForHandover(MaterialMemo $memo, User $by, bool $forRequestLines = false): MaterialMemo
     {
         $locked = MaterialMemo::withoutGlobalScopes()->whereKey($memo->id)->lockForUpdate()->firstOrFail();
 
@@ -299,6 +376,11 @@ class MaterialMemoRequestService
 
         if (! $this->canHandOver($by, $locked)) {
             throw new InvalidArgumentException('Hanya staff gudang (pemegang menu barangnya) atau admin, dan bukan pengaju memo, yang bisa mencatat penyerahan.');
+        }
+
+        // Memo alur admin: isinya sudah ditentukan admin dan disetujui store manager, jadi gudang tidak mencatat atau mengubah barang satu per satu.
+        if (! $forRequestLines && $locked->usesRequestLines()) {
+            throw new InvalidArgumentException('Memo ini memakai daftar barang dari admin. Gudang cukup menekan Serahkan; kalau tidak sesuai, kembalikan memo ke pengaju dengan alasan.');
         }
 
         return $locked;
@@ -399,6 +481,72 @@ class MaterialMemoRequestService
         }
 
         MaterialMemoStockService::returnMaterial($item, $qtyReturned, $by->id, $memo);
+    }
+
+    /**
+     * Gudang menekan "Serahkan" pada memo alur admin: semua baris rencana putaran ini diubah menjadi item memo dan stok berkurang SEKALIGUS,
+     * dalam satu transaksi (satu barang kurang stok = tidak ada yang berubah). Setelah itu memo terkunci dan direksi diberi tahu.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function handOverLines(MaterialMemo $memo, User $by): MaterialMemo
+    {
+        $locked = DB::transaction(function () use ($memo, $by) {
+            $locked = $this->lockForHandover($memo, $by, true);
+
+            $lines = $locked->requestLines()->whereNull('handed_over_at')->lockForUpdate()->get();
+
+            if ($lines->isEmpty()) {
+                throw new InvalidArgumentException('Memo ini tidak punya daftar barang dari admin. Catat barangnya satu per satu.');
+            }
+
+            foreach ($lines as $line) {
+                try {
+                    MaterialMemoStockService::addMaterial($this->material($line->item_type, (int) $line->item_id), $line->item_type, $locked, (float) $line->qty, $by->id, $line->note);
+                } catch (InvalidArgumentException $e) {
+                    throw new InvalidArgumentException("{$line->item_name}: {$e->getMessage()}", 0, $e);
+                }
+
+                $line->update(['handed_over_at' => now()]);
+            }
+
+            $locked->update(['request_status' => MaterialMemo::REQ_FULFILLED, 'fulfilled_by' => $by->id, 'fulfilled_at' => now(), 'unlocked_at' => null, 'unlocked_by' => null, 'unlock_reason' => null]);
+
+            return $locked;
+        });
+
+        $this->notifyFulfilled($locked, $by);
+
+        return $locked;
+    }
+
+    /**
+     * Gudang tidak boleh mengubah isi memo alur admin. Kalau barang atau jumlahnya tidak sesuai kenyataan, gudang mengembalikan memo ke
+     * pengaju dengan alasan (status ditolak); admin mengajukan ulang dengan isi yang benar dan store manager menyetujui lagi.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function returnToRequester(MaterialMemo $memo, User $by, string $reason): MaterialMemo
+    {
+        if (trim($reason) === '') {
+            throw new InvalidArgumentException('Isi alasan pengembalian.');
+        }
+
+        $locked = DB::transaction(function () use ($memo, $by, $reason) {
+            $locked = $this->lockForHandover($memo, $by, true);
+
+            if (! $locked->usesRequestLines()) {
+                throw new InvalidArgumentException('Hanya memo dengan daftar barang dari admin yang bisa dikembalikan ke pengaju.');
+            }
+
+            $locked->update(['request_status' => MaterialMemo::REQ_REJECTED, 'rejected_by' => $by->id, 'rejected_at' => now(), 'reject_reason' => trim($reason)]);
+
+            return $locked;
+        });
+
+        $this->notifyRejected($locked, $by);
+
+        return $locked;
     }
 
     /**
@@ -524,7 +672,7 @@ class MaterialMemoRequestService
         try {
             app(StaffNotifier::class)->toUsers([$memo->created_by], 'Memo Barang Disetujui', "{$by->name} menyetujui memo {$memo->memo_number}. Ambil barangnya di gudang.", $this->notifyData($memo), color: 'success');
             app(StaffNotifier::class)->toUsers($this->warehouseUsers($memo)->pluck('id'), 'Memo Barang Siap Diserahkan',
-                'Memo disetujui, catat barang yang diambil. ' . $this->summary($memo), $this->notifyData($memo), color: 'warning');
+                ($memo->usesRequestLines() ? 'Memo disetujui, ambil barang sesuai daftar lalu tekan Serahkan. ' : 'Memo disetujui, catat barang yang diambil. ') . $this->summary($memo), $this->notifyData($memo), color: 'warning');
         } catch (\Throwable $e) {
             report($e);
         }

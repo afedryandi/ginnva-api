@@ -17,7 +17,7 @@ use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
- * Kategori booking (rancangan 2026-12-14): Penjualan, Giveaway, Tester. Task 1: kolom, konstanta, izin peran.
+ * Kategori booking (rancangan 2026-12-14): Penjualan, Giveaway, Maintenance. Task 1: kolom, konstanta, izin peran.
  */
 class BookingCategoryTest extends TestCase
 {
@@ -69,15 +69,15 @@ class BookingCategoryTest extends TestCase
     {
         $sale = $this->booking();
         $giveaway = $this->booking(['booking_category' => Booking::CATEGORY_GIVEAWAY]);
-        $tester = $this->booking(['booking_category' => Booking::CATEGORY_TESTER]);
+        $maintenance = $this->booking(['booking_category' => Booking::CATEGORY_MAINTENANCE]);
 
         $ids = Booking::withoutGlobalScopes()->penjualan()->pluck('id')->all();
 
         $this->assertContains($sale->id, $ids);
         $this->assertNotContains($giveaway->id, $ids);
-        $this->assertNotContains($tester->id, $ids);
+        $this->assertNotContains($maintenance->id, $ids);
         $this->assertSame('Giveaway', $giveaway->categoryLabel());
-        $this->assertSame('Tester', $tester->categoryLabel());
+        $this->assertSame('Maintenance', $maintenance->categoryLabel());
         $this->assertFalse($giveaway->isPenjualan());
     }
 
@@ -124,12 +124,12 @@ class BookingCategoryTest extends TestCase
         $manager = $this->user('store_manager');
         $booking = $this->booking();
 
-        $this->change($booking, Booking::CATEGORY_TESTER, $manager);
+        $this->change($booking, Booking::CATEGORY_MAINTENANCE, $manager);
 
-        $this->assertSame('tester', $booking->fresh()->booking_category);
+        $this->assertSame('maintenance', $booking->fresh()->booking_category);
         $log = Activity::query()->where('subject_type', Booking::class)->where('subject_id', $booking->id)->latest('id')->first();
         $this->assertNotNull($log);
-        $this->assertSame('tester', $log->properties['attributes']['booking_category'] ?? null);
+        $this->assertSame('maintenance', $log->properties['attributes']['booking_category'] ?? null);
     }
 
     public function test_change_blocked_when_invoice_has_payments(): void

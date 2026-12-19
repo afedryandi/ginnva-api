@@ -167,6 +167,21 @@ class Spk extends Model
         return $this->hasMany(MaterialMemo::class);
     }
 
+    /**
+     * Pemakaian gulungan PPF/WF untuk SPK ini (hanya baca): yang dicatat dengan SPK-nya, ditambah yang dicatat ke booking yang sama.
+     * Mencatat pemakaian tetap lewat menu Produk PPF/WF (Kode Gulungan, Catat Pemakaian).
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, ScrollCodeUsage>
+     */
+    public function rollUsages(): \Illuminate\Database\Eloquent\Collection
+    {
+        return ScrollCodeUsage::query()
+            ->where(fn ($q) => $q->where('spk_id', $this->id)->when($this->booking_id, fn ($inner) => $inner->orWhere('booking_id', $this->booking_id)))
+            ->with(['scrollCode:id,code,film_product_id', 'scrollCode.filmProduct:id,sku,name', 'user:id,name'])
+            ->orderBy('id')
+            ->get();
+    }
+
     public function checklistItems(): HasMany
     {
         return $this->hasMany(SpkChecklistItem::class)->orderBy('sort_order');

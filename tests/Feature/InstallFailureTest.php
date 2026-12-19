@@ -253,7 +253,9 @@ class InstallFailureTest extends TestCase
         Role::findOrCreate('admin', 'web');
         $warehouse = $this->user('admin');
         $warehouse->update(['menu_access' => ['InventoryItemResource']]);
-        $notWarehouse = $this->user('admin');
+        // Admin Tab kantor otomatis membuka menu stok (keputusan 2026-12-17), jadi contoh "bukan gudang" memakai peran lain.
+        Role::findOrCreate('kasir', 'web');
+        $notWarehouse = $this->user('kasir');
         $notWarehouse->update(['menu_access' => ['BookingResource']]);
         $otherStore = Store::create(['city' => 'Bandung', 'address' => 'Jl. Test 2', 'name' => 'Toko B', 'is_active' => true]);
         $otherWarehouse = $this->user('admin', $otherStore);

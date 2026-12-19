@@ -83,6 +83,8 @@ class MaintenanceBookingService
                 'warranty_id'    => $warranty->id,
                 'source'         => $source,
                 'status'         => 'pending',
+                // Maintenance bawaan garansi gratis, jadi bukan penjualan (2026-12-18). Yang berbayar diubah ke Penjualan oleh yang berwenang.
+                'booking_category' => Booking::CATEGORY_MAINTENANCE,
             ]);
 
             $locked->update([
@@ -101,6 +103,36 @@ class MaintenanceBookingService
         }
 
         return ['ok' => true, 'message' => 'Konfirmasi diterima. Toko akan menghubungi untuk finalisasi jadwal.', 'booking' => $booking];
+    }
+
+    /**
+     * Jalur staf (panel dan aplikasi): booking dibuatkan setelah pelanggan dihubungi dan setuju datang, lalu pelanggan diberi tahu lewat push.
+     * Push yang gagal tidak membatalkan booking yang sudah tercatat.
+     *
+     * @return array{ok: bool, message: string, booking?: Booking, requires_new_date?: bool}
+     */
+    public function bookForStaff(WarrantyMaintenanceSchedule $schedule, Carbon $day): array
+    {
+        $result = $this->book($schedule, $day, 'whatsapp');
+
+        if (! $result['ok']) {
+            return $result;
+        }
+
+        $booking = $result['booking'];
+
+        try {
+            app(PushNotificationService::class)->sendToCustomer(
+                $booking->customer_id,
+                'Booking Maintenance PPF Dibuat',
+                "Tim kami membuatkan booking maintenance PPF untuk {$booking->preferred_date->format('d M Y')}. Toko akan menghubungi untuk finalisasi jadwal.",
+                ['type' => 'ppf_maintenance_booked', 'booking_id' => $booking->id, 'route' => "/booking/{$booking->id}/chat"]
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        return $result;
     }
 
     private function fail(string $message, bool $requiresNewDate = false): array

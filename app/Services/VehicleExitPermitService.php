@@ -128,7 +128,25 @@ class VehicleExitPermitService
                 return null;
             }
 
+            // Kendaraan keluar = SPK ikut ditandai keluar (jam keluar + notifikasi "SPK Selesai"). Syarat roll dicek sebelum surat dipakai,
+            // jadi kalau belum terpenuhi suratnya tetap berlaku dan bisa diperiksa lagi setelah roll dicatat.
+            $spk = $booking->spk;
+
+            if ($spk && $spk->checked_out_at === null) {
+                try {
+                    app(SpkService::class)->assertReadyToCheckOut($spk);
+                } catch (RuntimeException $e) {
+                    $failure = $e->getMessage();
+
+                    return null;
+                }
+            }
+
             $permit->update(['used_at' => now(), 'used_by_user_id' => $guard->id]);
+
+            if ($spk && $spk->checked_out_at === null) {
+                $spk->update(['checked_out_at' => now()]);
+            }
 
             return $permit;
         });

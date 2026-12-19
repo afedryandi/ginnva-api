@@ -107,16 +107,16 @@ class BookingCategoryApiTest extends TestCase
     {
         $manager = $this->staff('store_manager');
         $id = $this->actingAs($manager, 'api')
-            ->postJson('/api/staff/bookings', $this->payload(['booking_category' => 'tester']))
+            ->postJson('/api/staff/bookings', $this->payload(['booking_category' => 'maintenance']))
             ->assertStatus(201)->json('data.id');
 
         $this->actingAs($manager, 'api')->getJson("/api/staff/bookings/{$id}")
             ->assertOk()
-            ->assertJsonPath('data.booking_category', 'tester')
-            ->assertJsonPath('data.booking_category_label', 'Tester');
+            ->assertJsonPath('data.booking_category', 'maintenance')
+            ->assertJsonPath('data.booking_category_label', 'Maintenance');
 
         $this->actingAs($manager, 'api')->getJson('/api/staff/bookings')
             ->assertOk()
-            ->assertJsonPath('data.0.booking_category_label', 'Tester');
+            ->assertJsonPath('data.0.booking_category_label', 'Maintenance');
     }
 }

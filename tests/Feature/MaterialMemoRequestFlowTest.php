@@ -495,30 +495,17 @@ class MaterialMemoRequestFlowTest extends TestCase
         $this->assertEquals(7.5, (float) $this->material->fresh()->current_stock, 'Bahan sisa kembali ke stok.');
     }
 
-    public function test_installers_request_memos_without_the_memo_menu_and_only_see_their_own(): void
+    public function test_installers_no_longer_request_memos_only_the_admin_does(): void
     {
+        // Alur memo admin (2026-12-17): teknisi menyebutkan kebutuhan ke admin; installer dan leader tidak mengajukan sendiri.
         $leader = $this->user('installer_leader', $this->store);
-        $this->assertTrue($this->installer->canRequestMemo());
-        $this->assertTrue($leader->canRequestMemo());
+        $this->assertFalse($this->installer->canRequestMemo());
+        $this->assertFalse($leader->canRequestMemo());
         $this->assertFalse($this->manager->canRequestMemo());
         $this->assertFalse($this->installer->hasMaterialMemoAccess(), 'Tanpa menu Memo di Hak Akses.');
 
-        $mine = $this->actingAs($this->installer, 'api')->postJson('/api/staff/memos', ['vehicle_brand' => 'Toyota', 'vehicle_model' => 'Avanza', 'vehicle_plate' => 'b 1234 xyz'])
-            ->assertCreated()->assertJsonPath('data.request_status', 'pending')->assertJsonPath('data.vehicle_plate', 'B 1234 XYZ')
-            ->assertJsonPath('data.vehicle_info', 'Toyota Avanza - B 1234 XYZ')->json('data.id');
-
-        // Merek, tipe, dan plat wajib diisi installer.
-        $this->actingAs($this->installer, 'api')->postJson('/api/staff/memos', ['vehicle_info' => 'Avanza'])
-            ->assertStatus(422)->assertJsonValidationErrors(['vehicle_brand', 'vehicle_model', 'vehicle_plate']);
-        $leadersMemo = $this->actingAs($leader, 'api')->postJson('/api/staff/memos', ['vehicle_brand' => 'Toyota', 'vehicle_model' => 'Innova', 'vehicle_plate' => 'D 1 AB'])->assertCreated()->json('data.id');
-
-        $list = $this->actingAs($this->installer, 'api')->getJson('/api/staff/memos')->assertOk();
-        $this->assertSame([$mine], collect($list->json('data'))->pluck('id')->all(), 'Hanya memo sendiri.');
-        $this->actingAs($this->installer, 'api')->getJson("/api/staff/memos/{$mine}")->assertOk();
-        $this->actingAs($this->installer, 'api')->getJson("/api/staff/memos/{$leadersMemo}")->assertForbidden();
-
-        // Tidak boleh mengubah barang atau memo walau lewat endpoint memo biasa.
-        $this->actingAs($this->installer, 'api')->patchJson("/api/staff/memos/{$mine}", ['vehicle_info' => 'Lain'])->assertForbidden();
+        $this->actingAs($this->installer, 'api')->postJson('/api/staff/memos', ['vehicle_brand' => 'Toyota', 'vehicle_model' => 'Avanza', 'vehicle_plate' => 'b 1234 xyz'])->assertForbidden();
+        $this->actingAs($leader, 'api')->postJson('/api/staff/memos', ['vehicle_brand' => 'Toyota', 'vehicle_model' => 'Innova', 'vehicle_plate' => 'D 1 AB'])->assertForbidden();
 
         // Staf biasa tanpa menu Memo tetap ditolak.
         $plain = $this->user('kasir', $this->store);

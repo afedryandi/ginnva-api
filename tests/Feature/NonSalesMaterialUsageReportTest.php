@@ -17,7 +17,7 @@ use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
- * Kategori booking (rancangan 2026-12-14), Task 7: laporan "Bahan Non-Penjualan" menjumlahkan nilai bahan Giveaway dan Tester per kategori dan toko
+ * Kategori booking (rancangan 2026-12-14), Task 7: laporan "Bahan Non-Penjualan" menjumlahkan nilai bahan Giveaway dan Maintenance per kategori dan toko
  * (nilai film dari BookingCogsService), mengabaikan Penjualan, menandai harga beli yang belum lengkap, dan mengikuti filter bulan.
  */
 class NonSalesMaterialUsageReportTest extends TestCase
@@ -82,15 +82,15 @@ class NonSalesMaterialUsageReportTest extends TestCase
         $this->admin();
         $this->booking(Booking::CATEGORY_GIVEAWAY, $this->storeA, 2);
         $this->booking(Booking::CATEGORY_GIVEAWAY, $this->storeA, 1);
-        $this->booking(Booking::CATEGORY_TESTER, $this->storeB, 3);
+        $this->booking(Booking::CATEGORY_MAINTENANCE, $this->storeB, 3);
 
         $rows = $this->rows();
 
         $this->assertCount(2, $rows);
         $this->assertSame(2, $rows['giveaway|Toko A']['count']);
         $this->assertEquals(300000.0, $rows['giveaway|Toko A']['cost']);
-        $this->assertSame(1, $rows['tester|Toko B']['count']);
-        $this->assertEquals(300000.0, $rows['tester|Toko B']['cost']);
+        $this->assertSame(1, $rows['maintenance|Toko B']['count']);
+        $this->assertEquals(300000.0, $rows['maintenance|Toko B']['cost']);
     }
 
     public function test_the_report_ignores_penjualan_and_cancelled_bookings(): void
@@ -109,12 +109,12 @@ class NonSalesMaterialUsageReportTest extends TestCase
     public function test_the_report_flags_missing_purchase_cost(): void
     {
         $this->admin();
-        $this->booking(Booking::CATEGORY_TESTER, $this->storeA, 2, null);
+        $this->booking(Booking::CATEGORY_MAINTENANCE, $this->storeA, 2, null);
 
         $rows = $this->rows();
 
-        $this->assertTrue($rows['tester|Toko A']['has_missing_cost']);
-        $this->assertEquals(0.0, $rows['tester|Toko A']['cost']);
+        $this->assertTrue($rows['maintenance|Toko A']['has_missing_cost']);
+        $this->assertEquals(0.0, $rows['maintenance|Toko A']['cost']);
     }
 
     public function test_the_report_respects_the_month_filter(): void
@@ -134,11 +134,11 @@ class NonSalesMaterialUsageReportTest extends TestCase
     {
         $this->admin();
         $this->booking(Booking::CATEGORY_GIVEAWAY, $this->storeA, 1);
-        $this->booking(Booking::CATEGORY_TESTER, $this->storeA, 1);
+        $this->booking(Booking::CATEGORY_MAINTENANCE, $this->storeA, 1);
 
-        $rows = $this->rows(['category' => 'tester']);
+        $rows = $this->rows(['category' => 'maintenance']);
 
-        $this->assertSame(['tester|Toko A'], array_keys($rows));
+        $this->assertSame(['maintenance|Toko A'], array_keys($rows));
     }
 
     public function test_access_follows_the_explicit_menu_permission(): void

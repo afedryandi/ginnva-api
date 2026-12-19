@@ -83,11 +83,11 @@ class BookingCategoryPanelTest extends TestCase
 
         Livewire::test(EditBooking::class, ['record' => $booking->getKey()])
             ->assertFormFieldIsEnabled('booking_category')
-            ->fillForm(['booking_category' => 'tester'])
+            ->fillForm(['booking_category' => 'maintenance'])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertSame('tester', $booking->fresh()->booking_category);
+        $this->assertSame('maintenance', $booking->fresh()->booking_category);
     }
 
     public function test_category_select_is_hidden_for_roles_without_permission(): void
@@ -126,9 +126,9 @@ class BookingCategoryPanelTest extends TestCase
     public function test_the_category_column_shows_the_label(): void
     {
         $this->actingAsRole('super_admin');
-        $tester = $this->booking(['booking_category' => Booking::CATEGORY_TESTER]);
+        $maintenance = $this->booking(['booking_category' => Booking::CATEGORY_MAINTENANCE]);
 
         Livewire::test(ListBookings::class)
-            ->assertTableColumnFormattedStateSet('booking_category', 'Tester', record: $tester);
+            ->assertTableColumnFormattedStateSet('booking_category', 'Maintenance', record: $maintenance);
     }
 }

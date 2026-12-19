@@ -232,6 +232,13 @@ class RawMaterialResource extends Resource
                         ->suffix(fn (Forms\Get $get) => $get('unit'))
                         ->helperText('Opsional — kalau diisi, pengambilan (memo dan Catat Stok Keluar) harus kelipatan angka ini, mis. 250. Kosongkan kalau bebas.'),
 
+                    Forms\Components\TextInput::make('diluted_volume')
+                        ->label('Isi Botol Setelah Dicampur Air')
+                        ->numeric()
+                        ->minValue(0.01)
+                        ->suffix(fn (Forms\Get $get) => $get('unit'))
+                        ->helperText('Opsional, untuk bahan yang dicampur air sebelum dipakai (mis. 150 bila 1 botol = 30 murni + 120 air). Hanya label di layar memo aplikasi; stok tetap terpotong sebesar bahan murni.'),
+
                     Forms\Components\Toggle::make('is_shared_pack')
                         ->label('Bahan Pakai Bersama (kemasan tidak dibagi)')
                         ->helperText('Nyalakan untuk bahan yang tidak bisa diambil sedikit-sedikit dan pemakaiannya per mobil tidak pasti (mis. tabung semprot 400 ml, clay 200 g). Stok tetap per kemasan; sistem mencatat satu kemasan melayani berapa booking sampai habis, dan biayanya dibagi ke booking itu. Installer mencentang bahan ini di SPK tiap pekerjaan.')

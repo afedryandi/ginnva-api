@@ -71,7 +71,7 @@ class AttendanceController extends Controller
      */
     public function clockIn(Request $request)
     {
-        abort_if($request->user('api')->isAttendanceExempt(), 403, 'Role Direksi tidak perlu absen.');
+        abort_if($request->user('api')->isAttendanceExempt(), 403, 'Role ini tidak perlu absen.');
 
         $this->normalizeMockedFlag($request);
 
@@ -184,7 +184,7 @@ class AttendanceController extends Controller
      */
     public function clockOut(Request $request)
     {
-        abort_if($request->user('api')->isAttendanceExempt(), 403, 'Role Direksi tidak perlu absen.');
+        abort_if($request->user('api')->isAttendanceExempt(), 403, 'Role ini tidak perlu absen.');
 
         $this->normalizeMockedFlag($request);
 

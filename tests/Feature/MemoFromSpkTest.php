@@ -197,4 +197,25 @@ class MemoFromSpkTest extends TestCase
             ->assertOk()
             ->assertJsonFragment(['memo_number' => $memo->memo_number]);
     }
+
+    private function usage(array $overrides = []): \App\Models\ScrollCodeUsage
+    {
+        $product = \App\Models\FilmProduct::create(['sku' => 'PPF-' . uniqid(), 'name' => 'Film Uji', 'product_type' => 'ppf', 'position' => 'front', 'base_price' => 100000, 'is_active' => true]);
+        $roll = \App\Models\ScrollCode::create(['code' => 'ROLL-' . uniqid(), 'film_product_id' => $product->id, 'store_id' => $this->store->id, 'status' => 'allocated', 'total_length_meters' => 15, 'remaining_length_meters' => 15]);
+
+        return \App\Models\ScrollCodeUsage::create($overrides + ['scroll_code_id' => $roll->id, 'meters' => 2.5]);
+    }
+
+    public function test_the_spk_shows_its_roll_usages_read_only_in_the_api_and_the_panel(): void
+    {
+        $this->usage(['spk_id' => $this->spk->id, 'meters' => 3.25]);
+        $this->usage(['booking_id' => $this->booking->id, 'meters' => 1.75]);
+        $this->usage(['meters' => 9]);
+
+        $res = $this->actingAs($this->admin, 'api')->getJson("/api/staff/spks/{$this->spk->id}")->assertOk();
+        $this->assertSame(5.0, (float) $res->json('roll_usages.total_meters'), 'Hanya yang tertaut ke SPK atau bookingnya.');
+        $this->assertCount(2, $res->json('roll_usages.items'));
+
+        Livewire::test(ViewSpk::class, ['record' => $this->spk->getKey()])->assertSee('Pemakaian Roll')->assertSee('Total 5 m');
+    }
 }

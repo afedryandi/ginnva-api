@@ -188,17 +188,17 @@ class Booking extends Model
     // Stok-Ginnva.docx"): harga customer SUDAH inclusive PPN 11%.
     public const PPN_RATE = 0.11;
 
-    /** Kategori booking (rancangan 2026-12-14): Giveaway dan Tester tetap lewat alur biasa tetapi bukan penjualan. */
+    /** Kategori booking (rancangan 2026-12-14): Giveaway dan Maintenance tetap lewat alur biasa tetapi bukan penjualan. */
     public const CATEGORY_PENJUALAN = 'penjualan';
 
     public const CATEGORY_GIVEAWAY = 'giveaway';
 
-    public const CATEGORY_TESTER = 'tester';
+    public const CATEGORY_MAINTENANCE = 'maintenance';
 
     public const CATEGORIES = [
         self::CATEGORY_PENJUALAN => 'Penjualan',
         self::CATEGORY_GIVEAWAY => 'Giveaway',
-        self::CATEGORY_TESTER => 'Tester',
+        self::CATEGORY_MAINTENANCE => 'Maintenance',
     ];
 
     public const PENDING_RESCHEDULE_BLOCKS_CONFIRM = 'Pelanggan mengajukan jadwal ulang yang belum diputuskan. Setujui atau tolak pengajuannya dulu, baru booking ini bisa dikonfirmasi.';
@@ -1271,7 +1271,7 @@ class Booking extends Model
         $from = $from instanceof \DateTimeInterface ? $from->format('Y-m-d') : (string) $from;
         $to = $to instanceof \DateTimeInterface ? $to->format('Y-m-d') : (string) $to;
 
-        // Hanya Penjualan (rancangan 2026-12-14): Giveaway dan Tester tetap berisi sale_date setelah selesai tetapi bukan penjualan.
+        // Hanya Penjualan (rancangan 2026-12-14): Giveaway dan Maintenance tetap berisi sale_date setelah selesai tetapi bukan penjualan.
         $query->penjualan();
 
         if (config('features.finance')) {
@@ -1679,7 +1679,7 @@ class Booking extends Model
         }
     }
 
-    /** Hanya booking yang benar-benar penjualan (bukan Giveaway/Tester); dipakai laporan penjualan, komisi, dan poin. */
+    /** Hanya booking yang benar-benar penjualan (bukan Giveaway/Maintenance); dipakai laporan penjualan, komisi, dan poin. */
     public function scopePenjualan($query)
     {
         return $query->where($query->getModel()->getTable() . '.booking_category', self::CATEGORY_PENJUALAN);

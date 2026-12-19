@@ -42,6 +42,14 @@ class ViewMaterialMemo extends ViewRecord
         return null;
     }
 
+    /** Isi daftar barang admin (baris rencana) ke pemilihnya supaya tampil di halaman Lihat. */
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        $data['lines'] = $this->record->requestLines->map(fn ($l) => ['item_type' => $l->item_type, 'item_id' => $l->item_id, 'qty' => (float) $l->qty, 'note' => $l->note])->all();
+
+        return $data;
+    }
+
     /** Jalankan satu langkah alur pengajuan; pesan kesalahan layanan ditampilkan apa adanya. */
     private function runStep(callable $step, string $success): void
     {
@@ -98,11 +106,35 @@ class ViewMaterialMemo extends ViewRecord
                 ->icon('heroicon-o-archive-box-arrow-down')
                 ->color('success')
                 ->visible(fn () => $this->record->request_status === \App\Models\MaterialMemo::REQ_APPROVED
+                    && ! $this->record->usesRequestLines()
                     && app(\App\Services\MaterialMemoRequestService::class)->canHandOver(auth()->user(), $this->record))
                 ->requiresConfirmation()
                 ->modalHeading('Selesai diserahkan?')
                 ->modalDescription('Setelah ini barang dan jumlahnya terkunci dan tidak bisa diubah lagi (hanya akses penuh yang bisa membuka). Direksi diberi tahu.')
                 ->action(fn () => $this->runStep(fn ($service) => $service->complete($this->record, auth()->user()), 'Barang diserahkan, memo terkunci.')),
+
+            // Memo alur admin: gudang menyerahkan sesuai daftar (stok berkurang di sini) atau mengembalikan ke admin dengan alasan.
+            Actions\Action::make('serahkan')
+                ->label('Serahkan')
+                ->icon('heroicon-o-archive-box-arrow-down')
+                ->color('success')
+                ->visible(fn () => $this->record->request_status === \App\Models\MaterialMemo::REQ_APPROVED
+                    && $this->record->usesRequestLines()
+                    && app(\App\Services\MaterialMemoRequestService::class)->canHandOver(auth()->user(), $this->record))
+                ->requiresConfirmation()
+                ->modalHeading('Serahkan semua barang di daftar?')
+                ->modalDescription('Pastikan barang yang kamu ambil sama dengan daftar. Stok langsung berkurang dan memo terkunci. Kalau tidak sama, pilih Batalkan Pengajuan.')
+                ->action(fn () => $this->runStep(fn ($service) => $service->handOverLines($this->record, auth()->user()), 'Barang diserahkan, stok dikurangi.')),
+
+            Actions\Action::make('return_to_requester')
+                ->label('Batalkan Pengajuan')
+                ->icon('heroicon-o-arrow-uturn-left')
+                ->color('danger')
+                ->visible(fn () => $this->record->request_status === \App\Models\MaterialMemo::REQ_APPROVED
+                    && $this->record->usesRequestLines()
+                    && app(\App\Services\MaterialMemoRequestService::class)->canHandOver(auth()->user(), $this->record))
+                ->form([Forms\Components\Textarea::make('reason')->label('Alasan (apa yang tidak sesuai)')->required()->maxLength(500)->rows(2)])
+                ->action(fn (array $data) => $this->runStep(fn ($service) => $service->returnToRequester($this->record, auth()->user(), $data['reason']), 'Memo dikembalikan ke admin.')),
 
             Actions\Action::make('request_more')
                 ->label(fn () => $this->record->request_status === \App\Models\MaterialMemo::REQ_REJECTED ? 'Ajukan Ulang' : 'Minta Tambahan')
@@ -110,8 +142,34 @@ class ViewMaterialMemo extends ViewRecord
                 ->color('warning')
                 ->visible(fn () => in_array($this->record->request_status, [\App\Models\MaterialMemo::REQ_REJECTED, \App\Models\MaterialMemo::REQ_FULFILLED], true)
                     && ((int) $this->record->created_by === (int) auth()->id() || (auth()->user()?->isFullAccess() ?? false)))
-                ->form([Forms\Components\Textarea::make('note')->label('Catatan (apa yang perlu ditambah)')->required()->maxLength(500)->rows(2)])
-                ->action(fn (array $data) => $this->runStep(fn ($service) => $service->resubmit($this->record, auth()->user(), $data['note']), 'Pengajuan dikirim.')),
+                ->form(fn () => [
+                    Forms\Components\Textarea::make('note')->label('Catatan (apa yang perlu ditambah)')
+                        ->required(fn () => $this->record->request_status === \App\Models\MaterialMemo::REQ_FULFILLED)->maxLength(500)->rows(2),
+                    // Memo alur admin: setiap pengajuan ulang atau tambahan membawa daftar barangnya sendiri.
+                    Forms\Components\Repeater::make('lines')->label('Barang yang Diminta')
+                        ->visible(fn () => $this->record->usesRequestLines())
+                        ->schema([
+                            Forms\Components\Select::make('item_type')->label('Jenis')->options(fn () => collect(['raw_material' => 'Bahan Baku', 'consumable_item' => 'Barang Habis Pakai'])
+                                ->only(\App\Support\HiddenInventoryTypes::allowed(['raw_material', 'consumable_item']))->all())->default('raw_material')->required()->live()
+                                ->afterStateUpdated(fn (Forms\Set $set) => $set('item_id', null)),
+                            Forms\Components\Select::make('item_id')->label('Barang')->searchable()->required()
+                                ->options(fn (Forms\Get $get) => match ($get('item_type')) {
+                                    'raw_material' => \App\Models\RawMaterial::query()->active()->orderBy('name')->get()->mapWithKeys(fn ($m) => [$m->id => "{$m->name} ({$m->unit})"])->all(),
+                                    'consumable_item' => \App\Models\ConsumableItem::query()->active()->orderBy('name')->get()->mapWithKeys(fn ($m) => [$m->id => "{$m->name} ({$m->unit})"])->all(),
+                                    default => [],
+                                }),
+                            Forms\Components\TextInput::make('qty')->label('Jumlah')->numeric()->minValue(0.001)->required()->helperText(function (\Filament\Forms\Get $get) {
+                            $m = $get('item_type') === 'raw_material' && filled($get('item_id')) ? \App\Models\RawMaterial::find($get('item_id')) : null;
+
+                            return $m && (float) $m->withdrawal_multiple > 0 ? "Isi dalam {$m->unit}, kelipatan " . rtrim(rtrim(number_format((float) $m->withdrawal_multiple, 2, ',', '.'), '0'), ',') . " (1 botol). Mis. 3 botol = " . rtrim(rtrim(number_format((float) $m->withdrawal_multiple * 3, 2, ',', '.'), '0'), ',') . '.' : null;
+                        }),
+                            Forms\Components\TextInput::make('note')->label('Catatan')->maxLength(255),
+                        ])->columns(4)->minItems(1)->maxItems(50)->addActionLabel('Tambah Barang')
+                        ->default(fn () => $this->record->request_status === \App\Models\MaterialMemo::REQ_REJECTED
+                            ? $this->record->requestLines->where('round', (int) $this->record->addition_round)->map(fn ($l) => ['item_type' => $l->item_type, 'item_id' => $l->item_id, 'qty' => (float) $l->qty, 'note' => $l->note])->values()->all()
+                            : []),
+                ])
+                ->action(fn (array $data) => $this->runStep(fn ($service) => $service->resubmit($this->record, auth()->user(), $data['note'] ?? null, $this->record->usesRequestLines() ? array_values($data['lines'] ?? []) : null), 'Pengajuan dikirim.')),
 
             Actions\Action::make('unlock')
                 ->label('Buka Kunci')

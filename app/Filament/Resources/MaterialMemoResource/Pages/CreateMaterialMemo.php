@@ -147,17 +147,30 @@ class CreateMaterialMemo extends CreateRecord
      */
     protected function handleRecordCreation(array $data): Model
     {
+        // Alur admin: daftar barang disimpan sebagai baris rencana (bukan kolom memo) oleh layanan, dalam transaksi yang sama.
+        $lines = $data['lines'] ?? null;
+        unset($data['lines']);
         $attempts = 0;
 
         while (true) {
             $attempts++;
 
             try {
-                return DB::transaction(function () use ($data) {
-                    return MaterialMemo::create($data + [
+                return DB::transaction(function () use ($data, $lines) {
+                    $memo = MaterialMemo::create($data + [
                         'memo_number' => MaterialMemo::generateMemoNumber(),
                     ]);
+
+                    if (is_array($lines) && $lines !== []) {
+                        app(\App\Services\MaterialMemoRequestService::class)->replaceLines($memo, array_values($lines), 0);
+                    }
+
+                    return $memo;
                 });
+            } catch (\InvalidArgumentException $e) {
+                \Filament\Notifications\Notification::make()->title('Daftar barang tidak sah')->body($e->getMessage())->danger()->send();
+
+                throw new \Filament\Support\Exceptions\Halt();
             } catch (QueryException $e) {
                 if ($attempts >= 3 || ! str_contains($e->getMessage(), 'memo_number')) {
                     throw $e;

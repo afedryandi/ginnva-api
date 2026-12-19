@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Satu-satunya pintu mengubah kategori booking (Penjualan, Giveaway, Tester; rancangan 2026-12-14).
+ * Satu-satunya pintu mengubah kategori booking (Penjualan, Giveaway, Maintenance; rancangan 2026-12-14).
  *
  * Aturan: hanya peran berwenang (User::canSetBookingCategory); kategori harus dikenal; tidak boleh diubah bila invoice aktifnya sudah punya
  * pembayaran; setelah booking selesai hanya akses penuh yang boleh mengubah. Perubahan tercatat di log aktivitas booking (booking_category

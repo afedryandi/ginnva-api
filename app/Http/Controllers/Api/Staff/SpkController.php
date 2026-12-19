@@ -125,7 +125,23 @@ class SpkController extends Controller
             return response()->json(['success' => false, 'message' => 'SPK tidak ditemukan.'], 404);
         }
 
-        return response()->json(['success' => true, 'data' => $spk, 'duration' => $this->durationInfo($spk), 'vehicle' => $this->vehicleInfo($spk), 'services' => $this->servicesInfo($request, $spk)]);
+        return response()->json(['success' => true, 'data' => $spk, 'duration' => $this->durationInfo($spk), 'vehicle' => $this->vehicleInfo($spk), 'services' => $this->servicesInfo($request, $spk), 'roll_usages' => $this->rollUsagesInfo($spk)]);
+    }
+
+    /** Pemakaian gulungan PPF/WF yang tertaut ke SPK ini (hanya baca; dicatat lewat menu Produk PPF/WF). @return array{items: list<array<string, mixed>>, total_meters: float} */
+    private function rollUsagesInfo(Spk $spk): array
+    {
+        $items = $spk->rollUsages()->map(fn ($u) => [
+            'id' => $u->id,
+            'roll_code' => $u->scrollCode?->code,
+            'product' => $u->scrollCode?->filmProduct ? "{$u->scrollCode->filmProduct->sku} — {$u->scrollCode->filmProduct->name}" : null,
+            'meters' => (float) $u->meters,
+            'note' => $u->note,
+            'by' => $u->user?->name,
+            'at' => $u->created_at?->toIso8601String(),
+        ])->values()->all();
+
+        return ['items' => $items, 'total_meters' => round(array_sum(array_column($items, 'meters')), 2)];
     }
 
     /** Layanan yang boleh ditambahkan dari SPK saat pelanggan menambah pekerjaan di toko (PPF tidak ikut: butuh pilihan Eksterior/Interior dan cakupan). */

@@ -742,7 +742,7 @@ class BookingResource extends Resource
                         ->options(Booking::CATEGORIES)
                         ->default(Booking::CATEGORY_PENJUALAN)
                         ->required()
-                        ->helperText('Giveaway dan Tester tidak masuk laporan penjualan, komisi, dan poin. Invoice tetap diterbitkan, berlabel FREE.')
+                        ->helperText('Giveaway dan Maintenance tidak masuk laporan penjualan dan komisi (Giveaway juga tanpa poin; Maintenance tetap memberi poin kunjungan). Invoice tetap diterbitkan, berlabel FREE. Maintenance yang berbayar: pilih Penjualan.')
                         ->visible(fn (): bool => (bool) auth()->user()?->canSetBookingCategory()),
 
                     Forms\Components\TextInput::make('booking_number')
@@ -1167,7 +1167,7 @@ class BookingResource extends Resource
                 Tables\Columns\TextColumn::make('booking_category')
                     ->label('Kategori')
                     ->badge()
-                    ->color(fn (?string $state) => match ($state) { Booking::CATEGORY_GIVEAWAY => 'warning', Booking::CATEGORY_TESTER => 'info', default => 'gray' })
+                    ->color(fn (?string $state) => match ($state) { Booking::CATEGORY_GIVEAWAY => 'warning', Booking::CATEGORY_MAINTENANCE => 'info', default => 'gray' })
                     ->formatStateUsing(fn (?string $state): string => Booking::CATEGORIES[$state ?? Booking::CATEGORY_PENJUALAN] ?? (string) $state)
                     ->toggleable(),
 

@@ -18,6 +18,7 @@ class NotificationCatalog
         $entries = [
             ['audience' => 'pelanggan', 'source' => 'Console/Commands/NotifyExpiringWarranties.php', 'title' => 'Garansi Akan Berakhir', 'panel_inbox' => true],
             ['audience' => 'pelanggan', 'source' => 'Console/Commands/ProcessMaintenanceSchedules.php', 'title' => 'Jadwalkan Ulang Maintenance PPF', 'panel_inbox' => false],
+            ['audience' => 'pelanggan', 'source' => 'Services/MaintenanceBookingService.php', 'title' => 'Booking Maintenance PPF Dibuat', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Filament/Resources/PointTransactionResource/Pages/CreatePointTransaction.php', 'title' => 'Poin Bertambah', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Filament/Resources/WarrantyResource.php', 'title' => 'Garansi Baru di Akun', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Filament/Resources/WarrantyResource.php', 'title' => 'Garansi Dibatalkan', 'panel_inbox' => false],
@@ -26,7 +27,6 @@ class NotificationCatalog
             ['audience' => 'pelanggan', 'source' => 'Filament/Resources/WarrantyResource.php', 'title' => 'Kunjungan Maintenance Tercatat', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Filament/Resources/WarrantyResource/RelationManagers/ClaimsRelationManager.php', 'title' => 'Klaim After-Sales Disetujui', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Filament/Resources/WarrantyResource/RelationManagers/ClaimsRelationManager.php', 'title' => 'Klaim After-Sales Ditolak', 'panel_inbox' => false],
-            ['audience' => 'pelanggan', 'source' => 'Filament/Resources/WarrantyResource/RelationManagers/MaintenanceSchedulesRelationManager.php', 'title' => 'Booking Maintenance PPF Dibuat', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Http/Controllers/Api/Staff/BookingQcController.php', 'title' => 'Kendaraan Siap Diambil', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Models/WarrantyMaintenanceSchedule.php', 'title' => 'Kuota Maintenance Habis', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Models/WarrantyMaintenanceSchedule.php', 'title' => 'Siklus Maintenance Berakhir', 'panel_inbox' => false],

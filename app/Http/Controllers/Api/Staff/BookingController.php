@@ -495,7 +495,7 @@ class BookingController extends Controller
 
         $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'source' => 'required|in:walk_in,whatsapp',
-            // Kategori (Penjualan, Giveaway, Tester); hanya peran berwenang yang boleh selain Penjualan (dicek di bawah).
+            // Kategori (Penjualan, Giveaway, Maintenance); hanya peran berwenang yang boleh selain Penjualan (dicek di bawah).
             'booking_category' => 'sometimes|nullable|in:' . implode(',', array_keys(Booking::CATEGORIES)),
             'store_id' => [$user->isFullAccess() ? 'required' : 'nullable', 'exists:stores,id,is_active,1'],
             'customer_name' => 'required|string|max:255',
@@ -539,7 +539,7 @@ class BookingController extends Controller
         $category = $request->input('booking_category') ?: Booking::CATEGORY_PENJUALAN;
 
         if ($category !== Booking::CATEGORY_PENJUALAN && ! $user->canSetBookingCategory()) {
-            return response()->json(['success' => false, 'message' => 'Akun ini tidak bisa memilih kategori Giveaway atau Tester.'], 403);
+            return response()->json(['success' => false, 'message' => 'Akun ini tidak bisa memilih kategori Giveaway atau Maintenance.'], 403);
         }
 
         $storeId = $user->isFullAccess() ? (int) $request->input('store_id') : (int) $user->store_id;

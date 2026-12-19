@@ -229,7 +229,67 @@ class MaterialMemoResource extends Resource
                     ->rows(2)
                     ->maxLength(500)
                     ->visible(fn (?MaterialMemo $record) => $record === null && ! $isSuperAdmin)
-                    ->helperText('Memo diajukan ke store manager. Barang dan jumlahnya dicatat gudang setelah disetujui.'),
+                    ->helperText(fn () => auth()->user()?->canRequestMemo()
+                        ? 'Memo diajukan ke store manager. Gudang menyerahkan barang sesuai daftar di bawah.'
+                        : 'Memo diajukan ke store manager. Barang dan jumlahnya dicatat gudang setelah disetujui.'),
+                // Alur admin (2026-12-17): teknisi yang mengambil dan daftar barangnya diisi admin saat mengajukan.
+                Forms\Components\Select::make('taken_by_user_id')
+                    ->label('Installer Pengambil')
+                    // Dicari lewat nama (maksimal 20 hasil), bukan memuat seluruh karyawan.
+                    ->getSearchResultsUsing(fn (string $search) => \App\Models\User::query()->where('is_active', true)
+                        ->when(! auth()->user()?->isFullAccess(), fn ($q) => $q->where('store_id', auth()->user()?->store_id))
+                        ->role(['installer', 'installer_leader'])
+                        ->where('name', 'like', '%' . addcslashes($search, '%_\\') . '%')
+                        ->orderBy('name')->limit(20)->pluck('name', 'id')->all())
+                    ->getOptionLabelUsing(fn ($value) => \App\Models\User::find($value)?->name)
+                    ->searchable()
+                    ->required(fn (?MaterialMemo $record) => $record === null)
+                    ->disabled(fn (?MaterialMemo $record) => $record !== null)
+                    ->dehydrated(fn (?MaterialMemo $record) => $record === null)
+                    ->visible(fn (?MaterialMemo $record) => $record === null ? (bool) auth()->user()?->canRequestMemo() : filled($record->taken_by_user_id))
+                    ->helperText('Karyawan yang meminta dan mengambil barang.'),
+                Forms\Components\Repeater::make('lines')
+                    ->label('Barang yang Diminta')
+                    ->schema([
+                        Forms\Components\Select::make('item_type')
+                            ->label('Jenis')
+                            ->options(fn () => collect(['raw_material' => 'Bahan Baku', 'consumable_item' => 'Barang Habis Pakai'])
+                                ->only(\App\Support\HiddenInventoryTypes::allowed(['raw_material', 'consumable_item']))->all())
+                            ->default('raw_material')
+                            ->required()
+                            ->live()
+                            ->afterStateUpdated(fn (Forms\Set $set) => $set('item_id', null)),
+                        Forms\Components\Select::make('item_id')
+                            ->label('Barang')
+                            ->options(fn (Forms\Get $get) => match ($get('item_type')) {
+                                'raw_material' => \App\Models\RawMaterial::query()->active()->orderBy('name')->get()->mapWithKeys(fn ($m) => [$m->id => "{$m->name} ({$m->unit})"])->all(),
+                                'consumable_item' => \App\Models\ConsumableItem::query()->active()->orderBy('name')->get()->mapWithKeys(fn ($m) => [$m->id => "{$m->name} ({$m->unit})"])->all(),
+                                default => [],
+                            })
+                            ->getOptionLabelUsing(fn ($value, Forms\Get $get) => match ($get('item_type')) {
+                                'raw_material' => \App\Models\RawMaterial::find($value)?->name,
+                                'consumable_item' => \App\Models\ConsumableItem::find($value)?->name,
+                                default => null,
+                            })
+                            ->searchable()
+                            ->required(),
+                        Forms\Components\TextInput::make('qty')->label('Jumlah')->numeric()->minValue(0.001)->required()->helperText(function (\Filament\Forms\Get $get) {
+                            $m = $get('item_type') === 'raw_material' && filled($get('item_id')) ? \App\Models\RawMaterial::find($get('item_id')) : null;
+
+                            return $m && (float) $m->withdrawal_multiple > 0 ? "Isi dalam {$m->unit}, kelipatan " . rtrim(rtrim(number_format((float) $m->withdrawal_multiple, 2, ',', '.'), '0'), ',') . " (1 botol). Mis. 3 botol = " . rtrim(rtrim(number_format((float) $m->withdrawal_multiple * 3, 2, ',', '.'), '0'), ',') . '.' : null;
+                        }),
+                        Forms\Components\TextInput::make('note')->label('Catatan')->maxLength(255),
+                    ])
+                    ->columns(4)
+                    ->minItems(1)
+                    ->maxItems(50)
+                    ->addActionLabel('Tambah Barang')
+                    ->required(fn (?MaterialMemo $record) => $record === null)
+                    ->disabled(fn (?MaterialMemo $record) => $record !== null)
+                    ->dehydrated(fn (?MaterialMemo $record) => $record === null)
+                    ->visible(fn (?MaterialMemo $record) => $record === null ? (bool) auth()->user()?->canRequestMemo() : $record->usesRequestLines())
+                    ->helperText('Stok baru berkurang saat gudang menekan Serahkan. Gudang tidak mengubah isi daftar ini.')
+                    ->columnSpanFull(),
                 Forms\Components\Textarea::make('notes')
                     ->label('Catatan')
                     ->rows(2)

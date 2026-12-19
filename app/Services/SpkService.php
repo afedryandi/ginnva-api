@@ -264,6 +264,17 @@ class SpkService
             return;
         }
 
+        $this->assertReadyToCheckOut($spk);
+    }
+
+    /**
+     * Syarat SPK boleh ditandai keluar: produk wajib lacak roll harus sudah punya pemakaian roll tercatat.
+     * Dipakai juga saat penjaga memverifikasi surat izin keluar (kendaraan keluar = SPK ditandai keluar).
+     *
+     * @throws RuntimeException
+     */
+    public function assertReadyToCheckOut(Spk $spk): void
+    {
         $booking = $spk->booking;
 
         if (! $booking) {

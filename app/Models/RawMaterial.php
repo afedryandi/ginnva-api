@@ -31,6 +31,7 @@ class RawMaterial extends Model
         'current_stock',
         'reorder_point',
         'withdrawal_multiple',
+        'diluted_volume',
         // Bahan pakai bersama (kemasan tidak dibagi, mis. tabung 400 ml): dicatat per siklus kemasan, tidak dinilai per booking.
         'is_shared_pack',
         'adjustment_note_threshold',
@@ -46,6 +47,7 @@ class RawMaterial extends Model
         'current_stock' => 'decimal:2',
         'reorder_point' => 'decimal:2',
         'withdrawal_multiple' => 'decimal:2',
+        'diluted_volume' => 'decimal:2',
         'is_shared_pack' => 'boolean',
         'adjustment_note_threshold' => 'decimal:2',
         'unit_cost'     => 'decimal:2',

@@ -158,20 +158,24 @@ class BookingMirrorTest extends TestCase
         $installer->assignRole('installer');
         $booking = $this->booking();
         $spk = $this->createSpk($booking);
-        $typed = ['vehicle_brand' => 'Ketik Bebas', 'vehicle_model' => 'Model X', 'vehicle_plate' => 'Z 1 Z', 'request_note' => 'Ambil film'];
+        // Alur memo admin (2026-12-17): hanya admin yang mengajukan, lengkap dengan barang dan teknisi pengambil.
+        Role::findOrCreate('admin', 'web');
+        $admin = User::create(['name' => 'Admin', 'email' => uniqid() . '@test.local', 'password' => 'x', 'store_id' => $this->store->id]);
+        $admin->assignRole('admin');
+        $typed = ['vehicle_brand' => 'Ketik Bebas', 'vehicle_model' => 'Model X', 'vehicle_plate' => 'Z 1 Z', 'request_note' => 'Ambil film', 'taken_by_user_id' => $installer->id, 'lines' => [['item_type' => 'raw_material', 'item_id' => \App\Models\RawMaterial::create(['name' => 'Cairan', 'code' => 'RM-' . uniqid(), 'category' => 'chemical', 'unit' => 'liter', 'current_stock' => 5])->id, 'qty' => 1]]];
 
         config(['features.booking_required_for_spk_memo' => true]);
-        $this->actingAs($installer, 'api')->postJson('/api/staff/memos', $typed + ['spk_number' => 'KETIK-BEBAS'])->assertStatus(422)
+        $this->actingAs($admin, 'api')->postJson('/api/staff/memos', $typed + ['spk_number' => 'KETIK-BEBAS'])->assertStatus(422)
             ->assertJsonPath('errors.spk_id.0', 'Memo harus dibuat dari SPK atau booking. Pilih SPK yang terikat booking, atau buat booking dulu.');
 
-        $id = $this->actingAs($installer, 'api')->postJson('/api/staff/memos', $typed + ['spk_id' => $spk->id])->assertStatus(201)->json('data.id');
+        $id = $this->actingAs($admin, 'api')->postJson('/api/staff/memos', $typed + ['spk_id' => $spk->id])->assertStatus(201)->json('data.id');
         $memo = MaterialMemo::findOrFail($id);
         $this->assertSame($booking->id, (int) $memo->booking_id, 'Booking SPK ikut tertaut.');
         $this->assertSame('Toyota', $memo->vehicle_brand, 'Yang diketik diganti isi booking.');
         $this->assertSame('B 1234 ABC', $memo->vehicle_plate);
 
         config(['features.booking_required_for_spk_memo' => false]);
-        $this->actingAs($installer, 'api')->postJson('/api/staff/memos', $typed + ['spk_number' => 'KETIK-BEBAS'])->assertStatus(201);
+        $this->actingAs($admin, 'api')->postJson('/api/staff/memos', $typed + ['spk_number' => 'KETIK-BEBAS'])->assertStatus(201);
     }
 
     public function test_the_spk_detail_tells_the_screen_which_power_fields_to_show_and_which_are_locked(): void

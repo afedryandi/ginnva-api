@@ -239,6 +239,17 @@ class FieldDutyRequestResource extends Resource
                     ->url(fn (FieldDutyRequest $record) => \App\Support\SensitiveFiles::url($record->end_photo))
                     ->openUrlInNewTab(),
 
+                // Titik koordinat saat foto dikirim (terbaca otomatis dari GPS ponsel): membuka Google Maps. Tidak ada untuk foto lama atau dari panel.
+                Tables\Actions\Action::make('mapsLocation')
+                    ->label('Lokasi Awal di Peta')
+                    ->icon('heroicon-o-map-pin')
+                    ->iconButton()
+                    ->tooltip('Lokasi awal di Google Maps')
+                    ->color('gray')
+                    ->visible(fn (FieldDutyRequest $record) => $record->mapsUrl() !== null)
+                    ->url(fn (FieldDutyRequest $record) => $record->mapsUrl())
+                    ->openUrlInNewTab(),
+
                 Tables\Actions\Action::make('mapsEnd')
                     ->label('Lokasi Akhir di Peta')
                     ->icon('heroicon-o-map-pin')
@@ -247,17 +258,6 @@ class FieldDutyRequestResource extends Resource
                     ->color('gray')
                     ->visible(fn (FieldDutyRequest $record) => $record->endMapsUrl() !== null)
                     ->url(fn (FieldDutyRequest $record) => $record->endMapsUrl())
-                    ->openUrlInNewTab(),
-
-                // Titik koordinat saat foto dikirim (terbaca otomatis dari GPS ponsel): membuka Google Maps. Tidak ada untuk foto lama atau dari panel.
-                Tables\Actions\Action::make('mapsLocation')
-                    ->label('Lokasi di Peta')
-                    ->icon('heroicon-o-map-pin')
-                    ->iconButton()
-                    ->tooltip('Lokasi di Google Maps')
-                    ->color('gray')
-                    ->visible(fn (FieldDutyRequest $record) => $record->mapsUrl() !== null)
-                    ->url(fn (FieldDutyRequest $record) => $record->mapsUrl())
                     ->openUrlInNewTab(),
 
                 // Dinas sehari penuh yang dibatalkan (foto tidak lengkap) bisa dipulihkan atasan, mis. karena karyawan lupa foto akhir tetapi memang bekerja di luar.

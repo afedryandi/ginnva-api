@@ -15,7 +15,7 @@ use Illuminate\Support\Carbon;
 use Livewire\Attributes\Url;
 
 /**
- * "Bahan Non-Penjualan" (rancangan 2026-12-14): nilai bahan yang dipakai booking Giveaway dan Tester per kategori dan toko, supaya pemakaian
+ * "Bahan Non-Penjualan" (rancangan 2026-12-14): nilai bahan yang dipakai booking Giveaway dan Maintenance per kategori dan toko, supaya pemakaian
  * bahan yang tidak menghasilkan penjualan tetap terlacak. Booking dipilih menurut tanggal pengerjaan (preferred_date) dan tidak termasuk yang
  * dibatalkan. Nilai bahan memakai BookingCogsService (film menurut meter yang dipakai dan harga beli gulungan, bahan pendukung dari memo); harga
  * beli yang belum lengkap ditandai, bukan dihitung Rp 0 diam-diam. Dibuka lewat Hak Akses secara eksplisit karena menampilkan nilai bahan.
@@ -70,7 +70,7 @@ class NonSalesMaterialUsageReport extends Page implements HasForms
             $this->to = $this->from;
         }
 
-        if (! in_array($this->category, [Booking::CATEGORY_GIVEAWAY, Booking::CATEGORY_TESTER], true)) {
+        if (! in_array($this->category, [Booking::CATEGORY_GIVEAWAY, Booking::CATEGORY_MAINTENANCE], true)) {
             $this->category = null;
         }
 
@@ -117,8 +117,8 @@ class NonSalesMaterialUsageReport extends Page implements HasForms
             DatePicker::make('to')->label('Sampai')->native(false)->required()->live(),
             Select::make('category')
                 ->label('Kategori')
-                ->options([Booking::CATEGORY_GIVEAWAY => 'Giveaway', Booking::CATEGORY_TESTER => 'Tester'])
-                ->placeholder('Giveaway dan Tester')
+                ->options([Booking::CATEGORY_GIVEAWAY => 'Giveaway', Booking::CATEGORY_MAINTENANCE => 'Maintenance'])
+                ->placeholder('Giveaway dan Maintenance')
                 ->live(),
             Select::make('store_id')
                 ->label('Toko')

@@ -122,7 +122,7 @@ class MaintenanceSchedulesRelationManager extends RelationManager
                             ->helperText('Boleh berbeda dari tanggal jadwal. Maksimal 30 hari ke depan; toko tidak boleh tutup dan kapasitas harus cukup.'),
                     ])
                     ->action(function (WarrantyMaintenanceSchedule $record, array $data) {
-                        $result = app(MaintenanceBookingService::class)->book($record, Carbon::parse($data['preferred_date']), 'whatsapp');
+                        $result = app(MaintenanceBookingService::class)->bookForStaff($record, Carbon::parse($data['preferred_date']));
 
                         if (! $result['ok']) {
                             Notification::make()->title('Booking tidak dibuat')->body($result['message'])->danger()->send();
@@ -131,18 +131,6 @@ class MaintenanceSchedulesRelationManager extends RelationManager
                         }
 
                         $booking = $result['booking'];
-
-                        // Customer diberi tahu (push gagal tidak boleh membatalkan booking yang sudah tercatat).
-                        try {
-                            app(PushNotificationService::class)->sendToCustomer(
-                                $booking->customer_id,
-                                'Booking Maintenance PPF Dibuat',
-                                "Tim kami membuatkan booking maintenance PPF untuk {$booking->preferred_date->format('d M Y')}. Toko akan menghubungi untuk finalisasi jadwal.",
-                                ['type' => 'ppf_maintenance_booked', 'booking_id' => $booking->id, 'route' => "/booking/{$booking->id}/chat"]
-                            );
-                        } catch (\Throwable $e) {
-                            report($e);
-                        }
 
                         Notification::make()->title('Booking maintenance dibuat')->body("Nomor: {$booking->booking_number}")->success()->send();
                     }),

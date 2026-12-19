@@ -368,6 +368,13 @@ class MaterialMemoController extends Controller
             'spk_number' => 'nullable|string|max:100',
             'notes' => 'nullable|string|max:500',
             'request_note' => 'nullable|string|max:500',
+            // Alur admin (2026-12-17): admin mengajukan LENGKAP dengan barang, jumlah, dan teknisi pengambil.
+            'lines' => [$user->canRequestMemo() ? 'required' : 'prohibited', 'array', 'min:1', 'max:50'],
+            'lines.*.item_type' => 'required|string|max:30',
+            'lines.*.item_id' => 'required|integer',
+            'lines.*.qty' => 'required|numeric|gt:0|max:1000000',
+            'lines.*.note' => 'nullable|string|max:255',
+            'taken_by_user_id' => [$user->canRequestMemo() ? 'required' : 'nullable', 'integer', \Illuminate\Validation\Rule::exists('users', 'id')->where('is_active', true)],
             // Full-access wajib kirim store_id manual (tidak terikat
             // toko manapun) — staff biasa selalu pakai toko akunnya
             // sendiri, field ini diabaikan kalau dikirim.
@@ -426,7 +433,7 @@ class MaterialMemoController extends Controller
             $attempts++;
             try {
                 $memo = DB::transaction(function () use ($request, $user, $storeId, $spkId, $linked) {
-                    return MaterialMemo::create([
+                    $created = MaterialMemo::create([
                         'memo_number' => MaterialMemo::generateMemoNumber(),
                         'store_id' => $storeId,
                         'vehicle_info' => MaterialMemo::composeVehicleInfo($request->vehicle_brand, $request->vehicle_model, MaterialMemo::normalizePlate($request->vehicle_plate), $request->vehicle_variant) ?? $request->vehicle_info,
@@ -445,9 +452,18 @@ class MaterialMemoController extends Controller
                         'request_status' => $user->isFullAccess() ? null : MaterialMemo::REQ_PENDING,
                         'request_note' => $user->isFullAccess() ? null : ($request->input('request_note') ?: null),
                         'submitted_at' => $user->isFullAccess() ? null : now(),
+                        'taken_by_user_id' => $user->canRequestMemo() ? (int) $request->taken_by_user_id : null,
                     ]);
+
+                    if ($user->canRequestMemo()) {
+                        app(\App\Services\MaterialMemoRequestService::class)->replaceLines($created, (array) $request->input('lines'), 0);
+                    }
+
+                    return $created;
                 });
                 break;
+            } catch (\InvalidArgumentException $e) {
+                return response()->json(['success' => false, 'message' => $e->getMessage(), 'errors' => ['lines' => [$e->getMessage()]]], 422);
             } catch (QueryException $e) {
                 if ($attempts >= 3 || ! str_contains($e->getMessage(), 'memo_number')) {
                     throw $e;

@@ -37,7 +37,7 @@ class ReferralPointService
      */
     public function awardForBooking(Booking $booking): ?Partner
     {
-        // Giveaway dan Tester tidak memberi poin (rancangan 2026-12-14).
+        // Giveaway dan Maintenance tidak memberi poin (rancangan 2026-12-14).
         if (! $booking->isPenjualan()) {
             return null;
         }

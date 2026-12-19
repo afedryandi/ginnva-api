@@ -103,11 +103,15 @@ class VehicleFieldsConsistencyTest extends TestCase
 
     public function test_the_memo_takes_brand_model_variant_and_year_and_builds_the_combined_text(): void
     {
+        // Alur memo admin (2026-12-17): admin mengajukan lengkap dengan barang dan teknisi pengambil.
+        Role::findOrCreate('admin', 'web');
         $installer = $this->user('installer');
+        $admin = $this->user('admin');
+        $lines = [['item_type' => 'raw_material', 'item_id' => \App\Models\RawMaterial::create(['name' => 'Cairan', 'code' => 'RM-' . uniqid(), 'category' => 'chemical', 'unit' => 'liter', 'current_stock' => 5])->id, 'qty' => 1]];
 
-        $response = $this->actingAs($installer, 'api')->postJson('/api/staff/memos', [
+        $response = $this->actingAs($admin, 'api')->postJson('/api/staff/memos', [
             'vehicle_brand' => 'Land Rover', 'vehicle_model' => 'Defender', 'vehicle_variant' => '110 X-Dynamic', 'vehicle_year' => 2023,
-            'vehicle_plate' => 'b 1 abc', 'request_note' => 'Ambil film',
+            'vehicle_plate' => 'b 1 abc', 'request_note' => 'Ambil film', 'taken_by_user_id' => $installer->id, 'lines' => $lines,
         ])->assertStatus(201);
 
         $memo = MaterialMemo::findOrFail($response->json('data.id'));
@@ -118,8 +122,8 @@ class VehicleFieldsConsistencyTest extends TestCase
         $this->assertSame('B 1 ABC', $memo->vehicle_plate);
         $this->assertSame('Land Rover Defender 110 X-Dynamic - B 1 ABC', $memo->vehicle_info);
 
-        $this->actingAs($installer, 'api')->postJson('/api/staff/memos', [
-            'vehicle_brand' => 'Toyota', 'vehicle_model' => 'Avanza', 'vehicle_year' => 1900, 'vehicle_plate' => 'B 2 ABC',
+        $this->actingAs($admin, 'api')->postJson('/api/staff/memos', [
+            'vehicle_brand' => 'Toyota', 'vehicle_model' => 'Avanza', 'vehicle_year' => 1900, 'vehicle_plate' => 'B 2 ABC', 'taken_by_user_id' => $installer->id, 'lines' => $lines,
         ])->assertStatus(422);
     }
 

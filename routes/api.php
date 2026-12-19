@@ -372,6 +372,9 @@ Route::prefix('staff')->group(function () {
         // Kirim pengingat maintenance/servis berkala manual (WA+Push+Email) —
         // lihat ServiceReminderService. Throttle lebih ketat dari aksi lain
         // karena tiap panggilan langsung mengirim pesan WhatsApp nyata.
+        // Jadwal maintenance PPF tokonya yang belum diproses, dan membuatkan booking-nya untuk pelanggan (2026-12-18).
+        Route::get('/maintenance-schedules', [\App\Http\Controllers\Api\Staff\MaintenanceScheduleController::class, 'index']);
+        Route::post('/maintenance-schedules/{id}/book', [\App\Http\Controllers\Api\Staff\MaintenanceScheduleController::class, 'book'])->middleware('throttle:20,1');
         Route::post('/bookings/{id}/maintenance-reminder', [StaffBookingController::class, 'sendMaintenanceReminder'])
             ->middleware('throttle:10,1');
 
@@ -631,11 +634,13 @@ Route::prefix('staff')->group(function () {
         Route::get('/memos/bookings', [StaffMaterialMemoController::class, 'bookings']);
         Route::get('/memos/spks', [StaffMaterialMemoController::class, 'spks']);
         // Memo barang berpersetujuan (2026-11-17): kotak masuk penyetuju/gudang dan langkah-langkah alurnya. Sebelum /memos/{id}.
+        Route::get('/memos/pickup-staff', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'pickupStaff']);
         Route::get('/memos/inbox', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'inbox']);
         Route::get('/memos/{id}/request', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'showRequest']);
-        foreach (['resubmit', 'approve', 'reject', 'complete', 'close'] as $step) {
+        foreach (['resubmit', 'approve', 'reject', 'complete', 'close', 'serahkan'] as $step) {
             Route::post("/memos/{id}/{$step}", [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, $step])->middleware('throttle:30,1');
         }
+        Route::post('/memos/{id}/return-to-requester', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'returnToRequester'])->middleware('throttle:30,1');
         // Gudang mencatat barang yang diserahkan; gulungan dicatat tanpa meter, meternya diisi belakangan.
         Route::post('/memos/{id}/handover', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'addHandoverItem'])->middleware('throttle:60,1');
         Route::patch('/memos/{id}/handover/{itemId}', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'updateHandoverItem'])->middleware('throttle:60,1');

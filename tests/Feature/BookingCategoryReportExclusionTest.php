@@ -22,7 +22,7 @@ use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
- * Kategori booking (rancangan 2026-12-14), Task 6: Giveaway dan Tester yang sudah selesai (sale_date terisi, bahkan bila nominalnya ada) tidak
+ * Kategori booking (rancangan 2026-12-14), Task 6: Giveaway dan Maintenance yang sudah selesai (sale_date terisi, bahkan bila nominalnya ada) tidak
  * masuk laporan penjualan, KPI, komisi, atau poin; Penjualan tetap masuk.
  */
 class BookingCategoryReportExclusionTest extends TestCase
@@ -59,7 +59,7 @@ class BookingCategoryReportExclusionTest extends TestCase
     {
         $sale = $this->sold(Booking::CATEGORY_PENJUALAN);
         $giveaway = $this->sold(Booking::CATEGORY_GIVEAWAY);
-        $tester = $this->sold(Booking::CATEGORY_TESTER);
+        $maintenance = $this->sold(Booking::CATEGORY_MAINTENANCE);
         $tomorrow = now()->addDay()->toDateString();
 
         foreach ([
@@ -70,7 +70,7 @@ class BookingCategoryReportExclusionTest extends TestCase
             $ids = $query->pluck('id')->all();
             $this->assertContains($sale->id, $ids, $name);
             $this->assertNotContains($giveaway->id, $ids, $name);
-            $this->assertNotContains($tester->id, $ids, $name);
+            $this->assertNotContains($maintenance->id, $ids, $name);
         }
     }
 
@@ -78,7 +78,7 @@ class BookingCategoryReportExclusionTest extends TestCase
     {
         $this->sold(Booking::CATEGORY_PENJUALAN);
         $this->sold(Booking::CATEGORY_GIVEAWAY);
-        $this->sold(Booking::CATEGORY_TESTER);
+        $this->sold(Booking::CATEGORY_MAINTENANCE);
         $start = Carbon::parse($this->day)->startOfDay();
         $end = Carbon::parse($this->day)->endOfDay();
 
@@ -105,7 +105,7 @@ class BookingCategoryReportExclusionTest extends TestCase
 
         $this->assertEquals(150000.0, $technician->commissionForBooking($this->sold(Booking::CATEGORY_PENJUALAN)));
         $this->assertNull($technician->commissionForBooking($this->sold(Booking::CATEGORY_GIVEAWAY)));
-        $this->assertNull($technician->commissionForBooking($this->sold(Booking::CATEGORY_TESTER)));
+        $this->assertNull($technician->commissionForBooking($this->sold(Booking::CATEGORY_MAINTENANCE)));
     }
 
     public function test_no_referral_points_for_a_non_penjualan_booking(): void
@@ -114,7 +114,7 @@ class BookingCategoryReportExclusionTest extends TestCase
         $partner->update(['status' => 'active']);
         $friend = Customer::create(['name' => 'Pengajak', 'phone_number' => '0813' . random_int(1000000, 9999999)]);
         $this->customer->update(['referred_by_customer_id' => $friend->id]);
-        $booking = $this->sold(Booking::CATEGORY_TESTER, ['referral_code' => $partner->referral_code]);
+        $booking = $this->sold(Booking::CATEGORY_MAINTENANCE, ['referral_code' => $partner->referral_code]);
 
         $this->assertNull(app(ReferralPointService::class)->awardForBooking($booking));
         $this->assertNull(app(ReferralPointService::class)->awardForCustomerReferral($booking));
@@ -131,7 +131,7 @@ class BookingCategoryReportExclusionTest extends TestCase
 
         $installer = User::create(['name' => 'Andi', 'email' => 'andi-rank@test.local', 'password' => 'x', 'store_id' => $this->store->id, 'is_active' => true]);
         Technician::create(['store_id' => $this->store->id, 'user_id' => $installer->id, 'name' => 'Andi', 'status' => 'active']);
-        foreach ([Booking::CATEGORY_PENJUALAN, Booking::CATEGORY_GIVEAWAY, Booking::CATEGORY_TESTER] as $category) {
+        foreach ([Booking::CATEGORY_PENJUALAN, Booking::CATEGORY_GIVEAWAY, Booking::CATEGORY_MAINTENANCE] as $category) {
             $this->sold($category)->installers()->attach($installer->id);
         }
 

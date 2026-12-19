@@ -270,7 +270,7 @@ class InvoiceService
 
             $booking = $locked->booking_id ? \App\Models\Booking::withoutGlobalScopes()->find($locked->booking_id) : null;
 
-            // Giveaway dan Tester (rancangan 2026-12-14): invoice tetap terbit sebagai dokumen berlabel FREE, jadi total justru wajib Rp 0.
+            // Giveaway dan Maintenance (rancangan 2026-12-14): invoice tetap terbit sebagai dokumen berlabel FREE, jadi total justru wajib Rp 0.
             if ($booking && ! $booking->isPenjualan()) {
                 if ((float) $locked->total > 0) {
                     throw new RuntimeException('Booking ' . $booking->categoryLabel() . ' harus berharga Rp 0: kosongkan harga di baris invoice, atau ubah kategori booking ke Penjualan.');

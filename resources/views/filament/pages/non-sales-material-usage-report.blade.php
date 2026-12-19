@@ -39,11 +39,11 @@
         <x-filament::section>
             <x-slot name="heading">Per Kategori dan Toko</x-slot>
             <x-slot name="description">
-                Booking Giveaway dan Tester menurut tanggal pengerjaan, tidak termasuk yang dibatalkan. Nilai bahan dari film yang dipakai (meter dikali harga beli gulungan) dan bahan pendukung di memo.
+                Booking Giveaway dan Maintenance menurut tanggal pengerjaan, tidak termasuk yang dibatalkan. Nilai bahan dari film yang dipakai (meter dikali harga beli gulungan) dan bahan pendukung di memo.
             </x-slot>
 
             @if (count($result['rows']) === 0)
-                <p class="text-sm text-gray-500 dark:text-gray-400">Belum ada booking Giveaway atau Tester pada periode ini.</p>
+                <p class="text-sm text-gray-500 dark:text-gray-400">Belum ada booking Giveaway atau Maintenance pada periode ini.</p>
             @else
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm ns-table">

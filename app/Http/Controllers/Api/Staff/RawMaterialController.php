@@ -88,7 +88,7 @@ class RawMaterialController extends Controller
     {
         $cost = $this->canSeeCost($request) ? ['unit_cost'] : [];
 
-        $material->setVisible(array_merge(['id', 'name', 'code', 'category', 'unit', 'purchase_unit', 'purchase_conversion_factor', 'current_stock', 'reorder_point', 'withdrawal_multiple', 'adjustment_note_threshold', 'movements', 'batches'], $cost));
+        $material->setVisible(array_merge(['id', 'name', 'code', 'category', 'unit', 'purchase_unit', 'purchase_conversion_factor', 'current_stock', 'reorder_point', 'withdrawal_multiple', 'diluted_volume', 'adjustment_note_threshold', 'movements', 'batches'], $cost));
         $this->shapeMovements($material->movements, $request);
         foreach ($material->batches as $batch) {
             $batch->setVisible(array_merge(['id', 'quantity', 'received_date', 'expiry_date', 'is_adjustment'], $cost));
@@ -134,7 +134,7 @@ class RawMaterialController extends Controller
         // sudah dimuat (bukan panggil RawMaterial::earliestActiveExpiryDate()
         // per baris), supaya tidak N+1 query untuk 30 baris hasil.
         $query = RawMaterial::query()->active()
-            ->select(['id', 'name', 'code', 'category', 'unit', 'current_stock', 'reorder_point', 'withdrawal_multiple'])
+            ->select(['id', 'name', 'code', 'category', 'unit', 'current_stock', 'reorder_point', 'withdrawal_multiple', 'diluted_volume'])
             ->with(['batches' => fn ($q) => $q->where('quantity', '>', 0)->whereNotNull('expiry_date')])
             ->when($search !== '', fn ($q) => $q->where(fn ($inner) => $inner->where('name', 'like', "%{$search}%")
                 ->orWhere('code', 'like', "%{$search}%")))

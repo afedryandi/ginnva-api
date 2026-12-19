@@ -21,7 +21,7 @@ use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
- * Kategori booking (rancangan 2026-12-14), Task 5: invoice tetap terbit untuk Giveaway dan Tester, berharga Rp 0 dan berlabel FREE;
+ * Kategori booking (rancangan 2026-12-14), Task 5: invoice tetap terbit untuk Giveaway dan Maintenance, berharga Rp 0 dan berlabel FREE;
  * voucher dan poin referral tidak berlaku; invoice Penjualan Rp 0 tetap ditolak.
  */
 class BookingCategoryInvoiceTest extends TestCase

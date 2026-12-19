@@ -131,7 +131,7 @@ class Technician extends Model
 
     public function commissionForBooking(Booking $booking): ?float
     {
-        // Giveaway dan Tester tidak menghasilkan komisi (rancangan 2026-12-14).
+        // Giveaway dan Maintenance tidak menghasilkan komisi (rancangan 2026-12-14).
         if (! $booking->isPenjualan()) {
             return null;
         }

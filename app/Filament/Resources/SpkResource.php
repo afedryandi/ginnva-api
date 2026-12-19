@@ -467,6 +467,14 @@ class SpkResource extends Resource
                                         ->view('filament.infolists.spk-memos'),
                                 ]),
 
+                            \Filament\Infolists\Components\Section::make('Pemakaian Roll')
+                                ->description('Gulungan PPF/WF yang dipakai untuk SPK ini. Dicatat lewat menu Produk PPF/WF (Catat Pemakaian).')
+                                ->schema([
+                                    \Filament\Infolists\Components\ViewEntry::make('roll_usages_list')
+                                        ->hiddenLabel()
+                                        ->view('filament.infolists.spk-roll-usages'),
+                                ]),
+
                             \Filament\Infolists\Components\Section::make('Catatan')
                                 ->schema([
                                     $entry::make('notes')->hiddenLabel()->placeholder('Tidak ada catatan.'),
