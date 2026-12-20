@@ -54,6 +54,11 @@ class MaterialMemoStockService
             // pemakaian bersih per cabang (ambil dikurangi kembali) tetap benar.
             $material->recordMovement('out', $qtyTaken, $userId, self::buildNote($memo, 'pengambilan', $conditionNotes), storeId: $memo->store_id, sourceType: 'memo', sourceId: $memo->id);
 
+            // Bahan pakai bersama: kemasan bernomor yang dibawa ikut ditandai (pelacakan fisik, tidak memengaruhi stok di atas).
+            if ($material instanceof \App\Models\RawMaterial) {
+                app(\App\Services\RawMaterialPackService::class)->takeForMemo($material, $qtyTaken, $memo, $userId);
+            }
+
             return MaterialMemoItem::create([
                 'material_memo_id' => $memo->id,
                 'item_type' => $itemType,
@@ -205,6 +210,7 @@ class MaterialMemoStockService
                 if ($material instanceof RawMaterial) {
                     // Bahan baku kembali ke batch asalnya, tidak membuka Batch Penerimaan baru.
                     $material->returnToOriginalBatches($qtyReturned, $userId, self::buildNote($memo, 'pengembalian'), $memo->store_id, $memo->id);
+                    app(\App\Services\RawMaterialPackService::class)->returnForMemo($material, $qtyReturned, $memo, $userId, (float) $memoItem->qty_taken);
                 } else {
                     $material->recordMovement('in', $qtyReturned, $userId, self::buildNote($memo, 'pengembalian'), unitCost: $unitCost, storeId: $memo->store_id, sourceType: 'memo', sourceId: $memo->id);
                 }
@@ -493,6 +499,10 @@ class MaterialMemoStockService
         $stillOut = $memoItem->qty_returned !== null
             ? (float) $memoItem->qty_used
             : (float) $memoItem->qty_taken;
+
+        if ($material instanceof \App\Models\RawMaterial) {
+            app(\App\Services\RawMaterialPackService::class)->releaseForMemo($material, $memo, $userId);
+        }
 
         if ($stillOut > 0) {
             $material->recordMovement('in', $stillOut, $userId, self::buildNote($memo, 'baris dihapus'), storeId: $memo->store_id, sourceType: 'memo', sourceId: $memo->id);

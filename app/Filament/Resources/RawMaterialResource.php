@@ -6,6 +6,7 @@ use App\Exports\RawMaterialImportTemplateExport;
 use App\Filament\Resources\RawMaterialResource\Pages;
 use App\Filament\Resources\RawMaterialResource\RelationManagers\ActivityLogRelationManager;
 use App\Filament\Resources\RawMaterialResource\RelationManagers\BatchesRelationManager;
+use App\Filament\Resources\RawMaterialResource\RelationManagers\PacksRelationManager;
 use App\Filament\Resources\RawMaterialResource\RelationManagers\MovementsRelationManager;
 use App\Models\RawMaterial;
 use Filament\Forms;
@@ -1133,6 +1134,7 @@ class RawMaterialResource extends Resource
     {
         return [
             BatchesRelationManager::class,
+            PacksRelationManager::class,
             MovementsRelationManager::class,
             ActivityLogRelationManager::class,
         ];

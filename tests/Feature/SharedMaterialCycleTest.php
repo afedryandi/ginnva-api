@@ -91,7 +91,27 @@ class SharedMaterialCycleTest extends TestCase
 
     private function mark(Booking $booking, array $materialIds): array
     {
-        return $this->service->mark($booking, $materialIds, $this->creator);
+        // Membuat/melepas booking dari siklus terbuka tiap bahan bersama lewat jalur sungguhan (Atur Booking di memo).
+        $problems = [];
+
+        foreach (RawMaterial::where('is_shared_pack', true)->get() as $material) {
+            $cycle = \App\Models\SharedMaterialCycle::where('store_id', $booking->store_id)->where('raw_material_id', $material->id)->whereNull('closed_at')->first();
+            $wanted = in_array($material->id, $materialIds, true);
+
+            if (! $cycle) {
+                if ($wanted) {
+                    $problems[] = "{$material->name}: belum ada kemasan yang diambil di toko ini.";
+                }
+
+                continue;
+            }
+
+            $ids = $cycle->bookings()->pluck('bookings.id')->all();
+            $ids = $wanted ? array_values(array_unique(array_merge($ids, [$booking->id]))) : array_values(array_diff($ids, [$booking->id]));
+            $this->service->syncBookings($cycle, $ids, $this->creator);
+        }
+
+        return $problems;
     }
 
     public function test_taking_a_tube_opens_a_cycle_and_taking_the_next_one_closes_the_previous_so_only_one_stays_open(): void
@@ -183,23 +203,40 @@ class SharedMaterialCycleTest extends TestCase
         $this->assertTrue(SharedMaterialCycle::where('material_memo_item_id', $first->id)->firstOrFail()->isOpen(), 'Tabung sebelumnya dibuka lagi.');
     }
 
-    public function test_the_api_lets_the_assigned_installer_tick_while_the_booking_is_in_progress_and_hides_other_jobs(): void
+    public function test_the_admin_sets_the_bookings_a_tube_served_from_the_memo_and_the_memo_booking_joins_automatically(): void
     {
-        $this->takeTube();
-        $installer = $this->user('installer');
-        $other = $this->user('installer');
-        $booking = $this->booking();
-        $booking->installers()->attach($installer->id);
-        $spk = Spk::create(['spk_number' => 'SPK-1', 'booking_id' => $booking->id, 'store_id' => $this->store->id, 'customer_name' => 'Budi', 'created_by' => $installer->id]);
+        \Spatie\Permission\Models\Role::findOrCreate('admin', 'web');
+        $admin = $this->user('admin');
+        $admin->update(['menu_access' => ['MaterialMemoResource', 'RawMaterialResource']]);
+        $own = $this->booking();
+        $other = $this->booking();
+        $memo = MaterialMemo::create(['memo_number' => 'MEMO-' . uniqid(), 'created_by' => $admin->id, 'store_id' => $this->store->id, 'booking_id' => $own->id]);
+        $memo->items()->create(['item_type' => 'raw_material', 'item_id' => $this->spray->id, 'item_name' => 'Spray', 'unit' => 'ml', 'qty_taken' => 400]);
 
-        $this->actingAs($installer, 'api')->getJson("/api/staff/spks/{$spk->id}/shared-materials")->assertOk()->assertJsonPath('data.items.0.used', false)->assertJsonPath('data.editable', true);
-        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$spk->id}/shared-materials", ['material_ids' => [$this->spray->id]])->assertOk()->assertJsonPath('data.items.0.used', true)->assertJsonPath('data.items.0.booking_count', 1);
+        $cycles = $this->actingAs($admin, 'api')->getJson("/api/staff/memos/{$memo->id}/shared-cycles")->assertOk()->json('data');
+        $this->assertCount(1, $cycles);
+        $this->assertSame([$own->id], array_column($cycles[0]['bookings'], 'id'), 'Booking pada memo otomatis ikut.');
 
-        $this->actingAs($other, 'api')->getJson("/api/staff/spks/{$spk->id}/shared-materials")->assertStatus(404);
+        $this->actingAs($admin, 'api')->getJson("/api/staff/memos/{$memo->id}/shared-cycles/booking-options?search=" . $other->booking_number)->assertOk()->assertJsonPath('data.0.id', $other->id);
 
-        $booking->forceFill(['status' => 'completed', 'completed_at' => now()])->saveQuietly();
-        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$spk->id}/shared-materials", ['material_ids' => []])->assertStatus(422);
+        $this->actingAs($admin, 'api')->putJson("/api/staff/memos/{$memo->id}/shared-cycles/{$cycles[0]['id']}/bookings", ['booking_ids' => [$own->id, $other->id]])->assertOk();
+        $this->assertSame(2, \App\Models\SharedMaterialCycle::findOrFail($cycles[0]['id'])->bookingCount());
+
+        $this->actingAs($admin, 'api')->putJson("/api/staff/memos/{$memo->id}/shared-cycles/{$cycles[0]['id']}/bookings", ['booking_ids' => [999999]])->assertStatus(422);
+
+        // Setelah kemasan habis (siklus ditutup), daftar booking terkunci supaya biaya per booking tidak berubah.
+        $this->service->closeManually(\App\Models\SharedMaterialCycle::findOrFail($cycles[0]['id']), $admin);
+        $this->actingAs($admin, 'api')->putJson("/api/staff/memos/{$memo->id}/shared-cycles/{$cycles[0]['id']}/bookings", ['booking_ids' => [$own->id]])->assertStatus(422);
     }
+
+    public function test_the_memo_cycles_are_hidden_from_staff_without_access_to_the_memo(): void
+    {
+        $item = $this->takeTube();
+        $outsider = $this->user('installer', Store::create(['city' => 'Bandung', 'address' => 'Jl. B', 'name' => 'Toko B', 'is_active' => true]));
+
+        $this->actingAs($outsider, 'api')->getJson("/api/staff/memos/{$item->material_memo_id}/shared-cycles")->assertStatus(404);
+    }
+
 
     public function test_the_monthly_report_shows_the_allocation_the_cycle_sheet_and_an_open_tube_note(): void
     {

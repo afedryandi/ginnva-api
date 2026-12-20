@@ -63,12 +63,17 @@ class SharedMaterialCycleService
 
             SharedMaterialCycle::where('store_id', $storeId)->where('raw_material_id', $material->id)->whereNull('closed_at')->lockForUpdate()->update(['closed_at' => now()]);
 
-            SharedMaterialCycle::create($payload + [
+            $cycle = SharedMaterialCycle::create($payload + [
                 'store_id' => $storeId,
                 'raw_material_id' => $material->id,
                 'material_memo_item_id' => $item->id,
                 'opened_at' => now(),
             ]);
+
+            // Booking pada memo ini otomatis ikut dilayani; booking lain ditambahkan admin di memo (Atur Booking).
+            if ($item->memo?->booking_id) {
+                DB::table('shared_material_cycle_bookings')->insertOrIgnore(['shared_material_cycle_id' => $cycle->id, 'booking_id' => $item->memo->booking_id, 'marked_by' => $item->memo->created_by, 'created_at' => now(), 'updated_at' => now()]);
+            }
         });
     }
 
@@ -90,6 +95,13 @@ class SharedMaterialCycleService
 
             $locked->update(['closed_at' => now()]);
 
+            // Kemasan fisik yang masih dibawa memo siklus ini ikut ditandai habis (status fisik dan biaya selaras).
+            $memoId = MaterialMemoItem::where('id', $locked->material_memo_item_id)->value('material_memo_id');
+
+            if ($memoId) {
+                app(RawMaterialPackService::class)->finishCarriedForMemo((int) $locked->raw_material_id, (int) $memoId, $by?->id);
+            }
+
             activity()
                 ->performedOn($locked)
                 ->causedBy($by)
@@ -97,6 +109,69 @@ class SharedMaterialCycleService
                 ->log('Siklus kemasan ditandai habis secara manual');
 
             return $locked->refresh();
+        });
+    }
+
+    /**
+     * Kemasan bernomor milik memo ini sudah habis semua (tidak ada yang masih dibawa): siklus terbuka bahan itu dari memo tersebut ditutup,
+     * sama seperti ditandai habis manual. Tidak melakukan apa-apa bila siklusnya sudah tertutup atau milik memo lain.
+     */
+    public function closeIfCarriedPacksSpent(int $materialId, int $memoId, ?int $userId = null): bool
+    {
+        if (\App\Models\RawMaterialPack::where('raw_material_id', $materialId)->where('material_memo_id', $memoId)->where('status', \App\Models\RawMaterialPack::STATUS_DIAMBIL)->exists()) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($materialId, $memoId, $userId) {
+            $cycle = SharedMaterialCycle::where('raw_material_id', $materialId)->whereNull('closed_at')
+                ->whereIn('material_memo_item_id', MaterialMemoItem::where('material_memo_id', $memoId)->select('id'))->lockForUpdate()->first();
+
+            if (! $cycle) {
+                return false;
+            }
+
+            $cycle->update(['closed_at' => now()]);
+
+            activity()->performedOn($cycle)->causedBy($userId ? User::find($userId) : null)
+                ->withProperties(['bahan' => $cycle->material?->name, 'booking' => $cycle->bookingCount()])
+                ->log('Siklus kemasan ditutup karena kemasannya habis');
+
+            return true;
+        });
+    }
+
+    /**
+     * Admin mengatur booking yang dilayani satu kemasan langsung dari memo (menggantikan centang di SPK, keputusan pemilik 2026-12-19).
+     * Hanya siklus yang masih terbuka (angka biaya per booking tidak berubah setelah kemasan habis) dan hanya booking di toko siklus itu.
+     *
+     * @param  list<int>  $bookingIds
+     *
+     * @throws \RuntimeException
+     */
+    public function syncBookings(SharedMaterialCycle $cycle, array $bookingIds, ?User $by = null): SharedMaterialCycle
+    {
+        return DB::transaction(function () use ($cycle, $bookingIds, $by) {
+            $locked = SharedMaterialCycle::whereKey($cycle->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->isOpen()) {
+                throw new \RuntimeException('Kemasan ini sudah habis, daftar bookingnya tidak bisa diubah lagi.');
+            }
+
+            $valid = Booking::withoutGlobalScopes()->where('store_id', $locked->store_id)->whereIn('id', $bookingIds)->where('status', '!=', 'cancelled')->pluck('id')->all();
+
+            if (count($valid) !== count(array_unique($bookingIds))) {
+                throw new \RuntimeException('Ada booking yang bukan dari toko ini atau sudah dibatalkan.');
+            }
+
+            $existing = DB::table('shared_material_cycle_bookings')->where('shared_material_cycle_id', $locked->id)->pluck('booking_id')->all();
+
+            DB::table('shared_material_cycle_bookings')->where('shared_material_cycle_id', $locked->id)->whereNotIn('booking_id', $valid)->delete();
+
+            foreach (array_diff($valid, $existing) as $bookingId) {
+                DB::table('shared_material_cycle_bookings')->insert(['shared_material_cycle_id' => $locked->id, 'booking_id' => $bookingId, 'marked_by' => $by?->id, 'created_at' => now(), 'updated_at' => now()]);
+            }
+
+            return $locked;
         });
     }
 
@@ -120,77 +195,6 @@ class SharedMaterialCycleService
         if ($wasOpen) {
             SharedMaterialCycle::where('store_id', $storeId)->where('raw_material_id', $materialId)->orderByDesc('opened_at')->orderByDesc('id')->first()?->update(['closed_at' => null]);
         }
-    }
-
-    /**
-     * Bahan bersama di toko sebuah SPK beserta siklus terbukanya dan apakah booking SPK itu sudah tertaut ke siklus tersebut.
-     *
-     * @return list<array<string, mixed>>
-     */
-    public function forSpk(Spk $spk): array
-    {
-        if (! $spk->booking_id) {
-            return [];
-        }
-
-        $materials = RawMaterial::where('is_shared_pack', true)->where('is_active', true)->orderBy('name')->get(['id', 'name', 'unit']);
-        $rows = [];
-
-        foreach ($materials as $material) {
-            $cycle = SharedMaterialCycle::where('store_id', $spk->store_id)->where('raw_material_id', $material->id)->whereNull('closed_at')->first();
-
-            $rows[] = [
-                'material_id' => $material->id,
-                'name' => $material->name,
-                'unit' => $material->unit,
-                'cycle_id' => $cycle?->id,
-                'opened_at' => $cycle?->opened_at?->toIso8601String(),
-                'booking_count' => $cycle?->bookingCount(),
-                'used' => $cycle ? DB::table('shared_material_cycle_bookings')->where('shared_material_cycle_id', $cycle->id)->where('booking_id', $spk->booking_id)->exists() : false,
-            ];
-        }
-
-        return $rows;
-    }
-
-    /**
-     * Menyimpan bahan bersama yang dipakai sebuah booking: menautkan ke siklus yang sedang terbuka (satu per bahan di toko booking). Bahan yang tidak
-     * dicentang dilepas dari siklus terbuka; tautan ke siklus lama yang sudah ditutup tidak disentuh. Bahan tanpa siklus terbuka (belum pernah diambil)
-     * tidak bisa dicentang.
-     *
-     * @param  list<int>  $materialIds
-     * @return list<string> pesan untuk bahan yang tidak bisa dicentang
-     */
-    public function mark(Booking $booking, array $materialIds, ?User $by = null): array
-    {
-        $problems = [];
-
-        DB::transaction(function () use ($booking, $materialIds, $by, &$problems) {
-            $materials = RawMaterial::where('is_shared_pack', true)->get(['id', 'name']);
-
-            foreach ($materials as $material) {
-                $cycle = SharedMaterialCycle::where('store_id', $booking->store_id)->where('raw_material_id', $material->id)->whereNull('closed_at')->lockForUpdate()->first();
-                $wanted = in_array($material->id, $materialIds, true);
-
-                if (! $cycle) {
-                    if ($wanted) {
-                        $problems[] = "{$material->name}: belum ada kemasan yang diambil di toko ini.";
-                    }
-
-                    continue;
-                }
-
-                $query = DB::table('shared_material_cycle_bookings')->where('shared_material_cycle_id', $cycle->id)->where('booking_id', $booking->id);
-
-                if ($wanted && ! (clone $query)->exists()) {
-                    DB::table('shared_material_cycle_bookings')->insert(['shared_material_cycle_id' => $cycle->id, 'booking_id' => $booking->id, 'marked_by' => $by?->id, 'created_at' => now(), 'updated_at' => now()]);
-                } elseif (! $wanted) {
-                    $query->delete();
-                }
-            }
-        });
-
-        return $problems;
     }
 
     /**

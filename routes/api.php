@@ -428,8 +428,6 @@ Route::prefix('staff')->group(function () {
         Route::get('/spks/{id}/failure-options', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'options']);
         Route::post('/spks/{id}/failures', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'store'])->middleware('throttle:20,1');
         // Bahan pakai bersama (kemasan tidak dibagi) yang dipakai sebuah pekerjaan, dicentang di SPK (2026-11-30).
-        Route::get('/spks/{id}/shared-materials', [\App\Http\Controllers\Api\Staff\SpkSharedMaterialController::class, 'show']);
-        Route::put('/spks/{id}/shared-materials', [\App\Http\Controllers\Api\Staff\SpkSharedMaterialController::class, 'update'])->middleware('throttle:30,1');
         // Produk per Bagian (daftar panel Part) diisi dari SPK (2026-11-28).
         Route::get('/spks/{id}/film-parts', [StaffSpkController::class, 'filmParts']);
         Route::put('/spks/{id}/film-products', [StaffSpkController::class, 'updateFilmProducts']);
@@ -593,6 +591,12 @@ Route::prefix('staff')->group(function () {
         Route::get('/stock-opnames/{id}', [\App\Http\Controllers\Api\Staff\StockOpnameController::class, 'show']);
         Route::get('/stock-scan', [\App\Http\Controllers\Api\Staff\StockScanController::class, 'lookup'])
             ->middleware('throttle:60,1');
+        // Kemasan bernomor Bahan Pakai Bersama (label QR PK-xxxxxx): lihat, ambil, kembalikan, tandai habis.
+        Route::get('/stock-packs', [\App\Http\Controllers\Api\Staff\RawMaterialPackController::class, 'index']);
+        Route::get('/stock-packs/{code}', [\App\Http\Controllers\Api\Staff\RawMaterialPackController::class, 'show'])->middleware('throttle:60,1');
+        Route::post('/stock-packs/{code}/take', [\App\Http\Controllers\Api\Staff\RawMaterialPackController::class, 'take'])->middleware('throttle:30,1');
+        Route::post('/stock-packs/{code}/return', [\App\Http\Controllers\Api\Staff\RawMaterialPackController::class, 'returnPack'])->middleware('throttle:30,1');
+        Route::post('/stock-packs/{code}/finish', [\App\Http\Controllers\Api\Staff\RawMaterialPackController::class, 'finish'])->middleware('throttle:30,1');
         Route::get('/materials', [StaffRawMaterialController::class, 'index']);
         Route::get('/material-movements', [StaffRawMaterialController::class, 'history']);
         Route::get('/materials/{id}', [StaffRawMaterialController::class, 'show']);
@@ -636,6 +640,10 @@ Route::prefix('staff')->group(function () {
         // Memo barang berpersetujuan (2026-11-17): kotak masuk penyetuju/gudang dan langkah-langkah alurnya. Sebelum /memos/{id}.
         Route::get('/memos/pickup-staff', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'pickupStaff']);
         Route::get('/memos/inbox', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'inbox']);
+        // Booking yang dilayani kemasan bahan pakai bersama diatur dari memo (bukan dicentang di SPK).
+        Route::get('/memos/{id}/shared-cycles', [\App\Http\Controllers\Api\Staff\MemoSharedCycleController::class, 'show']);
+        Route::get('/memos/{id}/shared-cycles/booking-options', [\App\Http\Controllers\Api\Staff\MemoSharedCycleController::class, 'options']);
+        Route::put('/memos/{id}/shared-cycles/{cycleId}/bookings', [\App\Http\Controllers\Api\Staff\MemoSharedCycleController::class, 'update'])->middleware('throttle:30,1');
         Route::get('/memos/{id}/request', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'showRequest']);
         foreach (['resubmit', 'approve', 'reject', 'complete', 'close', 'serahkan'] as $step) {
             Route::post("/memos/{id}/{$step}", [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, $step])->middleware('throttle:30,1');

@@ -226,6 +226,12 @@ class RawMaterial extends Model
         return [$value, $unpriced];
     }
 
+    /** Kemasan bernomor (label QR) khusus Bahan Pakai Bersama. */
+    public function packs(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(RawMaterialPack::class);
+    }
+
     public function batches(): HasMany
     {
         return $this->hasMany(RawMaterialBatch::class)->orderBy('received_date')->orderBy('id');
@@ -387,7 +393,7 @@ class RawMaterial extends Model
                         'created_by' => $userId,
                     ]);
 
-                $material->batches()->create([
+                $receivedBatch = $material->batches()->create([
                     'stock_batch_id' => $stockBatch->id,
                     'quantity' => $quantity,
                     // Opsional per batch — supaya valuasi stok bisa dihitung
@@ -400,6 +406,11 @@ class RawMaterial extends Model
                     'expiry_date' => $expiryDate,
                     'created_by' => $userId,
                 ]);
+
+                // Bahan pakai bersama yang diterima (bukan retur memo atau penyesuaian opname): tiap kemasan dibuatkan nomor untuk label QR.
+                if ($material->is_shared_pack && $sourceType === null) {
+                    app(\App\Services\RawMaterialPackService::class)->createForReceipt($material, $quantity, $receivedBatch->id, $storeId, $userId, $receivedDate);
+                }
 
                 // "Harga terakhir" di material ikut diperbarui kalau admin
                 // isi harga baru saat Catat Stok — dipakai sebagai default
@@ -431,6 +442,11 @@ class RawMaterial extends Model
                 'user_id' => $userId,
                 'store_id' => $storeId,
             ]);
+
+            // Bahan pakai bersama: jumlah kemasan bernomor di gudang disamakan dengan stok (kecuali gerakan memo, yang ditangani per kemasan).
+            if ($material->is_shared_pack && $sourceType !== 'memo') {
+                app(\App\Services\RawMaterialPackService::class)->reconcile($material, $userId);
+            }
 
             $this->setRawAttributes($material->getAttributes());
 
@@ -614,6 +630,11 @@ class RawMaterial extends Model
                 'user_id' => $userId,
                 'store_id' => $storeId,
             ]);
+
+            // Opname atau barang terbuang pada bahan pakai bersama: kemasan bernomor di gudang disamakan dengan stok barunya.
+            if ($material->is_shared_pack) {
+                app(\App\Services\RawMaterialPackService::class)->reconcile($material, $userId);
+            }
 
             $this->setRawAttributes($material->getAttributes());
 

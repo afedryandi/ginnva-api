@@ -72,4 +72,19 @@ class StockScanCode
 
         return response()->streamDownload(fn () => print($pdf->output()), 'Label-' . str_replace(' ', '-', $title) . '-' . now()->format('Ymd-His') . '.pdf');
     }
+
+    /** PDF label QR per kemasan bernomor (Bahan Pakai Bersama): QR memuat kode kemasan (PK-000123). */
+    public static function packLabelsPdf(Collection $packs)
+    {
+        $rows = $packs->map(fn (\App\Models\RawMaterialPack $pack) => [
+            'name' => $pack->material?->name ?? 'Bahan',
+            'meta' => 'Kemasan · diterima ' . ($pack->received_date?->translatedFormat('d M Y') ?? '-'),
+            'code' => $pack->code,
+            'qr' => QrCodeService::generateDataUri($pack->code, 260),
+        ]);
+
+        $pdf = Pdf::loadView('pdf.stock_qr_batch', ['items' => $rows, 'title' => 'Label Kemasan'])->setPaper('a4', 'portrait');
+
+        return response()->streamDownload(fn () => print($pdf->output()), 'Label-Kemasan-' . now()->format('Ymd-His') . '.pdf');
+    }
 }

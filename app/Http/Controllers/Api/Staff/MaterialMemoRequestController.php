@@ -34,6 +34,8 @@ class MaterialMemoRequestController extends Controller
             'can_hand_over' => $memo->request_status === MaterialMemo::REQ_APPROVED && $this->service->canHandOver($user, $memo),
             // Memo alur admin: gudang cukup menekan Serahkan (isi tidak bisa diubah); kalau tidak sesuai, dikembalikan ke admin dengan alasan.
             'uses_request_lines' => $memo->requestLines->isNotEmpty(),
+            // Kode kemasan bernomor bahan pakai bersama: yang akan diserahkan (menunggu Serahkan) atau yang dibawa memo ini (sudah diserahkan).
+            'shared_packs' => $this->sharedPacks($memo),
             'can_serahkan' => $memo->request_status === MaterialMemo::REQ_APPROVED && $memo->requestLines->isNotEmpty() && $this->service->canHandOver($user, $memo),
             // Pengembalian bahan tetap boleh dicatat setelah memo terkunci (Sudah diserahkan), selama booking-nya belum Selesai.
             'can_record_return' => $memo->request_status !== MaterialMemo::REQ_REJECTED
@@ -41,6 +43,34 @@ class MaterialMemoRequestController extends Controller
             'can_request_more' => in_array($memo->request_status, [MaterialMemo::REQ_REJECTED, MaterialMemo::REQ_FULFILLED], true)
                 && ((int) $memo->created_by === (int) $user->id || $user->isFullAccess()),
         ];
+    }
+
+    /** @return list<array{item_id: int, name: string, suggested: bool, codes: list<string>}> */
+    private function sharedPacks(MaterialMemo $memo): array
+    {
+        $packService = app(\App\Services\RawMaterialPackService::class);
+        $rows = [];
+
+        if ($memo->request_status === MaterialMemo::REQ_APPROVED) {
+            foreach ($memo->requestLines->where('item_type', 'raw_material') as $line) {
+                $material = \App\Models\RawMaterial::find($line->item_id);
+                $codes = $material ? $packService->suggestForMemo($material, (float) $line->qty, $memo->store_id) : [];
+
+                if ($codes !== []) {
+                    $rows[] = ['item_id' => (int) $line->item_id, 'name' => $material->name, 'suggested' => true, 'codes' => $codes];
+                }
+            }
+
+            return $rows;
+        }
+
+        $packs = \App\Models\RawMaterialPack::with('material:id,name')->where('material_memo_id', $memo->id)->orderBy('id')->get()->groupBy('raw_material_id');
+
+        foreach ($packs as $materialId => $group) {
+            $rows[] = ['item_id' => (int) $materialId, 'name' => (string) $group->first()->material?->name, 'suggested' => false, 'codes' => $group->pluck('code')->all()];
+        }
+
+        return $rows;
     }
 
     private function fail(InvalidArgumentException $e): JsonResponse
