@@ -147,12 +147,12 @@ class SpkController extends Controller
     /** Layanan yang boleh ditambahkan dari SPK saat pelanggan menambah pekerjaan di toko (PPF tidak ikut: butuh pilihan Eksterior/Interior dan cakupan). */
     private const ADDABLE_SERVICES = ['kaca_film', 'detailing', 'premium_wash'];
 
-    /** Menambah layanan menyangkut harga dan jadwal, jadi hanya akses penuh, store manager, dan leader installer. */
+    /** Menambah layanan menyangkut harga dan jadwal, jadi hanya akses penuh dan store manager. */
     private function mayAddServices(Request $request): bool
     {
         $user = $request->user('api');
 
-        return $user->isFullAccess() || $user->hasAnyRole(['store_manager', 'installer_leader']);
+        return $user->isFullAccess() || $user->isStoreManager();
     }
 
     /** @return array{current: list<array<string, string>>, addable: list<array<string, string>>, can_add: bool}|null */
@@ -195,7 +195,7 @@ class SpkController extends Controller
         }
 
         if (! $this->mayAddServices($request)) {
-            return response()->json(['success' => false, 'message' => 'Menambah layanan hanya untuk store manager, leader installer, atau akses penuh.'], 403);
+            return response()->json(['success' => false, 'message' => 'Menambah layanan hanya untuk store manager atau akses penuh.'], 403);
         }
 
         $validator = Validator::make($request->all(), [
@@ -302,7 +302,7 @@ class SpkController extends Controller
             'confirmed' => $booking->duration_set_at !== null,
             'start_date' => $booking->preferred_date?->toDateString(),
             'end_date' => $booking->end_date?->toDateString(),
-            'can_change' => in_array($booking->status, ['pending', 'confirmed'], true) && ! $booking->isLightOnly(),
+            'can_change' => in_array($booking->status, ['pending', 'confirmed'], true) && ! $booking->isLightOnly() && ! request()->user('api')?->isBookingSpkReadOnly(),
             'min' => 1,
             'max' => BookingDurationService::MAX_DAYS,
         ];
@@ -743,10 +743,10 @@ class SpkController extends Controller
 
         return response()->json(['success' => true, 'data' => [
             'applicable' => $parts !== [],
-            'editable' => $booking->status === 'confirmed',
+            'editable' => $booking->status === 'confirmed' && ! $request->user('api')?->isBookingSpkReadOnly(),
             'scope' => $scope,
             // Booking dari aplikasi pelanggan tidak punya cakupan PPF: staf menetapkannya di sini (Full Body atau Part).
-            'can_set_scope' => $this->canSetPpfScope($booking),
+            'can_set_scope' => $this->canSetPpfScope($booking) && ! $request->user('api')?->isBookingSpkReadOnly(),
             'parts' => $parts,
             'products' => (object) $products->all(),
             'rows' => $booking->filmProducts->map(fn ($p) => ['position' => $p->position, 'film_product_id' => $p->film_product_id])->values(),

@@ -66,11 +66,12 @@ class InstallerLeaderChatTest extends TestCase
         $this->actingAs($leader, 'api')->getJson("/api/staff/bookings/{$booking->id}/messages")->assertSuccessful();
 
         $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/messages", ['type' => 'text', 'body' => 'Mobil sudah masuk bay.'])->assertStatus(201);
-        $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/messages", ['type' => 'stage', 'stage' => 'ppf_detailing'])->assertStatus(201);
-        $this->assertSame('ppf_detailing', $booking->fresh()->current_stage);
+        // Update Tahap ditutup untuk leader sejak 2026-12-21 (hanya melihat); chat teks tetap boleh.
+        $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/messages", ['type' => 'stage', 'stage' => 'ppf_detailing'])->assertStatus(403)->assertJsonPath('code', 'read_only_role');
+        $this->assertNotSame('ppf_detailing', $booking->fresh()->current_stage);
 
         $senders = $this->actingAs($leader, 'api')->getJson("/api/staff/bookings/{$booking->id}/messages")->json('data.messages.*.sender_name');
-        $this->assertSame(['Leader Installer', 'Leader Installer'], $senders);
+        $this->assertSame(['Leader Installer'], $senders);
     }
 
     public function test_the_customer_sees_the_leader_label_not_a_personal_name(): void

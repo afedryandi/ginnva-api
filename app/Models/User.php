@@ -771,9 +771,25 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
         return $this->isFullAccess() || $this->hasRole('spv_finance');
     }
 
+    /**
+     * Installer dan leader installer hanya melihat booking dan SPK (keputusan pemilik 2026-12-21). Yang boleh mengisi: store manager, akses
+     * penuh, admin, dan siapa pun yang menu Booking atau SPK-nya dicentang eksplisit di Hak Akses (installer/leader yang diberi akses tetap
+     * boleh).
+     */
+    public function isBookingSpkReadOnly(): bool
+    {
+        return $this->hasAnyRole(['installer', 'installer_leader'])
+            && ! $this->isFullAccess()
+            && ! $this->isStoreManager()
+            && ! $this->hasExplicitMenuAccess(\App\Filament\Resources\BookingResource::class)
+            && ! $this->hasExplicitMenuAccess(\App\Filament\Resources\SpkResource::class);
+    }
+
     public function canCreateSpk(): bool
     {
-        return $this->isFullAccess() || $this->hasAnyRole(['store_manager', 'installer_leader', 'installer', 'admin']);
+        return $this->isFullAccess()
+            || $this->hasAnyRole(['store_manager', 'admin'])
+            || ($this->hasAnyRole(['installer', 'installer_leader']) && ! $this->isBookingSpkReadOnly());
     }
 
     /** Admin Tab kantor yang menu Memo-nya dicentang otomatis boleh membuat dan mengubah memo, tanpa centang Hak Akses Detail. */

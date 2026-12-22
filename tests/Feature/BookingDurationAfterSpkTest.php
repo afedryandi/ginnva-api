@@ -15,7 +15,7 @@ use Tests\TestCase;
 
 /**
  * Lama pengerjaan PPF/Kaca Film baru diketahui setelah SPK (kondisi kendaraan diperiksa), jadi angka saat booking hanya perkiraan awal
- * (PPF 4 hari). Siapa pun yang memegang SPK, termasuk installer, boleh mengubahnya dari SPK; pelanggan diberi tahu.
+ * (PPF 4 hari). Hanya store manager dan akses penuh yang boleh mengubahnya dari SPK (installer hanya melihat, 2026-12-21); pelanggan diberi tahu.
  */
 class BookingDurationAfterSpkTest extends TestCase
 {
@@ -76,7 +76,7 @@ class BookingDurationAfterSpkTest extends TestCase
         $this->assertSame(4, (int) $this->booking()->duration_days);
     }
 
-    public function test_an_installer_on_the_booking_sets_the_duration_from_the_spk_and_the_customer_is_told(): void
+    public function test_the_store_manager_sets_the_duration_from_the_spk_and_the_customer_is_told(): void
     {
         $booking = $this->booking();
         $installer = $this->staff('installer');
@@ -86,9 +86,9 @@ class BookingDurationAfterSpkTest extends TestCase
         $this->actingAs($installer, 'api')->getJson("/api/staff/spks/{$spk->id}")
             ->assertOk()
             ->assertJsonPath('duration.days', 4)
-            ->assertJsonPath('duration.can_change', true);
+            ->assertJsonPath('duration.can_change', false);
 
-        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 6, 'reason' => 'Cat kusam, perlu perbaikan dulu'])
+        $this->actingAs($this->staff('store_manager'), 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 6, 'reason' => 'Cat kusam, perlu perbaikan dulu'])
             ->assertOk()
             ->assertJsonPath('duration.days', 6);
 
@@ -100,12 +100,12 @@ class BookingDurationAfterSpkTest extends TestCase
         $this->assertStringContainsString('Cat kusam', $note->body);
     }
 
-    public function test_an_installer_not_on_the_booking_cannot_touch_it(): void
+    public function test_an_installer_cannot_change_the_duration(): void
     {
         $booking = $this->booking();
         $spk = $this->spkFor($booking);
 
-        $this->actingAs($this->staff('installer'), 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 6])->assertNotFound();
+        $this->actingAs($this->staff('installer'), 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 6])->assertStatus(403);
         $this->assertSame(4, (int) $booking->fresh()->duration_days);
     }
 
@@ -174,7 +174,7 @@ class BookingDurationAfterSpkTest extends TestCase
         $this->assertNull($booking->fresh()->duration_set_at);
         $this->assertSame(0, CustomerNotification::where('customer_id', $this->customer->id)->where('title', 'Lama Pengerjaan Ditetapkan')->count());
 
-        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 4])
+        $this->actingAs($this->staff('store_manager'), 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 4])
             ->assertOk()
             ->assertJsonPath('duration.confirmed', true)
             ->assertJsonPath('message', 'Lama pengerjaan ditetapkan. Pelanggan diberi tahu.');
@@ -184,7 +184,7 @@ class BookingDurationAfterSpkTest extends TestCase
         $this->assertStringContainsString('4 hari kerja', $note->body);
 
         // Perubahan sesudahnya memakai judul "Berubah".
-        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 5])->assertOk();
+        $this->actingAs($this->staff('store_manager'), 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 5])->assertOk();
         $this->assertSame(1, CustomerNotification::where('customer_id', $this->customer->id)->where('title', 'Lama Pengerjaan Berubah')->count());
     }
 
@@ -200,7 +200,7 @@ class BookingDurationAfterSpkTest extends TestCase
         $this->assertArrayNotHasKey('end_date', $hidden);
         $this->assertArrayNotHasKey('paused_dates', $hidden);
 
-        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 4])->assertOk();
+        $this->actingAs($this->staff('store_manager'), 'api')->putJson("/api/staff/spks/{$spk->id}/duration", ['duration_days' => 4])->assertOk();
 
         $shown = $this->actingAs($this->customer, 'customer')->getJson('/api/customer/bookings')->assertOk()->json('data.0');
         $this->assertSame(4, $shown['duration_days']);

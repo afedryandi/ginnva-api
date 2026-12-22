@@ -148,8 +148,8 @@ class QualityCheckTest extends TestCase
         $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/qc", ['results' => $this->answers($booking)])->assertStatus(403);
         $this->assertFalse($this->actingAs($leader, 'api')->getJson("/api/staff/bookings/{$booking->id}/qc")->json('data.can_inspect'));
 
-        // Leader lain (bukan pengerja) boleh.
-        $other = $this->user('installer_leader', 'Leader Lain');
+        // Store manager lain (bukan pengerja) boleh; leader hanya melihat sejak 2026-12-21.
+        $other = $this->user('store_manager', 'Manager Lain');
         $this->actingAs($other, 'api')->postJson("/api/staff/bookings/{$booking->id}/qc", ['results' => $this->answers($booking)])->assertCreated();
     }
 

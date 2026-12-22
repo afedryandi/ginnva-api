@@ -17,7 +17,7 @@ use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
- * Perpanjangan pengerjaan yang melewati hari penuh (keputusan pemilik 2026-11-28): installer mengusulkan, store manager menyetujui, hari penuh dilewati
+ * Perpanjangan pengerjaan yang melewati hari penuh (keputusan pemilik 2026-11-28): staf toko non-installer mengusulkan (installer hanya melihat sejak 2026-12-21), store manager menyetujui, hari penuh dilewati
  * (pekerjaan menunggu, hari itu tidak memakai kapasitas booking ini), tanpa batas hari. Store manager dan akses penuh yang memperpanjang langsung berlaku.
  *
  * Toko uji berkapasitas 1 dan buka setiap hari. Booking B mulai Senin 4 Jan 2027 selama 2 hari (Senin dan Selasa); booking A mengisi Rabu 6 Jan.
@@ -31,21 +31,20 @@ class BookingDurationExtensionTest extends TestCase
     private Store $store;
     private Booking $target;
     private Spk $spk;
-    private User $installer;
+    private User $proposer;
 
     protected function setUp(): void
     {
         parent::setUp();
 
         Http::fake();
-        foreach (['installer', 'store_manager'] as $role) {
+        foreach (['admin', 'store_manager'] as $role) {
             Role::findOrCreate($role, 'web');
         }
         $this->store = Store::create(['city' => 'Jakarta', 'address' => 'Jl. Test 1', 'name' => 'Toko A', 'is_active' => true, 'install_capacity_per_day' => 1]);
-        $this->installer = $this->user('installer');
+        $this->proposer = $this->user('admin');
         $this->target = $this->booking(self::MONDAY, 2);
-        $this->target->installers()->attach($this->installer->id);
-        $this->spk = Spk::create(['spk_number' => 'SPK-1', 'booking_id' => $this->target->id, 'store_id' => $this->store->id, 'customer_name' => 'Budi', 'created_by' => $this->installer->id]);
+        $this->spk = Spk::create(['spk_number' => 'SPK-1', 'booking_id' => $this->target->id, 'store_id' => $this->store->id, 'customer_name' => 'Budi', 'created_by' => $this->proposer->id]);
         $this->booking(Carbon::parse(self::MONDAY)->addDays(2)->toDateString(), 1); // booking A mengisi Rabu
     }
 
@@ -79,7 +78,7 @@ class BookingDurationExtensionTest extends TestCase
 
     private function propose(int $days, ?User $by = null)
     {
-        return $this->actingAs($by ?? $this->installer, 'api')->putJson("/api/staff/spks/{$this->spk->id}/duration", ['duration_days' => $days, 'reason' => 'Kondisi cat butuh perbaikan dulu']);
+        return $this->actingAs($by ?? $this->proposer, 'api')->putJson("/api/staff/spks/{$this->spk->id}/duration", ['duration_days' => $days, 'reason' => 'Kondisi cat butuh perbaikan dulu']);
     }
 
     public function test_an_extension_over_a_full_day_becomes_a_proposal_that_changes_nothing_until_approved(): void
@@ -126,12 +125,12 @@ class BookingDurationExtensionTest extends TestCase
         BookingDurationExtension::whereKey($extension->id)->update(['requested_by' => $leaderOwn->id]);
 
         $this->actingAs($leaderOwn, 'api')->postJson("/api/staff/duration-extensions/{$extension->id}/approve")->assertStatus(422);
-        $this->actingAs($this->installer, 'api')->postJson("/api/staff/duration-extensions/{$extension->id}/approve")->assertStatus(404);
+        $this->actingAs($this->proposer, 'api')->postJson("/api/staff/duration-extensions/{$extension->id}/approve")->assertStatus(403);
         $this->actingAs($this->user('store_manager', $otherStore), 'api')->postJson("/api/staff/duration-extensions/{$extension->id}/approve")->assertStatus(404);
         $this->assertSame('menunggu', $extension->fresh()->status);
     }
 
-    public function test_the_manager_can_reject_with_a_reason_and_the_installer_can_cancel_a_waiting_proposal(): void
+    public function test_the_manager_can_reject_with_a_reason(): void
     {
         $this->propose(4)->assertStatus(202);
         $extension = BookingDurationExtension::firstOrFail();
@@ -140,11 +139,6 @@ class BookingDurationExtensionTest extends TestCase
         $this->actingAs($manager, 'api')->postJson("/api/staff/duration-extensions/{$extension->id}/reject", ['reason' => ''])->assertStatus(422);
         $this->actingAs($manager, 'api')->postJson("/api/staff/duration-extensions/{$extension->id}/reject", ['reason' => 'Jadwal toko padat'])->assertOk();
         $this->assertSame('ditolak', $extension->fresh()->status);
-
-        $this->propose(5)->assertStatus(202);
-        $second = BookingDurationExtension::where('status', 'menunggu')->firstOrFail();
-        $this->actingAs($this->installer, 'api')->postJson("/api/staff/duration-extensions/{$second->id}/cancel")->assertOk();
-        $this->assertSame('dibatalkan', $second->fresh()->status);
     }
 
     public function test_only_one_proposal_can_wait_per_booking(): void
@@ -209,6 +203,6 @@ class BookingDurationExtensionTest extends TestCase
         $this->target->forceFill(['product_ppf' => false, 'product_detailing' => true])->saveQuietly();
 
         $this->expectException(RuntimeException::class);
-        app(BookingDurationExtensionService::class)->extend($this->target->fresh(), 4, $this->installer);
+        app(BookingDurationExtensionService::class)->extend($this->target->fresh(), 4, $this->proposer);
     }
 }

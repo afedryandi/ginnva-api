@@ -268,7 +268,7 @@ class SpkApiFlowTest extends TestCase
         $this->assertFalse($ids->contains($otherSpk->id));
     }
 
-    public function test_installer_only_sees_and_edits_spk_of_assigned_booking(): void
+    public function test_installer_only_sees_spk_of_assigned_booking_and_cannot_edit(): void
     {
         $installer = $this->staff('installer');
         $mine = $this->booking();
@@ -289,26 +289,26 @@ class SpkApiFlowTest extends TestCase
             ->assertJsonPath('data.booking.installers.0.id', $installer->id);
 
         $this->actingAs($installer, 'api')->getJson("/api/staff/spks/{$notMineSpk->id}")->assertStatus(404);
-        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$notMineSpk->id}/damage-marks", ['damage_marks' => []])->assertStatus(404);
-        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$mineSpk->id}", ['customer_name' => 'Budi Baru'])->assertSuccessful();
+        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$notMineSpk->id}/damage-marks", ['damage_marks' => []])->assertStatus(403);
+        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/{$mineSpk->id}", ['customer_name' => 'Budi Baru'])->assertStatus(403)->assertJsonPath('code', 'read_only_role');
 
-        // Installer boleh membuat SPK baru (2026-11-17), tetapi tidak untuk booking yang bukan miliknya...
+        // Installer hanya melihat SPK (2026-12-21); membuat SPK baru juga ditolak.
         $another = $this->booking();
         $this->actingAs($installer, 'api')->postJson('/api/staff/spks', $this->payload($another))->assertStatus(403);
     }
 
-    public function test_any_installer_can_create_an_spk_for_an_assigned_booking(): void
+    public function test_an_installer_cannot_create_an_spk_even_for_an_assigned_booking(): void
     {
         $installer = $this->staff('installer');
         $booking = $this->booking();
         $booking->installers()->attach($installer->id);
 
-        $this->actingAs($installer, 'api')->postJson('/api/staff/spks', $this->payload($booking))->assertStatus(201);
+        $this->actingAs($installer, 'api')->postJson('/api/staff/spks', $this->payload($booking))->assertStatus(403)->assertJsonPath('code', 'read_only_role');
 
-        $this->assertSame(1, \App\Models\Spk::where('booking_id', $booking->id)->count());
+        $this->assertSame(0, \App\Models\Spk::where('booking_id', $booking->id)->count());
     }
 
-    public function test_only_installers_leaders_and_their_superiors_can_create_an_spk(): void
+    public function test_only_the_store_manager_and_full_access_can_create_an_spk(): void
     {
         \Spatie\Permission\Models\Role::findOrCreate('kasir', 'web');
         \Spatie\Permission\Models\Role::findOrCreate('installer_leader', 'web');
@@ -318,8 +318,12 @@ class SpkApiFlowTest extends TestCase
         $this->actingAs($this->staff('kasir'), 'api')->postJson('/api/staff/spks', $this->payload($booking))->assertStatus(403);
         $this->assertSame(0, \App\Models\Spk::where('booking_id', $booking->id)->count());
 
-        // Leader installer, store manager, dan direksi/super admin boleh (satu SPK per booking).
-        foreach (['installer_leader', 'store_manager', 'super_admin'] as $role) {
+        // Leader installer hanya melihat (2026-12-21); store manager dan direksi/super admin boleh (satu SPK per booking).
+        $leaderBooking = $this->booking();
+        $this->actingAs($this->staff('installer_leader'), 'api')->postJson('/api/staff/spks', $this->payload($leaderBooking))->assertStatus(403);
+        $this->assertSame(0, \App\Models\Spk::where('booking_id', $leaderBooking->id)->count());
+
+        foreach (['store_manager', 'super_admin'] as $role) {
             $b = $this->booking();
             $this->actingAs($this->staff($role), 'api')->postJson('/api/staff/spks', $this->payload($b))->assertStatus(201);
         }
@@ -335,7 +339,7 @@ class SpkApiFlowTest extends TestCase
 
     public function test_an_spk_can_be_created_manually_without_a_booking(): void
     {
-        $installer = $this->staff('installer');
+        $installer = $this->staff('store_manager');
 
         $id = $this->actingAs($installer, 'api')
             ->postJson('/api/staff/spks', $this->manualPayload(['customer_name' => 'Pelanggan Walk-in']))
@@ -350,7 +354,7 @@ class SpkApiFlowTest extends TestCase
 
     public function test_a_manual_spk_is_visible_to_its_creator_and_to_the_assigned_installers_only(): void
     {
-        $creator = $this->staff('installer');
+        $creator = $this->staff('store_manager');
         $assigned = $this->staff('installer');
         $outsider = $this->staff('installer');
 

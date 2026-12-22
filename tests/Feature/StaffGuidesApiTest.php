@@ -85,7 +85,7 @@ class StaffGuidesApiTest extends TestCase
         }
 
         $installer = $this->user('installer');
-        $this->assertTrue($installer->canCreateSpk(), 'Panduan menyebut installer yang ditugaskan boleh membuat SPK baru.');
+        $this->assertFalse($installer->canCreateSpk(), 'Panduan menyebut installer hanya melihat SPK (2026-12-21).');
 
         $customer = \App\Models\Customer::create(['name' => 'Budi', 'phone_number' => '0812' . random_int(1000000, 9999999)]);
         $booking = \App\Models\Booking::create([
@@ -102,6 +102,7 @@ class StaffGuidesApiTest extends TestCase
         $this->actingAs($installer, 'api')->postJson("/api/staff/bookings/{$booking->id}/handover", [])->assertStatus(403);
         $this->actingAs($installer, 'api')->postJson("/api/staff/bookings/{$booking->id}/intake-photos", [])->assertStatus(403);
         $this->actingAs($installer, 'api')->postJson("/api/staff/bookings/{$booking->id}/messages", ['message' => 'tes'])->assertStatus(403);
+        $this->actingAs($installer, 'api')->putJson("/api/staff/spks/1", [])->assertStatus(403)->assertJsonPath('code', 'read_only_role');
     }
 
     public function test_the_leader_guide_is_only_for_leaders_and_full_access(): void
@@ -139,19 +140,23 @@ class StaffGuidesApiTest extends TestCase
         $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/no-show", [])->assertStatus(403);
         $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/stage-correction", ['stage' => 'qc', 'reason' => 'tes'])->assertStatus(403);
 
-        // Yang panduan sebut bisa dilakukan leader: tidak ditolak karena hak akses (boleh gagal validasi).
+        // Leader hanya melihat (2026-12-21): semua yang mengubah booking dan SPK ditolak dengan kode read_only_role.
         foreach ([
-            ['post', "/api/staff/bookings/{$booking->id}/messages", ['type' => 'text', 'body' => 'Unit sudah diterima']],
-            ['post', "/api/staff/bookings/{$booking->id}/handover", []],
-            ['post', "/api/staff/bookings/{$booking->id}/intake-photos", []],
-            ['put', "/api/staff/bookings/{$booking->id}/installers", ['installer_user_ids' => []]],
-            ['get', "/api/staff/bookings/{$booking->id}/qc", []],
-        ] as [$method, $url, $payload]) {
-            $status = $this->actingAs($leader, 'api')->json($method, $url, $payload)->status();
-            $this->assertNotSame(403, $status, "Leader seharusnya tidak ditolak di {$method} {$url} (panduan menyebut ini tugas leader).");
+            ['post', "/api/staff/bookings/{$booking->id}/handover"],
+            ['post', "/api/staff/bookings/{$booking->id}/intake-photos"],
+            ['put', "/api/staff/bookings/{$booking->id}/installers"],
+            ['post', "/api/staff/bookings/{$booking->id}/qc"],
+            ['put', "/api/staff/bookings/{$booking->id}/reschedule"],
+            ['post', '/api/staff/spks'],
+        ] as [$method, $url]) {
+            $this->actingAs($leader, 'api')->json($method, $url, [])->assertStatus(403)->assertJsonPath('code', 'read_only_role');
         }
 
-        $this->assertTrue($leader->canCreateSpk(), 'Panduan menyebut leader membuat SPK.');
+        // Chat booking tidak ditutup oleh aturan baca-saja.
+        $chat = $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/messages", ['type' => 'text', 'body' => 'Unit sudah diterima']);
+        $this->assertNotSame('read_only_role', $chat->json('code'));
+
+        $this->assertFalse($leader->canCreateSpk(), 'Panduan menyebut leader hanya melihat SPK.');
     }
 
     public function test_the_store_manager_guide_is_only_for_store_managers_and_full_access(): void

@@ -275,7 +275,7 @@ Route::prefix('staff')->group(function () {
     Route::post('/auth/forgot-password', [StaffAuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
     Route::post('/auth/reset-password', [StaffAuthController::class, 'resetPassword'])->middleware('throttle:10,1');
 
-    Route::middleware(['auth:api', 'account.active'])->group(function () {
+    Route::middleware(['auth:api', 'account.active', 'installer.readonly'])->group(function () {
         Route::get('/auth/me', [StaffAuthController::class, 'me']);
         Route::post('/auth/logout', [StaffAuthController::class, 'logout']);
         // Gap ditutup 2026-09-26 (audit fitur User) -- staff SEBELUMNYA

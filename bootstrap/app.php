@@ -46,6 +46,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'feature' => \App\Http\Middleware\RequireFeature::class,
             // Tolak token akun nonaktif / sesi yang dicabut -- lihat App\Http\Middleware\EnsureActiveAccount.
             'account.active' => \App\Http\Middleware\EnsureActiveAccount::class,
+            'installer.readonly' => \App\Http\Middleware\EnsureInstallerReadOnly::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

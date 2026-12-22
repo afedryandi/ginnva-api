@@ -292,7 +292,9 @@ class AuthController extends Controller
             'can_decide_booking_requests' => $user->isFullAccess() || $user->isStoreManager(),
             // Hapus memo utuh hanya akses penuh (sama dengan gate server di MaterialMemoController::destroy()).
             'can_delete_memo' => $user->isFullAccess(),
-            // Membuat SPK baru hanya leader installer dan atasannya (sama dengan gate server di SpkController::store()).
+            // Installer dan leader installer hanya melihat booking dan SPK (2026-12-21); app menyembunyikan semua tombol ubah. Server menolak lewat EnsureInstallerReadOnly.
+            'booking_spk_read_only' => $user->isBookingSpkReadOnly(),
+            // Membuat SPK baru hanya store manager, admin Tab kantor, dan akses penuh (sama dengan gate server di SpkController::store()).
             'can_create_spk'       => $user->canCreateSpk(),
             // Tombol Buat Booking (walk-in atau WhatsApp): staf toko dengan menu Booking; installer dan partner tidak.
             'can_create_booking'   => $user->canAccessStaffArea() && $user->hasBookingMenu() && ! $user->hasRole('partner') && $user->primaryRoleName() !== 'installer',

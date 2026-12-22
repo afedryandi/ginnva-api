@@ -108,8 +108,9 @@ class BookingInstallerChatTest extends TestCase
 
         $this->actingAs($allowed, 'api')->getJson("/api/staff/bookings/{$booking->id}/messages")->assertOk();
         $this->actingAs($allowed, 'api')->postJson("/api/staff/bookings/{$booking->id}/messages", ['type' => 'text', 'body' => 'Sedang dipasang'])->assertCreated();
-        $this->actingAs($allowed, 'api')->postJson("/api/staff/bookings/{$booking->id}/messages", ['type' => 'stage', 'stage' => 'ppf_washing'])->assertCreated();
-        $this->assertSame('ppf_washing', $booking->fresh()->current_stage);
+        // Update Tahap ditutup untuk installer dan leader sejak 2026-12-21 (hanya melihat); chat teks tetap boleh.
+        $this->actingAs($allowed, 'api')->postJson("/api/staff/bookings/{$booking->id}/messages", ['type' => 'stage', 'stage' => 'ppf_washing'])->assertStatus(403)->assertJsonPath('code', 'read_only_role');
+        $this->assertNotSame('ppf_washing', $booking->fresh()->current_stage);
 
         // Installer lain di booking yang sama, tanpa izin, tetap ditolak.
         $this->actingAs($other, 'api')->getJson("/api/staff/bookings/{$booking->id}/messages")->assertStatus(403);
