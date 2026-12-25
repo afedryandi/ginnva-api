@@ -76,6 +76,12 @@ class MaterialMemoResource extends Resource
 
     // Memo terkunci begitu booking-nya Selesai (lihat MaterialMemo::isLocked()): Ubah, tambah/ubah/hapus barang, dan catat pengembalian tidak
     // tersedia sampai akses penuh membuka kunci (tombol Buka Kunci di halaman Lihat). Semua aksi barang membaca canEdit() ini.
+    /** Tautan ke data ini: halaman edit kalau boleh mengubah, selain itu halaman lihat (supaya tidak 403). */
+    public static function openUrl($record): string
+    {
+        return static::getUrl(static::canEdit($record) ? 'edit' : 'view', ['record' => $record]);
+    }
+
     public static function canEdit($record): bool
     {
         if (config('features.booking_required_for_spk_memo') && ! (auth()->user()?->isFullAccess() ?? false)) {
@@ -273,10 +279,10 @@ class MaterialMemoResource extends Resource
                             })
                             ->searchable()
                             ->required(),
-                        Forms\Components\TextInput::make('qty')->label('Jumlah')->numeric()->minValue(0.001)->required()->helperText(function (\Filament\Forms\Get $get) {
+                        Forms\Components\TextInput::make('qty')->label('Jumlah')->numeric()->minValue(0.001)->required()->live(onBlur: true)->helperText(function (\Filament\Forms\Get $get) {
                             $m = $get('item_type') === 'raw_material' && filled($get('item_id')) ? \App\Models\RawMaterial::find($get('item_id')) : null;
 
-                            return $m && (float) $m->withdrawal_multiple > 0 ? "Isi dalam {$m->unit}, kelipatan " . rtrim(rtrim(number_format((float) $m->withdrawal_multiple, 2, ',', '.'), '0'), ',') . " (1 botol). Mis. 3 botol = " . rtrim(rtrim(number_format((float) $m->withdrawal_multiple * 3, 2, ',', '.'), '0'), ',') . '.' : null;
+                            return $m?->amountHelp($get('qty'));
                         }),
                         Forms\Components\TextInput::make('note')->label('Catatan')->maxLength(255),
                     ])
@@ -304,6 +310,7 @@ class MaterialMemoResource extends Resource
         return $table
             // Jumlah baris bahan/barang habis pakai yang belum dicatat pengembaliannya, satu subquery untuk seluruh halaman.
             ->modifyQueryUsing(fn ($query) => $query->withCount(['items as unreturned_count' => fn ($items) => $items
+                ->where('is_non_stock', false)
                 ->whereIn('item_type', ['raw_material', 'consumable_item'])
                 ->whereNull('qty_returned')]))
             ->columns([

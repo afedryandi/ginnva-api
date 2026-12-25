@@ -43,7 +43,7 @@ class ViewBooking extends ViewRecord
                 ->icon('heroicon-o-clipboard-document-check')
                 ->color('gray')
                 ->visible(fn () => $this->record->spk !== null)
-                ->url(fn () => $this->record->spk ? SpkResource::getUrl('edit', ['record' => $this->record->spk]) : null),
+                ->url(fn () => $this->record->spk ? SpkResource::openUrl($this->record->spk) : null),
 
             Actions\Action::make('cetakBooking')
                 ->label('Cetak Booking')

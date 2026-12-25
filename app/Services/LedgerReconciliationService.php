@@ -134,7 +134,7 @@ class LedgerReconciliationService
 
     private function rawMaterialValue(): float
     {
-        return (float) RawMaterial::query()->with('batches')->get()->sum(fn (RawMaterial $m) => $m->stockValue());
+        return (float) RawMaterial::query()->stocked()->with('batches')->get()->sum(fn (RawMaterial $m) => $m->stockValue());
     }
 
     private function filmRollValue(): float

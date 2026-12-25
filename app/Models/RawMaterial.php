@@ -15,6 +15,39 @@ class RawMaterial extends Model
     use LogsActivity;
     use Acknowledgeable;
 
+    /** Nama kemasan bahan berkelipatan; kosong berarti botol. */
+    public function packageLabel(): string
+    {
+        return filled($this->package_label) ? trim((string) $this->package_label) : 'botol';
+    }
+
+    /** Keterangan di bawah isian jumlah memo untuk bahan berkelipatan: jumlah kemasan, isi murni, dan campuran air. Null kalau tidak berkelipatan. */
+    public function amountHelp(float|int|string|null $qty): ?string
+    {
+        $size = (float) $this->withdrawal_multiple;
+
+        if ($size <= 0) {
+            return null;
+        }
+
+        $number = fn (float $n) => \App\Support\LineReplacementLog::number($n);
+        $amounts = function (float $bottles) use ($size, $number): string {
+            $pure = $number($bottles * $size) . ' ' . $this->unit;
+
+            return (float) $this->diluted_volume > 0
+                ? "{$pure} murni · " . $number($bottles * (float) $this->diluted_volume) . " {$this->unit} campuran air"
+                : $pure;
+        };
+
+        if ((float) $qty <= 0) {
+            return "Isi dalam {$this->unit}, kelipatan " . $number($size) . ' (1 ' . $this->packageLabel() . ' = ' . $amounts(1) . ').';
+        }
+
+        $bottles = (float) $qty / $size;
+
+        return '= ' . $number($bottles) . ' ' . $this->packageLabel() . ' · ' . $amounts($bottles);
+    }
+
     protected $fillable = [
         'name',
         'code',
@@ -32,6 +65,8 @@ class RawMaterial extends Model
         'reorder_point',
         'withdrawal_multiple',
         'diluted_volume',
+        'package_label',
+        'is_non_stock',
         // Bahan pakai bersama (kemasan tidak dibagi, mis. tabung 400 ml): dicatat per siklus kemasan, tidak dinilai per booking.
         'is_shared_pack',
         'adjustment_note_threshold',
@@ -48,6 +83,7 @@ class RawMaterial extends Model
         'reorder_point' => 'decimal:2',
         'withdrawal_multiple' => 'decimal:2',
         'diluted_volume' => 'decimal:2',
+        'is_non_stock' => 'boolean',
         'is_shared_pack' => 'boolean',
         'adjustment_note_threshold' => 'decimal:2',
         'unit_cost'     => 'decimal:2',
@@ -119,6 +155,33 @@ class RawMaterial extends Model
      * membuat bahan yang sebenarnya mengendap tampak "baru bergerak". Bahan tanpa riwayat dihitung sejak tanggal dibuat.
      */
     /** Bahan yang masih dipakai: bahan nonaktif tidak muncul di pemilih dan peringatan (stok dan riwayatnya tetap ada). */
+    protected static function booted(): void
+    {
+        static::saving(function (self $material) {
+            // Saklar Non Stok hanya untuk bahan tanpa stok dan tanpa riwayat: stok lama tidak boleh menggantung tanpa dipantau.
+            if (! $material->is_non_stock || ! ($material->isDirty('is_non_stock') || $material->isDirty('current_stock') || $material->isDirty('is_shared_pack'))) {
+                return;
+            }
+
+            if ($material->is_shared_pack || abs((float) $material->current_stock) > 0.001 || ($material->exists && $material->movements()->exists())) {
+                throw new \InvalidArgumentException("{$material->name} tidak bisa dijadikan Non Stok: sudah punya stok atau riwayat, atau Bahan Pakai Bersama.");
+            }
+        });
+    }
+
+    /** Bahan yang stoknya dipantau (bukan Non Stok). */
+    public function scopeStocked($query)
+    {
+        return $query->where('raw_materials.is_non_stock', false);
+    }
+
+    private function assertStocked(): void
+    {
+        if ($this->is_non_stock) {
+            throw new \InvalidArgumentException("{$this->name} adalah bahan Non Stok, stoknya tidak dicatat.");
+        }
+    }
+
     public function scopeActive($query)
     {
         return $query->where('raw_materials.is_active', true);
@@ -149,7 +212,7 @@ class RawMaterial extends Model
 
     public function isDeadStock(): bool
     {
-        if ((float) $this->current_stock <= 0) {
+        if ($this->is_non_stock || (float) $this->current_stock <= 0) {
             return false;
         }
 
@@ -239,7 +302,7 @@ class RawMaterial extends Model
 
     public function isLowStock(): bool
     {
-        return $this->reorder_point !== null && $this->current_stock <= $this->reorder_point;
+        return ! $this->is_non_stock && $this->reorder_point !== null && $this->current_stock <= $this->reorder_point;
     }
 
     /**
@@ -371,6 +434,7 @@ class RawMaterial extends Model
 
         return DB::transaction(function () use ($type, $quantity, $userId, $note, $receivedDate, $expiryDate, $unitCost, $storeId, $sourceType, $sourceId, $supplierId, $invoiceNumber, $stockBatchId) {
             $material = self::where('id', $this->id)->lockForUpdate()->firstOrFail();
+            $material->assertStocked();
 
             // Catat Stok Keluar manual (bukan memo, stok terbuang, atau opname) harus kelipatan.
             if ($type === 'out' && $sourceType === null) {
@@ -591,6 +655,7 @@ class RawMaterial extends Model
     {
         return DB::transaction(function () use ($actualQuantity, $userId, $note, $storeId, $sourceType, $expiredFirst) {
             $material = self::where('id', $this->id)->lockForUpdate()->firstOrFail();
+            $material->assertStocked();
             $rawDelta = $actualQuantity - (float) $material->current_stock;
 
             // Selisih < 0.01 dianggap sama. Dicek SEBELUM dibulatkan: round(0.005, 2)
@@ -761,7 +826,7 @@ class RawMaterial extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['name', 'code', 'category', 'is_active', 'received_date', 'unit', 'purchase_unit', 'purchase_conversion_factor', 'current_stock', 'reorder_point', 'adjustment_note_threshold', 'unit_cost', 'expiry_date', 'notes'])
+            ->logOnly(['name', 'code', 'category', 'is_active', 'is_non_stock', 'received_date', 'unit', 'purchase_unit', 'purchase_conversion_factor', 'current_stock', 'reorder_point', 'package_label', 'adjustment_note_threshold', 'unit_cost', 'expiry_date', 'notes'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs()
             ->useLogName('raw_material')

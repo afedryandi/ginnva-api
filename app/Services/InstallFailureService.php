@@ -13,24 +13,20 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Alur gagal pasang PPF/WF (Fase 2c rombakan alur, 2026-11-28). Installer mengajukan; leader installer memverifikasi; store manager menyetujui
- * (boleh mengganti penanggung jawab); direksi diberi tahu. Pengajuan tidak memuat meter: meter dicatat saat pengambilan lewat Catat Pemakaian roll
+ * Alur gagal pasang PPF/WF (Fase 2c rombakan alur, 2026-11-28; direvisi 2026-12-22). Admin (atau store manager / akses penuh) menginput atas nama installer
+ * penanggung jawab; tanpa verifikasi leader, langsung ke store manager yang menyetujui (boleh mengganti penanggung jawab); direksi diberi tahu. Pengajuan tidak memuat meter: meter dicatat saat pengambilan lewat Catat Pemakaian roll
  * yang ditautkan ke pengajuan (markFulfilled). Setiap perpindahan status dikunci (lockForUpdate di dalam transaksi) dan divalidasi dari data terkunci.
  */
 class InstallFailureService
 {
-    /** Pengaju atas nama sendiri: installer yang memegang SPK; leader, store manager, dan akses penuh boleh atas nama installer lain. */
+    /** Pengaju (2026-12-22): admin, store manager toko itu, dan akses penuh. Installer dan leader installer tidak lagi mengajukan sendiri. */
     public function canSubmitFor(User $user, Spk $spk): bool
     {
         if ($user->isFullAccess()) {
             return true;
         }
 
-        if ($user->hasAnyRole(['store_manager', 'installer_leader'])) {
-            return (int) $user->store_id === (int) $spk->store_id;
-        }
-
-        return $user->hasRole('installer') && $spk->isAccessibleToInstaller($user);
+        return $user->hasAnyRole(['store_manager', 'admin']) && (int) $user->store_id === (int) $spk->store_id;
     }
 
     /** Bagian yang boleh diajukan untuk sebuah booking: aturan aktif yang jenis produknya dipesan di booking. */
@@ -46,7 +42,7 @@ class InstallFailureService
      *
      * @throws RuntimeException pesan siap tampil.
      */
-    public function submit(User $by, Spk $spk, array $data, UploadedFile $photo): InstallFailureRequest
+    public function submit(User $by, Spk $spk, array $data, ?UploadedFile $photo = null): InstallFailureRequest
     {
         if (! $this->canSubmitFor($by, $spk)) {
             throw new RuntimeException('Akun ini tidak boleh mengajukan gagal pasang untuk SPK ini.');
@@ -68,15 +64,12 @@ class InstallFailureService
             throw new RuntimeException('Penyebab tidak dikenal.');
         }
 
-        $responsibleId = $by->id;
-
-        if (! empty($data['responsible_user_id']) && (int) $data['responsible_user_id'] !== (int) $by->id) {
-            if (! $by->isFullAccess() && ! $by->hasAnyRole(['store_manager', 'installer_leader'])) {
-                throw new RuntimeException('Hanya leader installer atau atasannya yang boleh memilih penanggung jawab lain.');
-            }
-
-            $responsibleId = $this->validResponsible((int) $data['responsible_user_id'], (int) $spk->store_id);
+        // Penanggung jawab = installer yang memasang; pengaju (admin/store manager) wajib memilihnya.
+        if (empty($data['responsible_user_id'])) {
+            throw new RuntimeException('Pilih installer penanggung jawab.');
         }
+
+        $responsibleId = $this->validResponsible((int) $data['responsible_user_id'], (int) $spk->store_id);
 
         $status = $rule->requires_approval ? InstallFailureRequest::STATUS_DIAJUKAN : InstallFailureRequest::STATUS_DISETUJUI;
 
@@ -97,7 +90,8 @@ class InstallFailureService
                     throw new RuntimeException('Sudah ada pengajuan gagal pasang "' . $rule->part . '" untuk booking ini yang masih diproses atau belum diambil. Selesaikan atau batalkan itu dulu.');
                 }
 
-                $path = SensitiveFiles::store($photo, 'install-failure-photos');
+                // Foto bukti wajib (2026-12-24); diperiksa di controller.
+                $path = $photo ? SensitiveFiles::store($photo, 'install-failure-photos') : null;
 
                 return InstallFailureRequest::create([
                     'booking_id' => $booking->id,
@@ -125,35 +119,15 @@ class InstallFailureService
         return $request;
     }
 
-    /** Leader installer memverifikasi pengajuan toko yang sama; tidak boleh memverifikasi pengajuan sendiri. */
-    public function verify(InstallFailureRequest $request, User $by): InstallFailureRequest
-    {
-        return DB::transaction(function () use ($request, $by) {
-            $locked = $this->lock($request);
-
-            if ($locked->status !== InstallFailureRequest::STATUS_DIAJUKAN) {
-                throw new RuntimeException('Pengajuan ini tidak menunggu verifikasi.');
-            }
-
-            if (! $this->canVerify($by, $locked)) {
-                throw new RuntimeException('Hanya leader installer toko ini yang boleh memverifikasi, dan bukan untuk pengajuan sendiri.');
-            }
-
-            $locked->update(['status' => InstallFailureRequest::STATUS_DIVERIFIKASI, 'verified_by' => $by->id, 'verified_at' => now()]);
-            $this->notifyNext($locked);
-
-            return $locked;
-        });
-    }
-
     /** Store manager (atau akses penuh) menyetujui; boleh mengganti penanggung jawab. Direksi diberi tahu. */
     public function approve(InstallFailureRequest $request, User $by, ?int $responsibleUserId = null): InstallFailureRequest
     {
         return DB::transaction(function () use ($request, $by, $responsibleUserId) {
             $locked = $this->lock($request);
 
-            if ($locked->status !== InstallFailureRequest::STATUS_DIVERIFIKASI) {
-                throw new RuntimeException('Pengajuan ini belum diverifikasi leader installer atau sudah diputuskan.');
+            // DIVERIFIKASI hanya ada pada pengajuan lama (sebelum verifikasi leader dihapus, 2026-12-22); tetap bisa disetujui.
+            if (! in_array($locked->status, [InstallFailureRequest::STATUS_DIAJUKAN, InstallFailureRequest::STATUS_DIVERIFIKASI], true)) {
+                throw new RuntimeException('Pengajuan ini sudah diputuskan.');
             }
 
             if (! $this->canApprove($by, $locked)) {
@@ -173,14 +147,13 @@ class InstallFailureService
         });
     }
 
-    /** Leader menolak saat verifikasi, store manager saat persetujuan; alasan wajib. */
+    /** Store manager (atau akses penuh) menolak; alasan wajib. */
     public function reject(InstallFailureRequest $request, User $by, string $reason): InstallFailureRequest
     {
         return DB::transaction(function () use ($request, $by, $reason) {
             $locked = $this->lock($request);
 
-            $allowed = ($locked->status === InstallFailureRequest::STATUS_DIAJUKAN && $this->canVerify($by, $locked))
-                || ($locked->status === InstallFailureRequest::STATUS_DIVERIFIKASI && $this->canApprove($by, $locked));
+            $allowed = in_array($locked->status, [InstallFailureRequest::STATUS_DIAJUKAN, InstallFailureRequest::STATUS_DIVERIFIKASI], true) && $this->canApprove($by, $locked);
 
             if (! $allowed) {
                 throw new RuntimeException('Pengajuan ini tidak bisa ditolak sekarang.');
@@ -240,15 +213,6 @@ class InstallFailureService
         return $locked;
     }
 
-    public function canVerify(User $by, InstallFailureRequest $request): bool
-    {
-        if ((int) $request->requested_by === (int) $by->id || (int) $request->responsible_user_id === (int) $by->id) {
-            return false;
-        }
-
-        return $by->hasRole('installer_leader') && (int) $by->store_id === (int) $request->store_id;
-    }
-
     public function canApprove(User $by, InstallFailureRequest $request): bool
     {
         if ((int) $request->requested_by === (int) $by->id) {
@@ -281,11 +245,8 @@ class InstallFailureService
             $label = "{$request->part} (booking #{$request->booking_id})";
 
             if ($request->status === InstallFailureRequest::STATUS_DIAJUKAN) {
-                $ids = User::where('is_active', true)->where('store_id', $request->store_id)->role('installer_leader')->pluck('id');
-                app(StaffNotifier::class)->toUsers($ids, 'Gagal pasang menunggu verifikasi', "Pengajuan {$label}", ['type' => 'install_failure', 'id' => $request->id]);
-            } elseif ($request->status === InstallFailureRequest::STATUS_DIVERIFIKASI) {
                 $ids = User::where('is_active', true)->where('store_id', $request->store_id)->role('store_manager')->pluck('id');
-                app(StaffNotifier::class)->toUsers($ids, 'Gagal pasang menunggu persetujuan', "Pengajuan {$label} sudah diverifikasi leader installer", ['type' => 'install_failure', 'id' => $request->id]);
+                app(StaffNotifier::class)->toUsers($ids, 'Gagal pasang menunggu persetujuan', "Pengajuan {$label} diinput {$request->requester?->name}", ['type' => 'install_failure', 'id' => $request->id]);
             } elseif ($request->status === InstallFailureRequest::STATUS_DISETUJUI) {
                 // Bahan diambil petugas gudang toko itu (menu PPF/WF atau Barang); penanggung jawab hanya diberi tahu pengajuannya disetujui.
                 $warehouse = User::where('is_active', true)->where('store_id', $request->store_id)->get()

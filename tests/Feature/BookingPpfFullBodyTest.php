@@ -78,8 +78,8 @@ class BookingPpfFullBodyTest extends TestCase
     {
         $R = \App\Filament\Resources\BookingResource::class;
 
-        // Full Body dan Interior: hanya "Full Body" (untuk menambah lebih dari satu varian), tanpa panel satu per satu.
-        $this->assertSame([Booking::PPF_ALL], array_keys($R::partOptions(['ppf'], Booking::PPF_SCOPE_FULL_BODY, true, false)['PPF']));
+        // Full Body: "Full Body" ditambah panel, untuk panel yang produknya beda (2026-12-23).
+        $this->assertCount(1 + count(Booking::PPF_PARTS), $R::partOptions(['ppf'], Booking::PPF_SCOPE_FULL_BODY, true, false)['PPF']);
         // Interior saja: tanpa panel eksterior, tetapi ada bagian "Interior" untuk varian produk interior.
         $this->assertSame([Booking::PPF_ALL, Booking::PPF_INTERIOR_PART], array_keys($R::partOptions(['ppf'], Booking::PPF_SCOPE_PARTIAL, false, true)['PPF']));
         // Eksterior dan Interior bersamaan: panel (untuk Part) ditambah bagian Interior.

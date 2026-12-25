@@ -270,7 +270,7 @@ class PricelistController extends Controller
 
             $keep = $active->items()->orderBy('id')->get()
                 ->reject(fn ($i) => $i->service_type === 'kaca_film')
-                ->map(fn ($i) => $i->only(['film_product_id', 'service_type', 'name', 'quantity', 'unit', 'price', 'discount_percent', 'note']))
+                ->map(fn ($i) => $i->only(['film_product_id', 'service_type', 'name', 'quantity', 'unit', 'price', 'discount_type', 'discount_percent', 'discount_amount', 'note']))
                 ->all();
 
             return $service->update($active, array_merge(['vehicle_name' => $active->vehicle_name ?: $vehicleName], $discountData), array_merge($items, $keep));

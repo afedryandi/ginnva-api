@@ -114,7 +114,7 @@ class StockOpnameService
     private function findItem(string $type, int $id, bool $lock = false): RawMaterial|ConsumableItem|null
     {
         $query = match ($type) {
-            'raw_material' => RawMaterial::query(),
+            'raw_material' => RawMaterial::query()->stocked(),
             'consumable_item' => ConsumableItem::query(),
             default => throw new RuntimeException("Jenis item tidak dikenal: {$type}"),
         };

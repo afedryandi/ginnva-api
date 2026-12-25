@@ -583,6 +583,10 @@ class BookingController extends Controller
                 return response()->json(['success' => false, 'message' => 'Satu bagian hanya boleh punya satu produk.', 'errors' => ['film_products' => ['Bagian dobel.']]], 422);
             }
 
+            if (\App\Filament\Resources\BookingResource::fullBodyRowMissing($scope, $filmRows->pluck('position'))) {
+                return response()->json(['success' => false, 'message' => \App\Filament\Resources\BookingResource::FULL_BODY_ROW_REQUIRED, 'errors' => ['film_products' => ['Baris Full Body belum diisi.']]], 422);
+            }
+
             $products = \App\Models\FilmProduct::whereIn('id', $filmRows->pluck('film_product_id'))->where('is_active', true)->get()->keyBy('id');
 
             foreach ($filmRows as $row) {

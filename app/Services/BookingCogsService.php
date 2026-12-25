@@ -109,6 +109,10 @@ class BookingCogsService
                     continue;
                 }
 
+                if (! $item->countsForCost()) {
+                    continue;
+                }
+
                 $effectiveQty = (float) ($item->qty_used ?? $item->qty_taken ?? 0);
                 if ($effectiveQty <= 0) {
                     continue;

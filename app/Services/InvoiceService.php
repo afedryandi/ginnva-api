@@ -55,6 +55,7 @@ class InvoiceService
                 ]));
 
                 foreach ($items as $item) {
+                    $item = $this->normalizeDiscount($item);
                     $lineTotal = $this->lineTotal($item);
                     $invoice->items()->create(array_merge($item, ['total' => $lineTotal]));
                 }
@@ -104,7 +105,8 @@ class InvoiceService
             $invoice->items()->delete();
 
             foreach ($items as $item) {
-                $lineTotal = $this->lineTotal($item);
+                $item = $this->normalizeDiscount($item);
+                    $lineTotal = $this->lineTotal($item);
                 $invoice->items()->create(array_merge($item, ['total' => $lineTotal]));
             }
 
@@ -131,7 +133,9 @@ class InvoiceService
     private static function describeItem(array $item): string
     {
         return ($item['name'] ?? '-') . ': ' . \App\Support\LineReplacementLog::number($item['quantity'] ?? 0) . ' ' . ($item['unit'] ?? '') . ' x ' . \App\Support\LineReplacementLog::money($item['price'] ?? 0)
-            . ((float) ($item['discount_percent'] ?? 0) > 0 ? ' - diskon ' . \App\Support\LineReplacementLog::number($item['discount_percent']) . '%' : '')
+            . (($item['discount_type'] ?? 'percent') === 'rp'
+                ? ((float) ($item['discount_amount'] ?? 0) > 0 ? ' - diskon ' . \App\Support\LineReplacementLog::money($item['discount_amount']) : '')
+                : ((float) ($item['discount_percent'] ?? 0) > 0 ? ' - diskon ' . \App\Support\LineReplacementLog::number($item['discount_percent']) . '%' : ''))
             . ' = ' . \App\Support\LineReplacementLog::money($item['total'] ?? 0);
     }
 
@@ -405,10 +409,19 @@ class InvoiceService
 
     private function lineTotal(array $item): float
     {
-        $gross = (float) $item['quantity'] * (float) $item['price'];
-        $discountPercent = (float) ($item['discount_percent'] ?? 0);
+        return round((float) $item['quantity'] * (float) $item['price'] - \App\Models\InvoiceItem::discountRupiah($item), 2);
+    }
 
-        return round($gross - ($gross * $discountPercent / 100), 2);
+    /** Hanya satu jenis diskon yang tersimpan per baris. */
+    private function normalizeDiscount(array $item): array
+    {
+        $rp = ($item['discount_type'] ?? 'percent') === 'rp';
+
+        return array_merge($item, [
+            'discount_type' => $rp ? 'rp' : 'percent',
+            'discount_percent' => $rp ? 0 : (float) ($item['discount_percent'] ?? 0),
+            'discount_amount' => $rp ? \App\Models\InvoiceItem::discountRupiah($item) : 0,
+        ]);
     }
 
     private function recalculateTotals(Invoice $invoice): void

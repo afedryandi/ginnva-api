@@ -63,7 +63,7 @@ class VehicleGlassAreaTest extends TestCase
     private function fakeSheet(array $rows): void
     {
         $mock = Mockery::mock(GoogleSheetsService::class);
-        $mock->shouldReceive('getValues')->with('Data Ukuran!A2:F2000')->andReturn($rows);
+        $mock->shouldReceive('getValues')->with(Mockery::anyOf('Data Ukuran!A2:F2000', 'Data Ukuran!A2:J2000'))->andReturn($rows);
         $this->app->instance(GoogleSheetsService::class, $mock);
     }
 
@@ -173,7 +173,8 @@ class VehicleGlassAreaTest extends TestCase
         // Sheet berisi baris bermasalah (mis. "Kia", "BMW") yang tidak diimpor; bandingkan hanya yang valid.
         $this->assertEqualsCanonicalizing(['Honda', 'Mazda', 'Toyota'], array_values(array_unique(array_map(fn ($b) => ucfirst(strtolower($b)), $dbService->getBrands()))));
         $this->assertSame(['Brio'], $dbService->getModels('honda'));
-        $this->assertEquals($fromSheet['sqm'], $dbService->getCarSqm('Toyota', 'Avanza'));
+        // Ukuran potong (kolom G-J) hanya ada di sheet; yang harus sama adalah luasnya.
+        $this->assertEquals(array_filter($fromSheet['sqm'], fn ($k) => str_starts_with($k, 'sqm'), ARRAY_FILTER_USE_KEY), $dbService->getCarSqm('Toyota', 'Avanza'));
         $this->assertSame(['sqmDepan' => 1.0, 'sqmSamping' => 1.8, 'sqmBelakang' => 0.8, 'sqmSunroof' => 0.0], $dbService->getCarSqm('toyota', ' AVANZA '));
         $this->assertNull($dbService->getCarSqm('Honda', 'Tidak Ada'));
     }

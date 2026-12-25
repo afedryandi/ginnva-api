@@ -105,16 +105,19 @@ class InstallerReadOnlyTest extends TestCase
         }
     }
 
-    public function test_installer_tetap_boleh_melihat_chat_dan_laporan_gagal_pasang(): void
+    public function test_installer_tetap_boleh_melihat_dan_chat_tetapi_tidak_lagi_mengajukan_gagal_pasang(): void
     {
         $installer = $this->user('installer');
 
         $this->actingAs($installer, 'api')->getJson('/api/staff/spks')->assertOk();
 
-        foreach ([['POST', '/api/staff/bookings/1/messages'], ['POST', '/api/staff/spks/1/failures']] as [$method, $uri]) {
+        foreach ([['POST', '/api/staff/bookings/1/messages']] as [$method, $uri]) {
             $response = $this->actingAs($installer, 'api')->json($method, $uri, []);
 
             $this->assertNotSame('read_only_role', $response->json('code'), "{$method} {$uri} tidak boleh diblokir");
         }
+
+        // Gagal pasang diinput admin; installer tidak lagi mengajukan sendiri.
+        $this->actingAs($installer, 'api')->postJson('/api/staff/spks/1/failures', [])->assertStatus(403)->assertJsonPath('code', 'read_only_role');
     }
 }

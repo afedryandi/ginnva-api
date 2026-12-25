@@ -110,7 +110,7 @@ class PersediaanRingkasanReport extends Page
 
     public function getResult(): array
     {
-        $materials = RawMaterial::query()->with('batches')->orderBy('name')->get()
+        $materials = RawMaterial::query()->stocked()->with('batches')->orderBy('name')->get()
             ->map(fn (RawMaterial $m) => [
                 'id' => $m->id,
                 'source' => 'raw_material',

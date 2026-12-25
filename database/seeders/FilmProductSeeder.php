@@ -37,7 +37,7 @@ class FilmProductSeeder extends Seeder
         FilmProduct::updateOrCreate(
             ['sku' => 'WF-A70'],
             [
-                'name'         => 'Ginnva Signature',
+                'name'         => 'Ailux A70',
                 'product_type' => 'window_film',
                 'base_price'   => 400000,
                 'is_active'    => true,
@@ -49,7 +49,7 @@ class FilmProductSeeder extends Seeder
         FilmProduct::updateOrCreate(
             ['sku' => 'WF-H70'],
             [
-                'name'         => 'Ginnva Platinum',
+                'name'         => 'H-Series H70',
                 'product_type' => 'window_film',
                 'base_price'   => 350000,
                 'is_active'    => true,

@@ -240,6 +240,7 @@ class StockTurnoverReport extends Page implements HasForms
         $onlyLow = (bool) ($this->data['only_low'] ?? false);
 
         $materials = $type === 'consumable' ? collect() : RawMaterial::query()
+            ->stocked()
             ->with(['movements' => fn ($q) => $q->where('created_at', '>=', $from)])
             ->orderBy('name')
             ->get()

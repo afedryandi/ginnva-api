@@ -130,7 +130,7 @@ class BookingCompletionChecklistTest extends TestCase
         $this->assertSame('completed', $booking->fresh()->status);
     }
 
-    public function test_the_checklist_endpoint_lists_each_item_and_when_the_exception_is_allowed(): void
+    public function test_the_checklist_endpoint_lists_each_item(): void
     {
         $booking = $this->booking();
         $this->spk($booking);
@@ -140,46 +140,15 @@ class BookingCompletionChecklistTest extends TestCase
 
         $this->assertTrue($data['applies']);
         $this->assertSame(['spk' => true, 'memo' => true, 'invoice' => false], collect($data['items'])->pluck('done', 'key')->all());
-        $this->assertTrue($data['can_record_handover_without_invoice'], 'Hanya invoice yang menahan.');
-
-        $other = $this->booking();
-        $this->assertFalse($this->actingAs($manager, 'api')->getJson("/api/staff/bookings/{$other->id}/completion-checklist")->json('data.can_record_handover_without_invoice'), 'SPK belum keluar juga menahan.');
+        $this->assertArrayNotHasKey('can_record_handover_without_invoice', $data);
     }
 
-    public function test_the_store_manager_records_the_handover_with_a_reason_and_the_booking_waits_for_the_invoice(): void
+    public function test_the_handover_without_invoice_route_is_gone(): void
     {
         $booking = $this->booking();
         $this->spk($booking);
-        $manager = $this->user('store_manager');
-        $url = "/api/staff/bookings/{$booking->id}/handover-without-invoice";
 
-        $this->actingAs($manager, 'api')->postJson($url, ['reason' => ''])->assertStatus(422);
-        $this->actingAs($manager, 'api')->postJson($url, ['reason' => 'Pelanggan harus segera pergi, spv finance belum ada'])->assertOk()->assertJsonPath('data.awaiting_invoice', true);
-
-        $fresh = $booking->fresh();
-        $this->assertNotNull($fresh->awaiting_invoice_at);
-        $this->assertSame($manager->id, (int) $fresh->awaiting_invoice_by);
-        $this->assertStringContainsString('Menunggu invoice', (string) $fresh->completionBlocker(), 'Selesai tetap tertahan.');
-
-        $this->actingAs($manager, 'api')->postJson($url, ['reason' => 'Dicatat dua kali'])->assertStatus(422);
-
-        $this->issuedInvoice($fresh);
-        $this->assertNull($fresh->fresh()->completionBlocker(), 'Selesai terbuka setelah invoice terbit.');
-    }
-
-    public function test_only_the_store_manager_of_the_store_can_record_it_and_not_when_other_items_still_block(): void
-    {
-        $booking = $this->booking();
-        $this->spk($booking);
-        $otherStore = Store::create(['city' => 'Bandung', 'address' => 'Jl. B', 'name' => 'Toko B', 'is_active' => true]);
-        $url = "/api/staff/bookings/{$booking->id}/handover-without-invoice";
-
-        $this->actingAs($this->user('installer'), 'api')->postJson($url, ['reason' => 'Boleh saja kan?'])->assertStatus(403);
-        $this->actingAs($this->user('store_manager', $otherStore), 'api')->postJson($url, ['reason' => 'Toko lain'])->assertStatus(404);
-
-        // Sudah ada invoice: tidak perlu pengecualian.
-        $this->issuedInvoice($booking);
-        $this->actingAs($this->user('store_manager'), 'api')->postJson($url, ['reason' => 'Invoice sudah ada'])->assertStatus(422);
+        $this->actingAs($this->user('store_manager'), 'api')->postJson("/api/staff/bookings/{$booking->id}/handover-without-invoice", ['reason' => 'Pelanggan harus segera pergi'])->assertStatus(404);
         $this->assertNull($booking->fresh()->awaiting_invoice_at);
     }
 }

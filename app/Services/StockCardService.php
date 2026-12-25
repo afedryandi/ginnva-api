@@ -202,6 +202,7 @@ class StockCardService
             ->keyBy('item_id');
 
         return $itemClass::query()
+            ->when($itemClass === RawMaterial::class, fn ($q) => $q->stocked())
             ->when($search !== null && trim($search) !== '', fn (Builder $q) => $q->where(fn ($w) => $w->where('name', 'like', '%' . trim($search) . '%')->orWhere('code', 'like', '%' . trim($search) . '%')))
             ->when($category !== null && $category !== '', fn (Builder $q) => $q->where('category', $category))
             ->orderBy('name')

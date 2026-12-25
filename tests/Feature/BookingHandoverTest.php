@@ -48,7 +48,8 @@ class BookingHandoverTest extends TestCase
     {
         $readyAt = array_key_exists('ready_at', $overrides) ? $overrides['ready_at'] : now();
         $withPermit = ! array_key_exists('no_permit', $overrides);
-        unset($overrides['ready_at'], $overrides['no_permit']);
+        $withPaidInvoice = ! array_key_exists('no_invoice', $overrides);
+        unset($overrides['ready_at'], $overrides['no_permit'], $overrides['no_invoice']);
 
         $booking = Booking::create(array_merge([
             'booking_number' => 'BKG-HO-' . uniqid(),
@@ -69,7 +70,26 @@ class BookingHandoverTest extends TestCase
             $this->verifiedPermit($booking);
         }
 
+        // Bawaan: invoice sudah lunas, karena itu syarat mencatat serah terima.
+        if ($withPaidInvoice) {
+            $this->invoice($booking, true);
+        }
+
         return $booking->fresh();
+    }
+
+    private function invoice(Booking $booking, bool $paid): \App\Models\Invoice
+    {
+        $service = app(\App\Services\InvoiceService::class);
+        $invoice = $service->createDraftForBooking($booking);
+        $service->update($invoice, [], [['name' => 'PPF', 'service_type' => 'ppf', 'quantity' => 1, 'unit' => 'Unit', 'price' => 1000000, 'discount_percent' => 0]]);
+        $invoice = $service->issue($invoice->fresh());
+
+        if ($paid) {
+            $invoice->forceFill(['status' => 'paid', 'amount_paid' => $invoice->total])->saveQuietly();
+        }
+
+        return $invoice->fresh();
     }
 
     /** Surat izin keluar yang sudah diverifikasi penjaga (syarat serah terima). */
@@ -106,6 +126,24 @@ class BookingHandoverTest extends TestCase
         $this->verifiedPermit($booking);
         $this->actingAs($manager, 'api')->getJson("/api/staff/bookings/{$booking->id}/handover")->assertJsonPath('data.can_record', true);
         $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/handover", $payload)->assertCreated();
+    }
+
+    public function test_handover_needs_a_paid_invoice_after_the_permit(): void
+    {
+        $booking = $this->light(['no_invoice' => true]);
+        $manager = $this->user('store_manager');
+        $payload = ['care_instructions_given' => true, 'wet_signature_received' => false];
+        $url = "/api/staff/bookings/{$booking->id}/handover";
+
+        $this->actingAs($manager, 'api')->postJson($url, $payload)->assertStatus(422)->assertSee('invoice terbit dan lunas');
+
+        $invoice = $this->invoice($booking, false);
+        $this->actingAs($manager, 'api')->postJson($url, $payload)->assertStatus(422)->assertSee('belum lunas');
+        $this->actingAs($manager, 'api')->getJson($url)->assertJsonPath('data.can_record', false);
+        $this->assertNull($booking->fresh()->handover);
+
+        $invoice->forceFill(['status' => 'paid', 'amount_paid' => $invoice->total])->saveQuietly();
+        $this->actingAs($manager, 'api')->postJson($url, $payload)->assertCreated();
     }
 
     public function test_heavy_services_need_the_wet_signature(): void

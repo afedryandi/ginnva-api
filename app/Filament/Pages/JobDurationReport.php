@@ -178,10 +178,12 @@ class JobDurationReport extends Page implements HasForms
         ])->columns($isFullAccess ? 4 : 3)->statePath('data');
     }
 
-    /** Link drill-down ke halaman edit SPK (SpkResource tidak punya halaman 'view' terpisah). */
+    /** Link drill-down ke SPK. */
     public function spkUrl(int $spkId): string
     {
-        return \App\Filament\Resources\SpkResource::getUrl('edit', ['record' => $spkId]);
+        $spk = \App\Models\Spk::withoutGlobalScopes()->find($spkId);
+
+        return $spk ? \App\Filament\Resources\SpkResource::openUrl($spk) : \App\Filament\Resources\SpkResource::getUrl('index');
     }
 
     /**

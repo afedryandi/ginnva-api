@@ -103,6 +103,35 @@ class SpkFilmPartsTest extends TestCase
         $this->assertSame(['Atap'], $booking->fresh('filmProducts')->filmProducts->pluck('position')->all());
     }
 
+    public function test_full_body_takes_a_second_product_on_named_panels(): void
+    {
+        $booking = $this->partialPpfBooking(['ppf_scope' => Booking::PPF_SCOPE_FULL_BODY]);
+        $spk = $this->spkFor($booking);
+        $main = $this->ppfProduct('M8M');
+        $second = $this->ppfProduct('H10');
+        $url = "/api/staff/spks/{$spk->id}/film-products";
+
+        // Panel saja tanpa baris Full Body ditolak.
+        $this->actingAs($this->manager(), 'api')->putJson($url, ['film_products' => [
+            ['position' => 'Kap Mesin', 'film_product_id' => $second->id],
+        ]])->assertStatus(422)->assertJsonPath('message', BookingResource::FULL_BODY_ROW_REQUIRED);
+
+        // Urutan isi tidak penting: produk utama tetap dari baris Full Body.
+        $this->actingAs($this->manager(), 'api')->putJson($url, ['film_products' => [
+            ['position' => 'Kap Mesin', 'film_product_id' => $second->id],
+            ['position' => Booking::PPF_ALL, 'film_product_id' => $main->id],
+            ['position' => 'Bumper Depan', 'film_product_id' => $second->id],
+        ]])->assertOk();
+
+        $booking = $booking->fresh();
+        $this->assertSame($main->id, (int) $booking->film_product_id);
+
+        $ppf = array_values(array_filter(\App\Services\InvoiceBookingPrefill::items($booking), fn ($i) => $i['service_type'] === 'ppf'));
+        $this->assertCount(1, $ppf, 'Full Body tetap satu baris invoice.');
+        $this->assertSame($main->id, $ppf[0]['film_product_id']);
+        $this->assertSame('Produk M8M; Kap Mesin, Bumper Depan: Produk H10', $ppf[0]['note']);
+    }
+
     public function test_duplicate_panels_unknown_panels_and_wrong_products_are_rejected(): void
     {
         $booking = $this->partialPpfBooking();
@@ -121,13 +150,14 @@ class SpkFilmPartsTest extends TestCase
         $this->assertSame(0, $booking->fresh('filmProducts')->filmProducts->count());
     }
 
-    public function test_a_full_body_booking_has_no_single_panels_to_pick(): void
+    public function test_a_full_body_booking_also_offers_single_panels(): void
     {
         $spk = $this->spkFor($this->partialPpfBooking(['ppf_scope' => Booking::PPF_SCOPE_FULL_BODY]));
 
         $positions = collect($this->actingAs($this->manager(), 'api')->getJson("/api/staff/spks/{$spk->id}/film-parts")->json('data.parts'))->pluck('position')->all();
 
-        $this->assertNotContains('Kap Mesin', $positions);
+        $this->assertContains('Full Body', $positions);
+        $this->assertContains('Kap Mesin', $positions);
     }
 
     public function test_a_customer_booking_without_scope_lets_staff_pick_part_from_the_spk_and_then_lists_the_panels(): void

@@ -131,7 +131,7 @@
         <tbody>
             @foreach ($invoice->items as $item)
                 @php
-                    $discountRp = round((float) $item->price * (float) $item->quantity * (float) $item->discount_percent / 100, 2);
+                    $discountRp = $item->discountRupiahValue();
                 @endphp
                 <tr>
                     <td>{{ $loop->iteration }}</td>

@@ -655,6 +655,7 @@ class CustomerResource extends Resource
     {
         return [
             \App\Filament\Resources\CustomerResource\RelationManagers\BookingsRelationManager::class,
+            \App\Filament\Resources\CustomerResource\RelationManagers\VehiclesRelationManager::class,
             \App\Filament\Resources\CustomerResource\RelationManagers\WarrantiesRelationManager::class,
             \App\Filament\Resources\RelationManagers\ActivityHistoryRelationManager::class,
         ];

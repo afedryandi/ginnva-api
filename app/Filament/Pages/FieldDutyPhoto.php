@@ -38,7 +38,7 @@ class FieldDutyPhoto extends Page
         $user = auth()->user();
 
         return $user !== null
-            && $user->canAccessStaffArea()
+            && $user->canUsePanelAttendance()
             // Cukup hak "Absen Saya" (karyawan tanpa aplikasi tidak dicentang di menu Dinas Luar); menu Dinas Luar tetap boleh.
             && ($user->hasMenuAccess(FieldDutyRequestResource::class) || MyAttendance::canAccess());
     }

@@ -195,7 +195,8 @@ class MaterialMemoAdminFlowTest extends TestCase
 
     public function test_handing_over_is_all_or_nothing_when_one_item_is_short(): void
     {
-        $memo = $this->approved($this->lines(2, 9)); // lakban hanya 4
+        $memo = $this->approved($this->lines(2, 4));
+        \App\Models\RawMaterial::whereKey($this->tape->id)->update(['current_stock' => 3]); // terpakai setelah diajukan
 
         try {
             $this->service->handOverLines($memo, $this->warehouse);
@@ -207,7 +208,7 @@ class MaterialMemoAdminFlowTest extends TestCase
         $memo->refresh();
         $this->assertSame('approved', $memo->request_status);
         $this->assertSame(0, $memo->items()->count());
-        $this->assertEquals([10, 4], [(float) $this->slip->fresh()->current_stock, (float) $this->tape->fresh()->current_stock], 'Cairan slip tidak boleh ikut berkurang.');
+        $this->assertEquals([10, 3], [(float) $this->slip->fresh()->current_stock, (float) $this->tape->fresh()->current_stock], 'Cairan slip tidak boleh ikut berkurang.');
         $this->assertSame(2, $memo->requestLines()->whereNull('handed_over_at')->count());
     }
 

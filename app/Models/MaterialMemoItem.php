@@ -11,12 +11,19 @@ class MaterialMemoItem extends Model
 {
     use LogsActivity;
 
+    /** Baris Non Stok hanya catatan jumlah: tidak ikut biaya pekerjaan. */
+    public function countsForCost(): bool
+    {
+        return ! $this->is_non_stock;
+    }
+
     protected $fillable = [
         'material_memo_id',
         'item_type',
         'item_id',
         'item_name',
         'unit',
+        'is_non_stock',
         'qty_taken',
         'qty_returned',
         'qty_used',
@@ -27,6 +34,7 @@ class MaterialMemoItem extends Model
     ];
 
     protected $casts = [
+        'is_non_stock' => 'boolean',
         'qty_taken'    => 'decimal:2',
         'qty_returned' => 'decimal:2',
         'qty_used'     => 'decimal:2',

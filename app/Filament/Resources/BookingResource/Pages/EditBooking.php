@@ -49,7 +49,7 @@ class EditBooking extends EditRecord
                 ->icon('heroicon-o-clipboard-document-check')
                 ->color('gray')
                 ->visible(fn () => $this->record->spk !== null)
-                ->url(fn () => $this->record->spk ? SpkResource::getUrl('edit', ['record' => $this->record->spk]) : null),
+                ->url(fn () => $this->record->spk ? SpkResource::openUrl($this->record->spk) : null),
             Actions\Action::make('saranInstaller')
                 ->label('Saran Installer')
                 ->icon('heroicon-o-light-bulb')

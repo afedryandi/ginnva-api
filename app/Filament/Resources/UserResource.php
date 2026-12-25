@@ -364,6 +364,14 @@ class UserResource extends Resource
             ->exists();
     }
 
+    private static function isInstallerOnlySelected(Forms\Get $get): bool
+    {
+        $roleIds = $get('roles') ?? [];
+
+        return ! empty($roleIds)
+            && \Spatie\Permission\Models\Role::whereIn('id', (array) $roleIds)->pluck('name')->values()->all() === ['installer'];
+    }
+
     /**
      * Pilihan Jabatan di form User: id => nama yang mudah dibaca; jabatan bawaan yang membawa wewenang diberi tanda. "partner" tidak
      * ditawarkan (dikelola di menu Partner).
@@ -405,7 +413,13 @@ class UserResource extends Resource
         // Pilihan "Akses penuh / Dibatasi / Hanya aplikasi" hanya untuk tampilan form; yang disimpan tetap hasil kotak modul
         // (kosong = NULL = akses penuh). Hanya aplikasi = hanya modul Absen Saya, tanpa hak tambahan.
         $mode = $data['access_mode'] ?? null;
-        unset($data['access_mode']);
+        $panelAttendance = (bool) ($data['panel_attendance'] ?? false);
+        unset($data['access_mode'], $data['panel_attendance']);
+
+        // Saklar installer hanya terkirim saat bagiannya tampil (peran installer saja).
+        if ($panelAttendance) {
+            $mode = 'app_only';
+        }
 
         if ($mode === 'app_only') {
             foreach (array_keys($data) as $key) {
@@ -448,6 +462,8 @@ class UserResource extends Resource
             $selected === [self::APP_ONLY_MODULE] && empty($data['menu_permissions']) => 'app_only',
             default => 'limited',
         };
+
+        $data['panel_attendance'] = $data['access_mode'] === 'app_only';
 
         foreach (self::menuAccessOptions() as $options) {
             foreach (array_keys($options) as $moduleKey) {
@@ -1287,6 +1303,15 @@ class UserResource extends Resource
             // aksi yang defaultnya sudah boleh (mis. "boleh lihat tapi
             // jangan boleh ubah") — kalau nanti perlu itu, butuh mekanisme
             // terpisah, bukan checklist yang sama.
+            // Installer tidak masuk panel, kecuali untuk absen bila ponselnya belum didukung aplikasi (iPhone).
+            Forms\Components\Section::make('Akses Panel')
+                ->visible(fn (Forms\Get $get) => self::isInstallerOnlySelected($get))
+                ->schema([
+                    Forms\Components\Toggle::make('panel_attendance')
+                        ->label('Absen lewat panel (Absen Saya)')
+                        ->helperText('Nyalakan untuk installer yang memakai iPhone. Di panel hanya halaman Absen Saya yang bisa dibuka; booking, SPK, dan menu lain tetap tertutup.'),
+                ]),
+
             Forms\Components\Section::make('Akses Menu & Hak Akses Detail')
                 ->description('Pilih Akses penuh, batasi ke modul tertentu, atau Hanya aplikasi untuk karyawan yang tidak perlu panel. Kotak Lihat/Buat/Ubah/Hapus di sebelah modul hanya menambah izin; Hapus (dan Void) baru aktif kalau dicentang.')
                 ->visible(fn (Forms\Get $get) => self::isRestrictableStaffSelected($get))

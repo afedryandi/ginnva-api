@@ -28,6 +28,10 @@
     </style>
 </head>
 <body>
+    @php
+        // Kaca film arsitektur: tanpa gambar mobil, kode kerusakan, Extra Services, dan Perlengkapan Kendaraan.
+        $arsitektur = $spk->isArchitectural();
+    @endphp
 
     <table class="header">
         <tr>
@@ -67,6 +71,10 @@
                     <tr><td class="field-label">Nama</td><td>: {{ $spk->customer_name }}</td></tr>
                     <tr><td class="field-label">Alamat</td><td>: {{ $spk->address }}</td></tr>
                     <tr><td class="field-label">Telepon</td><td>: {{ $spk->phone_number }}</td></tr>
+                    {{-- Arsitektur tidak punya data kendaraan; cukup tanggal pemasangan. --}}
+                    @if ($arsitektur)
+                    <tr><td class="field-label">Tanggal<br>Pemasangan</td><td>: {{ $spk->checked_in_at?->translatedFormat('d M Y') ?? '-' }}</td></tr>
+                    @else
                     <tr><td class="field-label">No. Polisi</td><td>: {{ $spk->vehicle_plate }}</td></tr>
                     <tr><td class="field-label">No. Rangka</td><td>: {{ $spk->vehicle_vin }}</td></tr>
                     <tr><td class="field-label">Merek / Model</td><td>: {{ $spk->vehicle_name }}</td></tr>
@@ -83,10 +91,16 @@
                          kosong di form kertas asli (diminta user
                          2026-09-16). --}}
                     <tr><td class="field-label">Keluar</td><td>: {{ $spk->checked_out_at?->translatedFormat('d M Y, H:i') ?? (($isReprint ?? false) ? '-' : '') }}</td></tr>
+                    @endif
                 </table>
             </td>
             <td style="width: 62%;">
-                <div class="section-title">Kondisi Kendaraan</div>
+                <div class="section-title">{{ $arsitektur ? 'Kondisi Kaca' : 'Kondisi Kendaraan' }}</div>
+
+                @if ($arsitektur)
+                    {{-- Kotak kosong untuk digambar tangan. --}}
+                    <div style="height: 312px; margin-top: 6px; border: 1px solid #ccc;"></div>
+                @else
 
                 {{-- Diagram visual -- titik kerusakan digambar LANGSUNG
                      ke bitmap-nya pakai GD (Spk::damageDiagramDataUri()),
@@ -128,21 +142,29 @@
                         </td>
                     </tr>
                 </table>
+                @endif
             </td>
         </tr>
     </table>
 
     <table class="grid">
         <tr>
-            <td style="width: 33.33%;">
+            <td style="width: {{ $arsitektur ? '100%' : '33.33%' }};">
                 <div class="checklist-title">Uraian Pekerjaan</div>
-                @foreach ($spk->checklistItems->where('category', 'pekerjaan') as $item)
+                @foreach ($spk->checklistItems->where('category', 'pekerjaan')->filter(fn ($item) => ! $arsitektur || str_contains(mb_strtolower((string) $item->label), 'arsitektur')) as $item)
                     <div class="checklist-item">
                         <span class="{{ $item->is_checked ? 'box' : 'box-empty' }}">{{ $item->is_checked ? '[x]' : '[ ]' }}</span>
                         {{ $item->label }}
                     </div>
                 @endforeach
+                @if ($arsitektur)
+                    {{-- Baris titik-titik untuk ditulis tangan di lapangan. --}}
+                    @for ($i = 0; $i < 5; $i++)
+                        <div class="write-line" style="height: 22px; border-bottom: 1px dotted #777;"></div>
+                    @endfor
+                @endif
             </td>
+            @unless ($arsitektur)
             <td style="width: 33.33%;">
                 <div class="checklist-title">Extra Services</div>
                 @foreach ($spk->checklistItems->where('category', 'extra_service') as $item)
@@ -161,6 +183,7 @@
                     </div>
                 @endforeach
             </td>
+            @endunless
         </tr>
     </table>
 
@@ -169,7 +192,7 @@
             <tr>
                 <td>
                     <div class="section-title">Catatan</div>
-                    <p style="margin-top: 6px;">{{ $spk->notes }}</p>
+                    <p style="margin-top: 6px;">{!! nl2br(e($spk->notes)) !!}</p>
                 </td>
             </tr>
         </table>
@@ -202,9 +225,11 @@
         <strong>Perhatian:</strong>
         <ol>
             <li>Perintah kerja ini adalah pekerjaan yang telah disepakati antara <strong>Pelanggan</strong> dan <strong>Ginnva</strong>.</li>
-            <li>Perintah Kerja sebagai <i>check list</i> kondisi kendaraan, diketahui dan disetujui oleh Pelanggan.</li>
+            <li>Perintah Kerja sebagai <i>check list</i> kondisi {{ $arsitektur ? 'kaca' : 'kendaraan' }}, diketahui dan disetujui oleh Pelanggan.</li>
+            @unless ($arsitektur)
             <li>Perintah kerja sebagai tanda terima saat pelanggan menerima kendaraan yang telah dikerjakan. Apabila hilang, tunjukkan STNK Asli.</li>
             <li>Ginnva Indonesia tidak bertanggung jawab atas kehilangan barang berharga yang ditinggalkan di dalam kendaraan.</li>
+            @endunless
         </ol>
     </div>
 

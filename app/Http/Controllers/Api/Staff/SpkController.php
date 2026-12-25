@@ -253,7 +253,7 @@ class SpkController extends Controller
                 if ($invoice && $invoice->status === 'draft') {
                     $existing = $invoice->items()->orderBy('id')->get()->map(fn ($i) => [
                         'film_product_id' => $i->film_product_id, 'service_type' => $i->service_type, 'name' => $i->name,
-                        'quantity' => $i->quantity, 'unit' => $i->unit, 'price' => $i->price, 'discount_percent' => $i->discount_percent, 'note' => $i->note,
+                        'quantity' => $i->quantity, 'unit' => $i->unit, 'price' => $i->price, 'discount_type' => $i->discount_type, 'discount_percent' => $i->discount_percent, 'discount_amount' => $i->discount_amount, 'note' => $i->note,
                     ])->all();
 
                     app(\App\Services\InvoiceService::class)->update($invoice, [], array_merge($existing, \App\Services\InvoiceBookingPrefill::itemsForServices($booking, $new)));
@@ -860,6 +860,10 @@ class SpkController extends Controller
             return response()->json(['success' => false, 'message' => 'Satu bagian hanya boleh punya satu produk.'], 422);
         }
 
+        if (\App\Filament\Resources\BookingResource::fullBodyRowMissing($scope, $rows->pluck('position'))) {
+            return response()->json(['success' => false, 'message' => \App\Filament\Resources\BookingResource::FULL_BODY_ROW_REQUIRED], 422);
+        }
+
         $products = \App\Models\FilmProduct::whereIn('id', $rows->pluck('film_product_id'))->where('is_active', true)->get()->keyBy('id');
 
         foreach ($rows as $row) {
@@ -985,7 +989,7 @@ class SpkController extends Controller
 
     private function extractSpkData(Request $request): array
     {
-        return $request->only([
+        $data = $request->only([
             'customer_name',
             'phone_number',
             'address',
@@ -1003,5 +1007,14 @@ class SpkController extends Controller
             'checked_out_at',
             'notes',
         ]);
+
+        // Aplikasi mengirim jam dalam UTC (akhiran Z); disimpan sebagai jam aplikasi (Asia/Jakarta), bukan angka UTC apa adanya.
+        foreach (['checked_in_at', 'checked_out_at'] as $key) {
+            if (filled($data[$key] ?? null)) {
+                $data[$key] = \Illuminate\Support\Carbon::parse($data[$key])->setTimezone(config('app.timezone'));
+            }
+        }
+
+        return $data;
     }
 }

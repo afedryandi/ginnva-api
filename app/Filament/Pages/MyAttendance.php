@@ -67,7 +67,7 @@ class MyAttendance extends Page
         $user = auth()->user();
 
         return $user !== null
-            && $user->canAccessStaffArea()
+            && $user->canUsePanelAttendance()
             && ! $user->isAttendanceExempt()
             && $user->hasMenuAccess(static::class);
     }

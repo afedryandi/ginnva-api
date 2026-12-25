@@ -10,7 +10,7 @@ use App\Support\SensitiveFiles;
 use Illuminate\Support\Collection;
 
 /**
- * Pengajuan gagal pasang yang sudah diverifikasi leader dan menunggu store manager (atau akses penuh). Dulu hanya bisa diputuskan di aplikasi
+ * Pengajuan gagal pasang yang menunggu store manager (atau akses penuh); tanpa verifikasi leader sejak 2026-12-22. Dulu hanya bisa diputuskan di aplikasi
  * staf; store manager yang memakai iPhone hanya punya panel, jadi sekarang bisa dari Pusat Persetujuan juga. Tombol Buka menampilkan foto bukti.
  */
 class InstallFailureSource extends BaseSource
@@ -41,7 +41,7 @@ class InstallFailureSource extends BaseSource
 
         return InstallFailureRequest::query()
             ->with(['requester:id,name', 'responsible:id,name', 'booking:id,booking_number', 'spk:id,spk_number'])
-            ->where('status', InstallFailureRequest::STATUS_DIVERIFIKASI)
+            ->whereIn('status', [InstallFailureRequest::STATUS_DIAJUKAN, InstallFailureRequest::STATUS_DIVERIFIKASI])
             ->orderBy('created_at')
             ->get()
             ->filter(fn (InstallFailureRequest $r) => $service->canApprove($user, $r))

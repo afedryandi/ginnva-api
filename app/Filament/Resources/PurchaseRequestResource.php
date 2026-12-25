@@ -158,7 +158,7 @@ class PurchaseRequestResource extends Resource
                         ->required(fn (Forms\Get $get) => in_array($get('item_type'), ['raw_material', 'consumable_item']))
                         ->searchable()
                         ->options(fn (Forms\Get $get) => match ($get('item_type')) {
-                            'raw_material'    => RawMaterial::active()->orderBy('name')->pluck('name', 'id'),
+                            'raw_material'    => RawMaterial::active()->stocked()->orderBy('name')->pluck('name', 'id'),
                             'consumable_item' => ConsumableItem::active()->orderBy('name')->pluck('name', 'id'),
                             default           => [],
                         })
@@ -259,7 +259,7 @@ class PurchaseRequestResource extends Resource
     public static function allowedItemIds(?string $type, ?PurchaseRequest $record): array
     {
         $ids = match ($type) {
-            'raw_material'    => RawMaterial::active()->pluck('id')->all(),
+            'raw_material'    => RawMaterial::active()->stocked()->pluck('id')->all(),
             'consumable_item' => ConsumableItem::active()->pluck('id')->all(),
             default           => [],
         };

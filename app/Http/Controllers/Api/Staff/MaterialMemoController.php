@@ -311,7 +311,7 @@ class MaterialMemoController extends Controller
 
         $query = MaterialMemo::query()
             ->with(['creator:id,name', 'store:id,name', 'booking:id,booking_number,customer_name', 'spk:id,spk_number'])
-            ->withCount(['items', 'items as unreturned_count' => fn ($q) => $q->whereIn('item_type', ['raw_material', 'consumable_item'])->whereNull('qty_returned')])
+            ->withCount(['items', 'items as unreturned_count' => fn ($q) => $q->whereIn('item_type', ['raw_material', 'consumable_item'])->where('is_non_stock', false)->whereNull('qty_returned')])
             ->when($storeId, fn ($q) => $q->where('store_id', $storeId))
             ->when($this->requesterOnly($user), fn ($q) => $q->where('created_by', $user->id))
             ->when($search !== '', fn ($q) => $q->where(fn ($inner) => $inner->where('memo_number', 'like', "%{$search}%")

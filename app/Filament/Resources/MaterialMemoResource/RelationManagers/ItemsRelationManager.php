@@ -471,6 +471,7 @@ class ItemsRelationManager extends RelationManager
                     ->icon('heroicon-o-arrow-uturn-left')
                     ->color('success')
                     ->visible(fn (MaterialMemoItem $record) => in_array($record->item_type, ['raw_material', 'consumable_item'], true)
+                        && ! $record->is_non_stock
                         && $record->qty_returned === null)
                     ->form(fn (MaterialMemoItem $record) => [
                         Forms\Components\TextInput::make('qty_returned')

@@ -30,7 +30,8 @@ class CreateRawMaterial extends CreateRecord
     {
         $data['created_by'] = auth()->id();
 
-        $this->initialStock = (float) ($data['current_stock'] ?? 0);
+        // Bahan Non Stok tidak punya stok awal.
+        $this->initialStock = empty($data['is_non_stock']) ? (float) ($data['current_stock'] ?? 0) : 0;
         $data['current_stock'] = 0;
 
         return $data;

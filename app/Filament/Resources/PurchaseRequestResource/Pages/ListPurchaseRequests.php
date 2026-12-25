@@ -95,7 +95,7 @@ class ListPurchaseRequests extends ListRecords
                                     ->label('Barang')
                                     ->searchable()
                                     ->options(fn (\Filament\Forms\Get $get) => match ($get('item_type')) {
-                                        'raw_material' => \App\Models\RawMaterial::active()->orderBy('name')->pluck('name', 'id'),
+                                        'raw_material' => \App\Models\RawMaterial::active()->stocked()->orderBy('name')->pluck('name', 'id'),
                                         'consumable_item' => \App\Models\ConsumableItem::active()->orderBy('name')->pluck('name', 'id'),
                                         default => [],
                                     })

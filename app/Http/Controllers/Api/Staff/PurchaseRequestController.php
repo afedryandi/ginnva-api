@@ -132,6 +132,9 @@ class PurchaseRequestController extends Controller
             if (! $catalogItem) {
                 return response()->json(['success' => false, 'message' => 'Bahan baku tidak ditemukan.'], 404);
             }
+            if ($catalogItem->is_non_stock) {
+                return response()->json(['success' => false, 'message' => "{$catalogItem->name} adalah bahan Non Stok dan tidak dibeli lewat permohonan ini."], 422);
+            }
         } elseif ($request->item_type === 'consumable_item') {
             $catalogItem = ConsumableItem::find($request->item_id);
             if (! $catalogItem) {

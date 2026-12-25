@@ -255,7 +255,7 @@ class MonthlyJobReportService
                     };
                     $qty = (float) ($item->qty_used ?? $item->qty_taken ?? 0);
                     $shared = $item->item_type === 'raw_material' && in_array($item->item_id, $sharedIds, true);
-                    $unitCost = $shared ? null : match ($item->item_type) {
+                    $unitCost = ($shared || ! $item->countsForCost()) ? null : match ($item->item_type) {
                         'raw_material' => $rawCosts[$item->item_id] ?? null,
                         'consumable_item' => $consumableCosts[$item->item_id] ?? null,
                         default => null,
@@ -275,7 +275,7 @@ class MonthlyJobReportService
                         'Satuan' => $item->unit,
                         'Harga Satuan' => $unitCost === null ? null : round((float) $unitCost, 2),
                         'Nilai' => ($unitCost === null || $qty <= 0) ? null : round($qty * (float) $unitCost, 2),
-                        'Keterangan' => $shared ? 'Bahan bersama: biaya dibagi per siklus kemasan' : ($unitCost === null && $qty > 0 ? 'Harga belum diisi' : null),
+                        'Keterangan' => $shared ? 'Bahan bersama: biaya dibagi per siklus kemasan' : ($unitCost === null && $qty > 0 ? ($item->countsForCost() ? 'Harga belum diisi' : 'Non Stok: tidak dihitung biaya') : null),
                     ];
                 }
             }

@@ -85,6 +85,15 @@ class Spk extends Model
         return $text;
     }
 
+    /**
+     * SPK kaca film arsitektur (gedung/rumah). Belum ada sistem khususnya: penandanya butir Uraian Pekerjaan tambahan yang dicentang dan memuat kata
+     * "arsitektur". Lembar cetaknya tanpa bagian kendaraan (2026-12-24).
+     */
+    public function isArchitectural(): bool
+    {
+        return $this->checklistItems->contains(fn ($item) => $item->category === 'pekerjaan' && $item->is_checked && str_contains(mb_strtolower((string) $item->label), 'arsitektur'));
+    }
+
     protected $fillable = [
         'spk_number',
         'store_id',

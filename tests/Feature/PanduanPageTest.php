@@ -112,7 +112,8 @@ class PanduanPageTest extends TestCase
         $this->assertNull(Panduan::getCluster());
         $this->assertFalse(Panduan::shouldRegisterNavigation());
 
-        // Pintasan di menu avatar.
+        // Pintasan di menu avatar (hanya tampil untuk staf yang boleh membuka panel).
+        $this->actingAs($this->user('kasir', ['BookingResource']), 'web');
         $labels = collect(Filament::getPanel('admin')->getUserMenuItems())->map(fn ($item) => $item->getLabel())->all();
         $this->assertContains('Panduan', $labels);
     }

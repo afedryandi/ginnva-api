@@ -54,6 +54,14 @@ class BookingResource extends Resource
 
     protected static ?string $navigationBadgeColor = 'warning';
 
+    /** Staff yang terbatas pada satu toko hanya mencari riwayat tokonya. */
+    private static function lookupStoreId(): ?int
+    {
+        $user = auth()->user();
+
+        return $user && ! $user->isFullAccess() ? (int) $user->store_id : null;
+    }
+
     public static function getEloquentQuery(): Builder
     {
         // Eager-load 'store' — kolom tabel 'preferred_date' memanggil
@@ -202,6 +210,32 @@ class BookingResource extends Resource
                         ->nullable()
                         ->visible(fn (Forms\Get $get) => $get('source') === 'app')
                         ->disabledOn('edit'),
+
+                    // Pelanggan lama: isi pelanggan dan mobil dari riwayat (lihat ReturningCustomerLookup). Tidak disimpan sebagai kolom.
+                    Forms\Components\Select::make('returning_customer')
+                        ->label('Pelanggan lama')
+                        ->placeholder('Cari No. HP, plat, atau nama')
+                        ->helperText('Opsional. Satu pilihan per mobil; isian di bawah tetap bisa diubah.')
+                        ->columnSpanFull()
+                        ->searchable()
+                        ->getSearchResultsUsing(fn (string $search) => collect(\App\Support\ReturningCustomerLookup::search($search, self::lookupStoreId()))
+                            ->mapWithKeys(fn (array $row) => [$row['key'] => \App\Support\ReturningCustomerLookup::label($row)])->all())
+                        ->getOptionLabelUsing(fn ($value) => ($row = \App\Support\ReturningCustomerLookup::find($value)) ? \App\Support\ReturningCustomerLookup::label($row) : null)
+                        ->live()
+                        ->afterStateUpdated(function (Forms\Set $set, $state) {
+                            $row = \App\Support\ReturningCustomerLookup::find($state);
+
+                            if (! $row) {
+                                return;
+                            }
+
+                            // Semua isian mobil diganti, supaya sisa mobil sebelumnya tidak tercampur.
+                            foreach (['customer_name', 'phone_number', 'vehicle_plate', 'vehicle_brand', 'vehicle_model', 'vehicle_variant', 'vehicle_color', 'vehicle_year', 'vehicle_size', 'vehicle_power'] as $field) {
+                                $set($field, $row[$field] ?? null);
+                            }
+                        })
+                        ->dehydrated(false)
+                        ->visible(fn (Forms\Get $get, string $operation) => $operation === 'create' && in_array($get('source'), ['whatsapp', 'walk_in'])),
 
                     // Booking manual (WA/walk-in) — input nama & nomor langsung
                     Forms\Components\TextInput::make('customer_name')->disabled(fn (?Booking $record, Forms\Get $get) => self::coreLocked($record, $get))->dehydrated()
@@ -529,6 +563,11 @@ class BookingResource extends Resource
                         ->defaultItems(0)
                         ->columns(2)
                         ->columnSpanFull()
+                        ->rule(fn (Forms\Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
+                            if (self::fullBodyRowMissing($get('ppf_scope'), collect((array) $value)->pluck('position')->filter())) {
+                                $fail(self::FULL_BODY_ROW_REQUIRED);
+                            }
+                        })
                         ->visible(fn (Forms\Get $get) => self::partOptions((array) $get('services'), $get('ppf_scope'), (bool) ($get('ppf_exterior') || ! $get('ppf_interior')), (bool) $get('ppf_interior')) !== [])
                         ->itemLabel(fn (array $state): ?string => filled($state['position'] ?? null) ? $state['position'] : 'Bagian baru')
                         ->schema([
@@ -551,7 +590,7 @@ class BookingResource extends Resource
                                 ->preload()
                                 ->required(),
                         ])
-                        ->helperText('Pilih bagian, lalu produknya. "Full Body" kalau satu produk PPF dipakai di semua bagian; kaca dipilih satu per satu; boleh lebih dari satu produk. PPF Part: pilih tiap panel.'),
+                        ->helperText('Pilih bagian, lalu produknya. "Full Body" kalau satu produk PPF dipakai di semua bagian; kaca dipilih satu per satu; boleh lebih dari satu produk. PPF Part: pilih tiap panel. Full Body dengan produk kedua: isi "Full Body", lalu tambah panel yang produknya beda.'),
 
                     // Detailing dijual dua-duanya (sendiri / tambahan pada
                     // booking film) — diminta 2026-09-10. Toggle terpisah,
@@ -1049,7 +1088,7 @@ class BookingResource extends Resource
                     TextEntry::make('materialMemo.memo_number')
                         ->label('No. Memo Barang')
                         ->url(fn (Booking $record) => $record->materialMemo
-                            ? \App\Filament\Resources\MaterialMemoResource::getUrl('edit', ['record' => $record->materialMemo])
+                            ? \App\Filament\Resources\MaterialMemoResource::openUrl($record->materialMemo)
                             : null),
 
                     RepeatableEntry::make('materialMemo.items')
@@ -1791,11 +1830,11 @@ class BookingResource extends Resource
         $options = [];
 
         if (in_array('ppf', $services, true)) {
-            // "Full Body" selalu ada (untuk varian yang dipakai di semua bagian); panel satu per satu hanya untuk Eksterior Part,
-            // dan "Interior" bila pemasangan Interior ikut dipilih (varian produk untuk paket interior).
+            // "Full Body" selalu ada (untuk varian yang dipakai di semua bagian); panel satu per satu untuk Eksterior (pada Full Body: hanya
+            // panel yang produknya beda), dan "Interior" bila pemasangan Interior ikut dipilih (varian produk untuk paket interior).
             $labels = [Booking::PPF_ALL];
 
-            if ($ppfScope === Booking::PPF_SCOPE_PARTIAL && $exterior) {
+            if (in_array($ppfScope, [Booking::PPF_SCOPE_PARTIAL, Booking::PPF_SCOPE_FULL_BODY], true) && $exterior) {
                 $labels = [...$labels, ...array_values(Booking::PPF_PARTS)];
             }
 
@@ -1821,7 +1860,15 @@ class BookingResource extends Resource
      */
     public static function syncMainProduct(Booking $record): void
     {
-        $first = $record->filmProducts()->orderBy('id')->value('film_product_id');
+        $rows = $record->filmProducts()->orderBy('id')->get(['position', 'film_product_id']);
+        $row = $rows->first();
+
+        // Baris "Full Body" menang atas panel yang disebut satu per satu, apa pun urutan isinya (baris kaca tetap ikut urutan).
+        if ($row !== null && in_array($row->position, array_values(Booking::PPF_PARTS), true)) {
+            $row = $rows->firstWhere('position', Booking::PPF_ALL) ?? $row;
+        }
+
+        $first = $row?->film_product_id;
 
         if ($first !== null && (int) $first !== (int) $record->film_product_id) {
             Booking::query()->whereKey($record->getKey())->toBase()->update(['film_product_id' => $first]);
@@ -1880,6 +1927,18 @@ class BookingResource extends Resource
         if (! $current || in_array((int) $current, $defaults, true)) {
             $set('duration_days', Booking::defaultDurationDays($isPpf, (bool) $get('ppf_exterior'), (bool) $get('ppf_interior')));
         }
+    }
+
+    public const FULL_BODY_ROW_REQUIRED = 'Isi dulu produk untuk "Full Body", baru tambahkan panel yang produknya beda.';
+
+    /** PPF Full Body: baris panel hanya menandai panel yang produknya beda, jadi baris "Full Body" wajib ada lebih dulu. */
+    public static function fullBodyRowMissing(?string $ppfScope, iterable $positions): bool
+    {
+        $positions = collect($positions);
+
+        return $ppfScope === Booking::PPF_SCOPE_FULL_BODY
+            && ! $positions->contains(Booking::PPF_ALL)
+            && $positions->intersect(array_values(Booking::PPF_PARTS))->isNotEmpty();
     }
 
     /** Buang baris panel PPF dari daftar Produk per Bagian (dipakai saat cakupan bukan Part), baris Window Film tetap. */

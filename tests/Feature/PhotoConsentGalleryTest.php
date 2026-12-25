@@ -77,6 +77,13 @@ class PhotoConsentGalleryTest extends TestCase
             'code_hash' => bcrypt('123456'), 'expires_at' => now()->addHours(24), 'used_at' => now(),
         ]);
 
+        // Serah terima juga butuh invoice yang sudah lunas.
+        $service = app(\App\Services\InvoiceService::class);
+        $invoice = $service->createDraftForBooking($booking);
+        $service->update($invoice, [], [['name' => 'PPF', 'service_type' => 'ppf', 'quantity' => 1, 'unit' => 'Unit', 'price' => 1000000, 'discount_percent' => 0]]);
+        $invoice = $service->issue($invoice->fresh());
+        $invoice->forceFill(['status' => 'paid', 'amount_paid' => $invoice->total])->saveQuietly();
+
         return $booking->fresh();
     }
 

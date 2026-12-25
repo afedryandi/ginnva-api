@@ -147,6 +147,7 @@ class StockOpnameResource extends Resource
 
         // Barang nonaktif hanya bila masih berstok (boleh dihitung ulang), sama aturan dengan Daftar Stok.
         return $model::query()
+            ->when($model === RawMaterial::class, fn ($q) => $q->stocked())
             ->where(fn ($q) => $q->where('is_active', true)->orWhere('current_stock', '>', 0))
             ->when(trim($search) !== '', fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', '%' . trim($search) . '%')->orWhere('code', 'like', '%' . trim($search) . '%')))
             ->orderBy('name')->limit(50)->get()
@@ -575,6 +576,7 @@ class StockOpnameResource extends Resource
 
                                 foreach ([['raw_material', RawMaterial::class], ['consumable_item', ConsumableItem::class]] as [$type, $model]) {
                                     $model::query()
+                                        ->when($type === 'raw_material', fn ($q) => $q->stocked())
                                         ->where('category', $state)
                                         ->where(fn ($q) => $q->where('is_active', true)->orWhere('current_stock', '>', 0))
                                         ->orderBy('name')->get(['id'])

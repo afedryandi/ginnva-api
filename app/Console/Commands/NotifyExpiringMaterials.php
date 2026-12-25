@@ -25,20 +25,20 @@ class NotifyExpiringMaterials extends Command
 
     public function handle(): int
     {
-        $lowStockCount = RawMaterial::query()->active()
+        $lowStockCount = RawMaterial::query()->active()->stocked()
             ->whereNotNull('reorder_point')
             ->whereColumn('current_stock', '<=', 'reorder_point')
             ->needsReview()
             ->count();
 
-        $expiryCount = RawMaterial::query()->active()
+        $expiryCount = RawMaterial::query()->active()->stocked()
             ->whereHas('batches', fn ($q) => $q->where('quantity', '>', 0)
                 ->whereNotNull('expiry_date')
                 ->whereDate('expiry_date', '<=', now()->addDays(30)))
             ->needsReview()
             ->count();
 
-        $deadStockCount = RawMaterial::query()->active()
+        $deadStockCount = RawMaterial::query()->active()->stocked()
             ->deadStock()
             ->needsReview()
             ->count();

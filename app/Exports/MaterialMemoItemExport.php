@@ -71,7 +71,7 @@ class MaterialMemoItemExport implements FromQuery, WithHeadings, WithMapping, Sh
             },
             $item->item_name,
             $item->qty_taken !== null ? "{$item->qty_taken} {$item->unit}" : '—',
-            $item->qty_returned !== null ? "{$item->qty_returned} {$item->unit}" : '—',
+            $item->is_non_stock ? 'Non Stok' : ($item->qty_returned !== null ? "{$item->qty_returned} {$item->unit}" : '—'),
             $item->qty_used !== null ? "{$item->qty_used} {$item->unit}" : '—',
             $item->meters_used !== null ? "{$item->meters_used} meter" : '—',
             trim($item->car_part ? "Bagian: {$item->car_part}. " . ($item->condition_notes ?? '') : ($item->condition_notes ?? '')) ?: '—',

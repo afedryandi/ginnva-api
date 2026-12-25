@@ -68,6 +68,12 @@ class SpkResource extends Resource
     /**
      * Data lembar penerimaan tidak bisa diubah dari aplikasi; koreksi hanya lewat panel oleh akun akses penuh (keputusan pemilik 2026-12-05).
      */
+    /** Tautan ke data ini: halaman edit kalau boleh mengubah, selain itu halaman lihat (supaya tidak 403). */
+    public static function openUrl($record): string
+    {
+        return static::getUrl(static::canEdit($record) ? 'edit' : 'view', ['record' => $record]);
+    }
+
     public static function canEdit($record): bool
     {
         return static::canViewAny() && (auth()->user()?->isFullAccess() ?? false);

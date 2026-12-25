@@ -112,7 +112,7 @@ class PanelCleanupPhaseSixTest extends TestCase
         $this->assertStringNotContainsString('Kembalikan Sisa DP', $text);
 
         $salesText = implode(' ', array_merge($sales['steps'], $sales['tips']));
-        foreach (['Voucher', 'Kode Referral Partner', 'Jenis Layanan', 'Terbitkan', 'Catat Pembayaran', 'menunggu invoice'] as $term) {
+        foreach (['Voucher', 'Kode Referral Partner', 'Jenis Layanan', 'Terbitkan', 'Catat Pembayaran'] as $term) {
             $this->assertStringContainsString($term, $salesText, "Panduan Penjualan versi invoice tidak menyebut \"{$term}\".");
         }
     }

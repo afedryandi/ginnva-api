@@ -58,6 +58,27 @@ class InvoiceResource extends Resource
     }
 
     /** Harga produk menurut ukuran kendaraan (dan grup pelanggan bila ada); null bila produk tidak punya harga sama sekali. */
+    /** Jenis Layanan baris => jenis produk yang boleh dipilih. */
+    private const PRODUCT_TYPES = [
+        'ppf' => ['ppf', 'color_change'],
+        'kaca_film' => ['window_film'],
+        'detailing' => ['detailing'],
+        'premium_wash' => ['premium_wash'],
+    ];
+
+    /** Layanan dengan satu produk saja: tidak perlu dipilih. */
+    private const SINGLE_PRODUCT_SERVICES = ['detailing', 'premium_wash'];
+
+    /** @return array<int, string> produk untuk baris; produk yang sudah terpasang tetap ikut supaya data lama bisa disimpan lagi. */
+    public static function productOptions(?string $serviceType, mixed $selectedId = null): array
+    {
+        $types = self::PRODUCT_TYPES[$serviceType] ?? null;
+
+        return FilmProduct::query()
+            ->when($types, fn ($q) => $q->where(fn ($w) => $w->whereIn('product_type', $types)->when($selectedId, fn ($s) => $s->orWhere('id', $selectedId))))
+            ->orderBy('name')->pluck('name', 'id')->all();
+    }
+
     public static function priceForProduct(FilmProduct $product, ?string $size, mixed $customerId = null): ?float
     {
         $groupId = filled($customerId) ? Customer::find($customerId)?->customer_group_id : null;
@@ -384,10 +405,12 @@ class InvoiceResource extends Resource
                         ->schema([
                             Forms\Components\Select::make('film_product_id')
                                 ->label('Produk (opsional)')
-                                ->options(fn () => FilmProduct::orderBy('name')->pluck('name', 'id'))
+                                ->options(fn (Forms\Get $get, $state) => static::productOptions($get('service_type'), $state))
                                 ->searchable()
                                 ->live()
                                 ->columnSpan(2)
+                                ->visible(fn (Forms\Get $get) => ! in_array($get('service_type'), self::SINGLE_PRODUCT_SERVICES, true))
+                                ->dehydratedWhenHidden()
                                 ->afterStateUpdated(function (Forms\Set $set, Forms\Get $get, $state) {
                                     $product = FilmProduct::find($state);
                                     if ($product) {
@@ -419,11 +442,34 @@ class InvoiceResource extends Resource
                                 ->required()
                                 ->columnSpan(['default' => 1, 'md' => 2]),
 
-                            Forms\Components\TextInput::make('discount_percent')
-                                ->label('Diskon')
-                                ->numeric()
-                                ->suffix('%')
-                                ->default(0)
+                            Forms\Components\Grid::make(3)
+                                ->schema([
+                                    Forms\Components\TextInput::make('discount_percent')
+                                        ->label('Diskon')
+                                        ->numeric()
+                                        ->suffix('%')
+                                        ->default(0)
+                                        ->minValue(0)
+                                        ->maxValue(100)
+                                        ->visible(fn (Forms\Get $get) => $get('discount_type') !== 'rp')
+                                        ->columnSpan(2),
+                                    Forms\Components\TextInput::make('discount_amount')
+                                        ->label('Diskon')
+                                        ->numeric()
+                                        ->prefix('Rp')
+                                        ->default(0)
+                                        ->minValue(0)
+                                        ->maxValue(fn (Forms\Get $get) => round((float) $get('price') * (float) $get('quantity'), 2))
+                                        ->validationMessages(['max' => 'Diskon tidak boleh melebihi total baris.'])
+                                        ->visible(fn (Forms\Get $get) => $get('discount_type') === 'rp')
+                                        ->columnSpan(2),
+                                    Forms\Components\Select::make('discount_type')
+                                        ->label('Jenis')
+                                        ->options(['percent' => '%', 'rp' => 'Rp'])
+                                        ->default('percent')
+                                        ->selectablePlaceholder(false)
+                                        ->live(),
+                                ])
                                 ->columnSpan(['default' => 1, 'md' => 2]),
 
                             Forms\Components\Select::make('service_type')
@@ -432,6 +478,37 @@ class InvoiceResource extends Resource
                                 ->native(false)
                                 ->placeholder('Pilih jenis layanan')
                                 ->helperText('Dasar pembagian pendapatan per jenis layanan.')
+                                ->live()
+                                ->afterStateUpdated(function (Forms\Set $set, Forms\Get $get, $state) {
+                                    $current = filled($get('film_product_id')) ? FilmProduct::find($get('film_product_id')) : null;
+
+                                    // Produk yang tidak cocok dengan layanan baru dilepas.
+                                    if ($current && isset(self::PRODUCT_TYPES[$state]) && ! in_array($current->product_type, self::PRODUCT_TYPES[$state], true)) {
+                                        $set('film_product_id', null);
+                                        $current = null;
+                                    }
+
+                                    if ($current || ! in_array($state, self::SINGLE_PRODUCT_SERVICES, true)) {
+                                        return;
+                                    }
+
+                                    $product = $state === 'detailing' ? FilmProduct::detailing() : FilmProduct::premiumWash();
+
+                                    if (! $product) {
+                                        return;
+                                    }
+
+                                    $set('film_product_id', $product->id);
+
+                                    // Baris kosong diisi dari produk; isian yang sudah ada (termasuk harga 0 paket) tidak diganti.
+                                    if (blank($get('name'))) {
+                                        $set('name', $product->name);
+                                    }
+
+                                    if (blank($get('price'))) {
+                                        $set('price', static::priceForProduct($product, $get('../../vehicle_size'), $get('../../customer_id')) ?? $product->base_price);
+                                    }
+                                })
                                 ->columnSpan(['default' => 2, 'md' => 2]),
 
                             Forms\Components\TextInput::make('note')
@@ -453,7 +530,7 @@ class InvoiceResource extends Resource
                         ->hiddenLabel()
                         ->content(function (Forms\Get $get, ?Invoice $record) {
                             $subtotal = collect((array) $get('items'))->sum(fn ($row) => round(
-                                (float) ($row['price'] ?? 0) * (float) ($row['quantity'] ?? 0) * (1 - (float) ($row['discount_percent'] ?? 0) / 100),
+                                (float) ($row['price'] ?? 0) * (float) ($row['quantity'] ?? 0) - \App\Models\InvoiceItem::discountRupiah($row),
                                 2
                             ));
                             $discount = match ($get('transaction_discount_type')) {

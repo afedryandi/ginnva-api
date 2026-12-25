@@ -145,7 +145,7 @@ class InvoiceFromBookingTest extends TestCase
         $this->assertStringContainsString('Atap', $names[1]);
     }
 
-    public function test_prefill_for_several_variants_of_ppf_full_body_has_one_line_per_variant(): void
+    public function test_prefill_for_several_variants_of_ppf_full_body_has_one_line(): void
     {
         $a = $this->product('ppf', 'Ginnva H10');
         $b = $this->product('ppf', 'Ginnva M10');
@@ -155,8 +155,9 @@ class InvoiceFromBookingTest extends TestCase
 
         $ppfLines = array_values(array_filter(InvoiceBookingPrefill::items($booking->fresh()), fn ($i) => str_contains($i['name'], 'Full Body')));
 
-        $this->assertCount(2, $ppfLines);
-        $this->assertSame([$a->id, $b->id], array_column($ppfLines, 'film_product_id'));
+        $this->assertCount(1, $ppfLines);
+        $this->assertSame($a->id, $ppfLines[0]['film_product_id']);
+        $this->assertSame('Ginnva H10, Ginnva M10', $ppfLines[0]['note']);
     }
 
     public function test_the_main_product_column_follows_the_first_product_per_part(): void
@@ -193,6 +194,17 @@ class InvoiceFromBookingTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame(Booking::PPF_ALL, $rows[0]['position']);
         $this->assertSame($legacy->id, $rows[0]['film_product_id']);
+    }
+
+    public function test_the_booking_form_refuses_full_body_panels_without_a_full_body_row(): void
+    {
+        $product = $this->product('ppf', 'Ginnva H10');
+        $booking = $this->booking(['status' => 'pending', 'ppf_exterior' => true, 'ppf_scope' => Booking::PPF_SCOPE_FULL_BODY]);
+        BookingFilmProduct::create(['booking_id' => $booking->id, 'film_product_id' => $product->id, 'position' => 'Kap Mesin']);
+
+        Livewire::test(\App\Filament\Resources\BookingResource\Pages\EditBooking::class, ['record' => $booking->getKey()])
+            ->call('save')
+            ->assertHasFormErrors(['filmProducts']);
     }
 
     public function test_the_booking_form_no_longer_has_a_separate_main_product_field(): void

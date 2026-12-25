@@ -204,7 +204,7 @@ class InvoiceSaleSync
                 'description' => $item->name ? mb_substr((string) $item->name, 0, 160) : null,
                 'quantity' => round((float) $item->quantity, 2),
                 'unit_price' => round((float) $item->price, 2),
-                'discount_amount' => round($gross * (float) $item->discount_percent / 100, 2),
+                'discount_amount' => $item->discountRupiahValue(),
             ];
         }
 

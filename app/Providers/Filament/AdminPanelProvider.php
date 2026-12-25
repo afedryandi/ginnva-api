@@ -231,11 +231,13 @@ class AdminPanelProvider extends PanelProvider
                 \Filament\Navigation\MenuItem::make()
                     ->label('Panduan')
                     ->icon('heroicon-o-question-mark-circle')
+                    ->visible(fn (): bool => \App\Filament\Pages\Panduan::canAccess())
                     ->url(fn (): string => \App\Filament\Pages\Panduan::getUrl()),
                 // Memasang panel ke Layar Utama dan mengaktifkan notifikasi di perangkat ini (PWA, 2026-11-24).
                 \Filament\Navigation\MenuItem::make()
                     ->label('Notifikasi di HP')
                     ->icon('heroicon-o-bell-alert')
+                    ->visible(fn (): bool => \App\Filament\Pages\NotifikasiHp::canAccess())
                     ->url(fn (): string => \App\Filament\Pages\NotifikasiHp::getUrl()),
             ])
             // PWA: manifest, ikon, dan service worker di semua halaman panel (juga halaman login, supaya bisa dipasang dari sana).

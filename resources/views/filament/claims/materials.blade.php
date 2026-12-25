@@ -64,7 +64,7 @@
                     </div>
                 @endif
 
-                <a href="{{ \App\Filament\Resources\MaterialMemoResource::getUrl('edit', ['record' => $memo]) }}"
+                <a href="{{ \App\Filament\Resources\MaterialMemoResource::openUrl($memo) }}"
                    class="pu-link">
                     Buka memo untuk menambah atau mengubah bahan
                 </a>

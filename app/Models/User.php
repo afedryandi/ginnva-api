@@ -287,7 +287,24 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
      */
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->is_active && $this->canAccessStaffArea();
+        return $this->is_active && $this->canUsePanelAttendance();
+    }
+
+    /**
+     * Installer yang absen lewat panel karena belum ada aplikasinya (iPhone): peran installer saja dan hak aksesnya persis "Absen Saya"
+     * (keputusan pemilik 2026-12-23). Akses kosong TIDAK dihitung, dan dia tetap bukan staf panel (canAccessStaffArea() false).
+     */
+    public function isAttendanceOnlyInstaller(): bool
+    {
+        return $this->roles->pluck('name')->values()->all() === ['installer']
+            && array_values((array) $this->menu_access) === [\App\Filament\Resources\UserResource::APP_ONLY_MODULE]
+            && empty($this->menu_permissions);
+    }
+
+    /** Boleh membuka halaman Absen Saya di panel: staf panel, atau installer yang khusus absen. */
+    public function canUsePanelAttendance(): bool
+    {
+        return $this->canAccessStaffArea() || $this->isAttendanceOnlyInstaller();
     }
 
     /**
@@ -783,6 +800,12 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
             && ! $this->isStoreManager()
             && ! $this->hasExplicitMenuAccess(\App\Filament\Resources\BookingResource::class)
             && ! $this->hasExplicitMenuAccess(\App\Filament\Resources\SpkResource::class);
+    }
+
+    /** Menginput pengajuan gagal pasang atas nama installer (2026-12-22): admin, store manager, akses penuh. */
+    public function canSubmitInstallFailure(): bool
+    {
+        return $this->isFullAccess() || $this->hasAnyRole(['store_manager', 'admin']);
     }
 
     public function canCreateSpk(): bool

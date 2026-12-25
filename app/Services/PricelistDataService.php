@@ -26,7 +26,7 @@ class PricelistDataService
     private function getRawCarSizeRows(): array
     {
         return Cache::remember('pricelist_data_ukuran_raw', now()->addMinutes(self::CACHE_TTL_MINUTES), function () {
-            return $this->sheets->getValues('Data Ukuran!A2:F2000');
+            return $this->sheets->getValues('Data Ukuran!A2:J2000');
         });
     }
 
@@ -113,6 +113,11 @@ class PricelistDataService
                     'sqmSamping' => $this->parseSqmValue($row[3] ?? null),
                     'sqmBelakang' => $this->parseSqmValue($row[4] ?? null),
                     'sqmSunroof' => $this->parseSqmValue($row[5] ?? null),
+                    // Kolom G-J: ukuran potong per bagian (cm), teks "PxLxJumlah + ...". Boleh kosong.
+                    'ukuranDepan' => trim((string) ($row[6] ?? '')),
+                    'ukuranSamping' => trim((string) ($row[7] ?? '')),
+                    'ukuranBelakang' => trim((string) ($row[8] ?? '')),
+                    'ukuranSunroof' => trim((string) ($row[9] ?? '')),
                 ];
             }
         }

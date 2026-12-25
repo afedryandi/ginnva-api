@@ -28,7 +28,8 @@ class NotifikasiHp extends Page
 
     public static function canAccess(): bool
     {
-        return auth()->check();
+        // Installer yang khusus absen lewat panel tidak mendapat halaman ini.
+        return auth()->user()?->canAccessStaffArea() ?? false;
     }
 
     public function enabledOnServer(): bool

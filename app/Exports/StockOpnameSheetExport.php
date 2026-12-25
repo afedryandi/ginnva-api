@@ -49,6 +49,7 @@ class StockOpnameSheetExport implements FromArray, WithHeadings, ShouldAutoSize,
             }
 
             $model::query()
+                ->when($key === 'raw_material', fn ($q) => $q->stocked())
                 ->where(fn ($q) => $q->where('is_active', true)->orWhere('current_stock', '>', 0))
                 ->when($category, fn ($q) => $q->where('category', $category))
                 ->orderBy('category')->orderBy('name')

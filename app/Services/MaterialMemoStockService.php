@@ -44,6 +44,20 @@ class MaterialMemoStockService
             $material->assertWithdrawalMultiple($qtyTaken, $userId, $conditionNotes);
         }
 
+        // Bahan Non Stok: cukup dicatat di memo, tanpa pergerakan stok dan tanpa kemasan.
+        if ($material->getAttribute('is_non_stock')) {
+            return MaterialMemoItem::create([
+                'material_memo_id' => $memo->id,
+                'item_type' => $itemType,
+                'item_id' => $material->id,
+                'item_name' => $material->name,
+                'unit' => $material->unit,
+                'is_non_stock' => true,
+                'qty_taken' => $qtyTaken,
+                'condition_notes' => $conditionNotes,
+            ]);
+        }
+
         return DB::transaction(function () use ($material, $itemType, $memo, $qtyTaken, $userId, $conditionNotes) {
             // Penanda cabang (Topik 4, Fase 1, 2026-09-19) -- ini SATU-
             // SATUNYA event yang benar-benar "pemakaian bahan" per
@@ -174,6 +188,10 @@ class MaterialMemoStockService
     {
         if (! in_array($memoItem->item_type, ['raw_material', 'consumable_item'], true)) {
             throw new \InvalidArgumentException('Jenis barang ini tidak punya alur pengembalian.');
+        }
+
+        if ($memoItem->is_non_stock) {
+            throw new \InvalidArgumentException('Barang Non Stok tidak perlu dikembalikan.');
         }
 
         if ($memoItem->qty_returned !== null) {
@@ -325,6 +343,12 @@ class MaterialMemoStockService
             $delta = round($newQty - (float) $locked->qty_taken, 2);
 
             if ($delta === 0.0) {
+                return;
+            }
+
+            if ($locked->is_non_stock) {
+                $locked->update(['qty_taken' => $newQty]);
+
                 return;
             }
 
@@ -489,7 +513,8 @@ class MaterialMemoStockService
     {
         $material = $memoItem->resolveItem();
 
-        if (! $material) {
+        // Non Stok tidak pernah memotong stok, jadi tidak ada yang dikembalikan.
+        if (! $material || $memoItem->is_non_stock) {
             return;
         }
 

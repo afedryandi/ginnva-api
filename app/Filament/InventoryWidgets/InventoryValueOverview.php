@@ -50,7 +50,7 @@ class InventoryValueOverview extends BaseWidget
             // harga tiap batch yang benar-benar masih tersisa.
             $value = 0.0;
             $missing = 0;
-            foreach (RawMaterial::query()->where('current_stock', '>', 0)->with('batches')->get() as $material) {
+            foreach (RawMaterial::query()->stocked()->where('current_stock', '>', 0)->with('batches')->get() as $material) {
                 $value += $material->stockValue();
                 $missing += $material->hasUnpricedStock() ? 1 : 0;
             }

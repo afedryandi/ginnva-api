@@ -1439,7 +1439,7 @@ class Booking extends Model
                 'applicable' => true,
                 'blocker' => $awaiting
                     ? 'Menunggu invoice: unit sudah diserahkan, Selesai terbuka setelah spv finance menerbitkan invoice.'
-                    : 'invoice belum terbit. Minta spv finance menerbitkannya, atau catat serah terima dulu dengan alasan.',
+                    : 'invoice belum terbit. Minta spv finance menerbitkannya.',
                 'detail' => $invoice?->invoice_number,
             ],
         ];

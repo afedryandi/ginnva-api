@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Validator;
 use RuntimeException;
 
 /**
- * Gagal pasang PPF/WF di aplikasi staf (Fase 2c rombakan alur, 2026-11-28): installer mengajukan, leader installer memverifikasi, store manager
- * menyetujui, direksi diberi tahu. Pengajuan tanpa meter; meter dicatat saat pengambilan lewat Catat Pemakaian roll yang ditautkan.
+ * Gagal pasang PPF/WF di aplikasi staf (Fase 2c rombakan alur, 2026-11-28; direvisi 2026-12-22): admin (atau store manager / akses penuh) menginput atas
+ * nama installer penanggung jawab, store manager menyetujui langsung tanpa verifikasi leader, direksi diberi tahu. Pengajuan tanpa meter; meter dicatat saat pengambilan lewat Catat Pemakaian roll yang ditautkan.
  */
 class InstallFailureController extends Controller
 {
@@ -27,7 +27,7 @@ class InstallFailureController extends Controller
     {
         $user = $request->user('api');
 
-        if (! $user || $user->hasRole('partner') || ! ($user->isFullAccess() || $user->hasAnyRole(['installer', 'installer_leader', 'store_manager']) || ($allowWarehouse && $user->isWarehouseStaff()))) {
+        if (! $user || $user->hasRole('partner') || ! ($user->isFullAccess() || $user->hasAnyRole(['installer', 'installer_leader', 'store_manager', 'admin']) || ($allowWarehouse && $user->isWarehouseStaff()))) {
             return response()->json(['success' => false, 'message' => 'Akun ini tidak punya akses ke gagal pasang.'], 403);
         }
 
@@ -56,8 +56,7 @@ class InstallFailureController extends Controller
             'status' => $r->status,
             'reject_reason' => $r->reject_reason,
             'created_at' => $r->created_at?->toIso8601String(),
-            'can_verify' => $r->status === InstallFailureRequest::STATUS_DIAJUKAN && $this->service->canVerify($viewer, $r),
-            'can_approve' => $r->status === InstallFailureRequest::STATUS_DIVERIFIKASI && $this->service->canApprove($viewer, $r),
+            'can_approve' => in_array($r->status, [InstallFailureRequest::STATUS_DIAJUKAN, InstallFailureRequest::STATUS_DIVERIFIKASI], true) && $this->service->canApprove($viewer, $r),
             'can_cancel' => $r->status === InstallFailureRequest::STATUS_DIAJUKAN && (int) $r->requested_by === (int) $viewer->id,
             'can_withdraw' => $r->status === InstallFailureRequest::STATUS_DISETUJUI,
         ];
@@ -82,7 +81,7 @@ class InstallFailureController extends Controller
 
     /**
      * GET /api/staff/failures?scope=inbox|mine|all&booking_id=&status=
-     * inbox = yang menunggu tindakan akun ini (verifikasi untuk leader, persetujuan untuk store manager).
+     * inbox = yang menunggu persetujuan akun ini (store manager atau akses penuh).
      * pickup = yang sudah disetujui dan menunggu bahan, untuk petugas gudang (menu PPF/WF atau Barang).
      */
     public function index(Request $request)
@@ -121,11 +120,8 @@ class InstallFailureController extends Controller
                 // Tanpa kewenangan memutuskan, tidak ada yang menunggu tindakan akun ini (kondisi mustahil, bukan "semua").
                 $q->whereRaw('1 = 0');
 
-                if ($user->hasRole('installer_leader')) {
-                    $q->orWhere('status', InstallFailureRequest::STATUS_DIAJUKAN);
-                }
                 if ($user->hasRole('store_manager') || $user->isFullAccess()) {
-                    $q->orWhere('status', InstallFailureRequest::STATUS_DIVERIFIKASI);
+                    $q->orWhereIn('status', [InstallFailureRequest::STATUS_DIAJUKAN, InstallFailureRequest::STATUS_DIVERIFIKASI]);
                 }
             }),
             default => null,
@@ -148,7 +144,8 @@ class InstallFailureController extends Controller
             return response()->json(['success' => false, 'message' => 'SPK tidak ditemukan.'], 404);
         }
 
-        $canChooseResponsible = $user->isFullAccess() || $user->hasAnyRole(['store_manager', 'installer_leader']);
+        // Pengaju (admin, store manager, akses penuh) selalu memilih installer penanggung jawab.
+        $canChooseResponsible = true;
 
         return response()->json(['success' => true, 'data' => [
             'parts' => $this->service->partsFor($spk->booking)->map(fn ($p) => ['part' => $p->part, 'product_type' => $p->product_type])->values(),
@@ -173,7 +170,7 @@ class InstallFailureController extends Controller
             'cause_note' => 'nullable|string|max:1000',
             'responsible_user_id' => 'nullable|integer',
             'photo' => ['required', 'image', 'max:5120'],
-        ]);
+        ], ['photo.required' => 'Foto potongan yang gagal wajib diisi.']);
 
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => 'Data yang dikirim tidak valid.', 'errors' => $validator->errors()], 422);
@@ -227,11 +224,6 @@ class InstallFailureController extends Controller
         }
 
         return response()->json(['success' => true, 'message' => $message, 'data' => $this->present($updated->fresh(), $request->user('api'))]);
-    }
-
-    public function verify(Request $request, int $id)
-    {
-        return $this->act($request, $id, fn ($r, $u) => $this->service->verify($r, $u), 'Pengajuan diverifikasi. Menunggu persetujuan store manager.');
     }
 
     public function approve(Request $request, int $id)

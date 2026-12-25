@@ -165,6 +165,7 @@ class MaterialMemoRequestService
 
         $allowed = \App\Support\HiddenInventoryTypes::allowed(['raw_material', 'consumable_item']);
         $prepared = [];
+        $asked = [];
 
         foreach ($lines as $line) {
             $type = (string) ($line['item_type'] ?? '');
@@ -183,6 +184,16 @@ class MaterialMemoRequestService
             // Bahan berkelipatan (mis. botol 30 ml): dicek sejak pengajuan supaya salah hitung tidak baru ketahuan saat gudang menekan Serahkan.
             if ($material instanceof RawMaterial && ($problem = $material->withdrawalMultipleProblem((float) $qty))) {
                 throw new InvalidArgumentException($problem);
+            }
+
+            // Permintaan tidak boleh melebihi stok sekarang (baris barang yang sama dijumlahkan). Non Stok tidak punya stok untuk dibatasi.
+            if (! ($material instanceof RawMaterial && $material->is_non_stock)) {
+                $key = $type . ':' . $material->id;
+                $asked[$key] = ($asked[$key] ?? 0) + (float) $qty;
+
+                if ($asked[$key] > (float) $material->current_stock + 0.00001) {
+                    throw new InvalidArgumentException('Jumlah ' . $material->name . ' melebihi stok sekarang (' . \App\Support\LineReplacementLog::number($material->current_stock) . ' ' . $material->unit . ').');
+                }
             }
 
             $note = isset($line['note']) ? trim((string) $line['note']) : '';

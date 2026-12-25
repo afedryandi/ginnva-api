@@ -202,7 +202,7 @@ class MaterialMemo extends Model
     /** Memo yang masih punya baris bahan/barang habis pakai tanpa catatan pengembalian (stok sudah keluar, belum diselesaikan). */
     public function scopeHasUnreturned($query)
     {
-        return $query->whereHas('items', fn ($q) => $q->whereIn('item_type', ['raw_material', 'consumable_item'])->whereNull('qty_returned'));
+        return $query->whereHas('items', fn ($q) => $q->whereIn('item_type', ['raw_material', 'consumable_item'])->where('is_non_stock', false)->whereNull('qty_returned'));
     }
 
     public function store(): BelongsTo

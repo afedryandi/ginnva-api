@@ -415,13 +415,11 @@ Route::prefix('staff')->group(function () {
         Route::post('/duration-extensions/{id}/approve', [\App\Http\Controllers\Api\Staff\BookingDurationExtensionController::class, 'approve'])->middleware('throttle:30,1');
         Route::post('/duration-extensions/{id}/reject', [\App\Http\Controllers\Api\Staff\BookingDurationExtensionController::class, 'reject'])->middleware('throttle:30,1');
         Route::post('/duration-extensions/{id}/cancel', [\App\Http\Controllers\Api\Staff\BookingDurationExtensionController::class, 'cancel'])->middleware('throttle:30,1');
-        // Checklist Selesai dan serah terima dulu, bayar menyusul (Fase 4, 2026-11-29).
+        // Checklist Selesai (Fase 4, 2026-11-29). "Serah terima dulu, invoice menyusul" dihapus 2026-12-22: serah terima wajib setelah invoice lunas.
         Route::get('/bookings/{id}/completion-checklist', [\App\Http\Controllers\Api\Staff\BookingCompletionController::class, 'show']);
-        Route::post('/bookings/{id}/handover-without-invoice', [\App\Http\Controllers\Api\Staff\BookingCompletionController::class, 'handoverWithoutInvoice'])->middleware('throttle:20,1');
         // Gagal pasang PPF/WF (Fase 2c, 2026-11-28): installer mengajukan, leader verifikasi, store manager setujui, direksi diberi tahu.
         Route::get('/failures', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'index']);
         Route::get('/failures/{id}', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'show']);
-        Route::post('/failures/{id}/verify', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'verify'])->middleware('throttle:30,1');
         Route::post('/failures/{id}/approve', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'approve'])->middleware('throttle:30,1');
         Route::post('/failures/{id}/reject', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'reject'])->middleware('throttle:30,1');
         Route::post('/failures/{id}/cancel', [\App\Http\Controllers\Api\Staff\InstallFailureController::class, 'cancel'])->middleware('throttle:30,1');

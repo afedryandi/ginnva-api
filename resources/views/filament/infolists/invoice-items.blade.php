@@ -31,7 +31,7 @@
                     </td>
                     <td style="padding:.75rem .5rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;">{{ $qty($item->quantity) }} {{ $item->unit }}</td>
                     <td style="padding:.75rem .5rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;">{{ $money($item->price) }}</td>
-                    <td style="padding:.75rem .5rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;">{{ (float) $item->discount_percent > 0 ? $qty($item->discount_percent) . '%' : '—' }}</td>
+                    <td style="padding:.75rem .5rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;">{{ $item->discount_type === 'rp' ? ((float) $item->discount_amount > 0 ? $money($item->discount_amount) : '—') : ((float) $item->discount_percent > 0 ? $qty($item->discount_percent) . '%' : '—') }}</td>
                     <td style="padding:.75rem 0 .75rem .5rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600;">{{ $money($item->total) }}</td>
                 </tr>
             @empty

@@ -18,8 +18,8 @@ use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
- * Fase 2c rombakan alur (2026-11-28): gagal pasang PPF/WF. Installer mengajukan, leader installer memverifikasi, store manager menyetujui (direksi
- * diberi tahu), lalu bahan diambil lewat Catat Pemakaian roll yang ditautkan ke pengajuan. Pengajuan tidak memuat meter.
+ * Fase 2c rombakan alur (2026-11-28), direvisi 2026-12-22: gagal pasang PPF/WF. Admin menginput atas nama installer penanggung jawab; tanpa verifikasi leader,
+ * store manager langsung menyetujui (direksi diberi tahu), lalu bahan diambil lewat Catat Pemakaian roll yang ditautkan ke pengajuan. Pengajuan tidak memuat meter.
  */
 class InstallFailureTest extends TestCase
 {
@@ -29,6 +29,7 @@ class InstallFailureTest extends TestCase
     private Booking $booking;
     private Spk $spk;
     private User $installer;
+    private User $admin;
 
     protected function setUp(): void
     {
@@ -36,11 +37,12 @@ class InstallFailureTest extends TestCase
 
         Http::fake();
         Storage::fake('local');
-        foreach (['installer', 'installer_leader', 'store_manager', 'direksi'] as $role) {
+        foreach (['installer', 'installer_leader', 'store_manager', 'direksi', 'admin'] as $role) {
             Role::findOrCreate($role, 'web');
         }
         $this->store = Store::create(['city' => 'Jakarta', 'address' => 'Jl. Test 1', 'name' => 'Toko A', 'is_active' => true]);
         $this->installer = $this->user('installer');
+        $this->admin = $this->user('admin');
         $customer = Customer::create(['name' => 'Budi', 'phone_number' => '0812' . random_int(1000000, 9999999)]);
         $this->booking = Booking::create([
             'booking_number' => 'BKG-TEST-' . uniqid(), 'customer_id' => $customer->id, 'store_id' => $this->store->id,
@@ -61,8 +63,8 @@ class InstallFailureTest extends TestCase
 
     private function submit(?User $by = null, array $overrides = [])
     {
-        return $this->actingAs($by ?? $this->installer, 'api')->post("/api/staff/spks/{$this->spk->id}/failures", array_merge([
-            'part' => 'Kap Mesin', 'cause' => 'salah_potong', 'photo' => UploadedFile::fake()->image('gagal.jpg', 400, 400),
+        return $this->actingAs($by ?? $this->admin, 'api')->post("/api/staff/spks/{$this->spk->id}/failures", array_merge([
+            'responsible_user_id' => $this->installer->id, 'part' => 'Kap Mesin', 'cause' => 'salah_potong', 'photo' => UploadedFile::fake()->image('gagal.jpg', 400, 400),
         ], $overrides), ['Accept' => 'application/json']);
     }
 
@@ -71,9 +73,9 @@ class InstallFailureTest extends TestCase
         return InstallFailureRequest::firstOrFail();
     }
 
-    public function test_an_installer_submits_and_becomes_the_responsible_person_without_any_meters(): void
+    public function test_an_admin_submits_for_the_responsible_installer_without_any_meters(): void
     {
-        $this->submit()->assertStatus(201)->assertJsonPath('data.status', 'diajukan')->assertJsonPath('data.responsible.id', $this->installer->id);
+        $this->submit()->assertStatus(201)->assertJsonPath('data.status', 'diajukan')->assertJsonPath('data.responsible.id', $this->installer->id)->assertJsonPath('data.requested_by', $this->admin->name);
 
         $failure = $this->failure();
         $this->assertSame($this->booking->id, $failure->booking_id);
@@ -83,62 +85,75 @@ class InstallFailureTest extends TestCase
         $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('install_failure_requests', 'meters'));
     }
 
-    public function test_parts_outside_the_rules_or_the_booked_product_cannot_be_submitted_and_a_photo_is_required(): void
+    public function test_parts_outside_the_rules_or_the_booked_product_cannot_be_submitted(): void
     {
         $this->submit(null, ['part' => 'Spion Kiri'])->assertStatus(422);
         $this->submit(null, ['part' => 'Kaca Depan'])->assertStatus(422); // booking hanya PPF
         $this->submit(null, ['cause' => 'tidak_dikenal'])->assertStatus(422);
-        $this->actingAs($this->installer, 'api')->postJson("/api/staff/spks/{$this->spk->id}/failures", ['part' => 'Kap Mesin', 'cause' => 'robek'])->assertStatus(422);
 
         $this->assertSame(0, InstallFailureRequest::count());
     }
 
-    public function test_the_chain_is_installer_then_leader_then_store_manager_and_directors_are_told(): void
+    public function test_the_photo_is_required(): void
     {
-        $leader = $this->user('installer_leader');
+        $this->actingAs($this->admin, 'api')->postJson("/api/staff/spks/{$this->spk->id}/failures", ['part' => 'Kap Mesin', 'cause' => 'robek', 'responsible_user_id' => $this->installer->id])
+            ->assertStatus(422)->assertJsonPath('errors.photo.0', 'Foto potongan yang gagal wajib diisi.');
+        $this->submit(null, ['photo' => 'bukan-gambar'])->assertStatus(422);
+
+        $this->assertSame(0, InstallFailureRequest::count());
+    }
+
+    public function test_the_chain_is_admin_then_store_manager_directly_and_directors_are_told(): void
+    {
         $manager = $this->user('store_manager');
-        $this->user('direksi');
+        $direksi = $this->user('direksi');
         $this->submit()->assertStatus(201);
         $id = $this->failure()->id;
 
-        // Store manager tidak bisa melompati verifikasi leader.
-        $this->actingAs($manager, 'api')->postJson("/api/staff/failures/{$id}/approve")->assertStatus(422);
+        // Store manager diberi tahu, dan tidak ada langkah verifikasi leader lagi.
+        $this->assertNotEmpty($manager->fresh()->notifications->filter(fn ($n) => str_contains($n->data['title'] ?? '', 'menunggu persetujuan')));
+        $this->actingAs($this->user('installer_leader'), 'api')->postJson("/api/staff/failures/{$id}/verify")->assertStatus(404);
 
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertOk()->assertJsonPath('data.status', 'diverifikasi');
         $this->actingAs($manager, 'api')->postJson("/api/staff/failures/{$id}/approve")->assertOk()->assertJsonPath('data.status', 'disetujui');
 
         $this->assertSame($manager->id, $this->failure()->approved_by);
-        $this->assertSame($leader->id, $this->failure()->verified_by);
+        $this->assertNull($this->failure()->verified_by);
+        $this->assertNotEmpty($direksi->fresh()->notifications);
     }
 
-    public function test_nobody_verifies_or_approves_their_own_submission_and_installers_cannot_decide(): void
+    public function test_only_admin_store_manager_and_full_access_can_submit_and_nobody_approves_their_own(): void
     {
         $leader = $this->user('installer_leader');
         $manager = $this->user('store_manager');
+        $other = $this->user('store_manager');
 
-        // Leader mengajukan atas nama installer: tidak boleh memverifikasinya sendiri.
-        $this->submit($leader, ['responsible_user_id' => $this->installer->id])->assertStatus(201)->assertJsonPath('data.responsible.id', $this->installer->id);
+        // Installer dan leader installer tidak lagi mengajukan sendiri.
+        $this->submit($this->installer)->assertStatus(403);
+        $this->submit($leader)->assertStatus(403);
+        $this->assertSame(0, InstallFailureRequest::count());
+
+        // Store manager boleh menginput, tetapi tidak boleh menyetujuinya sendiri; store manager lain boleh.
+        $this->submit($manager)->assertStatus(201);
         $id = $this->failure()->id;
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertStatus(422);
-        $this->actingAs($this->installer, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertStatus(422);
-
-        // Store manager yang mengajukan tidak boleh menyetujuinya sendiri.
-        InstallFailureRequest::whereKey($id)->update(['status' => 'diverifikasi', 'requested_by' => $manager->id]);
         $this->actingAs($manager, 'api')->postJson("/api/staff/failures/{$id}/approve")->assertStatus(422);
+        $this->actingAs($this->installer, 'api')->postJson("/api/staff/failures/{$id}/approve")->assertStatus(422);
+        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/approve")->assertStatus(422);
+        $this->actingAs($other, 'api')->postJson("/api/staff/failures/{$id}/approve")->assertOk();
     }
 
-    public function test_an_installer_cannot_pick_another_responsible_person(): void
+    public function test_the_responsible_person_is_required_and_must_be_an_installer_of_the_store(): void
     {
-        $other = $this->user('installer');
-
-        $this->submit($this->installer, ['responsible_user_id' => $other->id])->assertStatus(422);
+        $this->submit(null, ['responsible_user_id' => ''])->assertStatus(422);
+        $this->submit(null, ['responsible_user_id' => $this->user('store_manager')->id])->assertStatus(422);
+        $otherStore = Store::create(['city' => 'Bandung', 'address' => 'Jl. B', 'name' => 'Toko B', 'is_active' => true]);
+        $this->submit(null, ['responsible_user_id' => $this->user('installer', $otherStore)->id])->assertStatus(422);
         $this->assertSame(0, InstallFailureRequest::count());
     }
 
     public function test_a_second_open_request_for_the_same_part_is_refused_until_the_first_is_closed(): void
     {
         // Dua pengajuan terbuka untuk bagian yang sama berarti dua hak mengambil roll (ketuk ganda); audit Stok 2026-11-30.
-        $leader = $this->user('installer_leader');
+        $manager = $this->user('store_manager');
         $this->submit()->assertStatus(201);
         $this->submit()->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'masih diproses'));
         $this->assertSame(1, InstallFailureRequest::count());
@@ -147,57 +162,53 @@ class InstallFailureTest extends TestCase
         // Bagian lain tetap boleh, dan setelah yang pertama ditolak bagian yang sama boleh diajukan lagi.
         $this->submit(null, ['part' => 'Atap'])->assertStatus(201);
         $id = InstallFailureRequest::where('part', 'Kap Mesin')->firstOrFail()->id;
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/reject", ['reason' => 'Foto tidak jelas'])->assertOk();
+        $this->actingAs($manager, 'api')->postJson("/api/staff/failures/{$id}/reject", ['reason' => 'Foto tidak jelas'])->assertOk();
         $this->submit()->assertStatus(201);
         $this->assertSame(3, InstallFailureRequest::count());
     }
 
     public function test_the_store_manager_can_change_the_responsible_person_when_approving(): void
     {
-        $leader = $this->user('installer_leader');
         $manager = $this->user('store_manager');
         $other = $this->user('installer');
         $this->submit()->assertStatus(201);
         $id = $this->failure()->id;
 
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertOk();
         $this->actingAs($manager, 'api')->postJson("/api/staff/failures/{$id}/approve", ['responsible_user_id' => $other->id])->assertOk();
 
         $this->assertSame($other->id, $this->failure()->responsible_user_id);
     }
 
-    public function test_rejection_needs_a_reason_and_the_requester_can_cancel_only_before_verification(): void
+    public function test_rejection_needs_a_reason_and_the_requester_can_cancel_only_before_a_decision(): void
     {
-        $leader = $this->user('installer_leader');
+        $manager = $this->user('store_manager');
         $this->submit()->assertStatus(201);
         $id = $this->failure()->id;
 
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/reject", ['reason' => ''])->assertStatus(422);
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/reject", ['reason' => 'Foto tidak jelas'])->assertOk()->assertJsonPath('data.status', 'ditolak');
+        $this->actingAs($manager, 'api')->postJson("/api/staff/failures/{$id}/reject", ['reason' => ''])->assertStatus(422);
+        $this->actingAs($manager, 'api')->postJson("/api/staff/failures/{$id}/reject", ['reason' => 'Foto tidak jelas'])->assertOk()->assertJsonPath('data.status', 'ditolak');
 
         $this->submit(null, ['part' => 'Atap'])->assertStatus(201);
         $second = InstallFailureRequest::where('part', 'Atap')->firstOrFail();
-        $this->actingAs($this->installer, 'api')->postJson("/api/staff/failures/{$second->id}/cancel")->assertOk()->assertJsonPath('data.status', 'dibatalkan');
+        $this->actingAs($this->admin, 'api')->postJson("/api/staff/failures/{$second->id}/cancel")->assertOk()->assertJsonPath('data.status', 'dibatalkan');
     }
 
     public function test_another_store_cannot_see_or_decide_the_request(): void
     {
         $otherStore = Store::create(['city' => 'Bandung', 'address' => 'Jl. B', 'name' => 'Toko B', 'is_active' => true]);
-        $outsiderLeader = $this->user('installer_leader', $otherStore);
+        $outsiderLeader = $this->user('store_manager', $otherStore);
         $this->submit()->assertStatus(201);
         $id = $this->failure()->id;
 
         $this->actingAs($outsiderLeader, 'api')->getJson("/api/staff/failures/{$id}")->assertStatus(404);
-        $this->actingAs($outsiderLeader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertStatus(404);
+        $this->actingAs($outsiderLeader, 'api')->postJson("/api/staff/failures/{$id}/approve")->assertStatus(404);
     }
 
     public function test_the_approved_request_is_collected_through_roll_usage_once_and_only_for_the_matching_roll_type(): void
     {
-        $leader = $this->user('installer_leader');
         $manager = $this->user('store_manager');
         $this->submit()->assertStatus(201);
         $failure = $this->failure();
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$failure->id}/verify")->assertOk();
         $this->actingAs($manager, 'api')->postJson("/api/staff/failures/{$failure->id}/approve")->assertOk();
 
         $ppf = FilmProduct::create(['sku' => 'PPF-' . uniqid(), 'name' => 'Film PPF', 'product_type' => 'ppf', 'position' => 'front', 'base_price' => 1, 'is_active' => true]);
@@ -234,10 +245,9 @@ class InstallFailureTest extends TestCase
         $this->submit()->assertStatus(201);
         $id = $this->failure()->id;
 
-        $this->assertCount(1, $this->actingAs($leader, 'api')->getJson('/api/staff/failures?scope=inbox')->json('data'));
-        $this->assertCount(0, $this->actingAs($manager, 'api')->getJson('/api/staff/failures?scope=inbox')->json('data'));
+        // Tanpa verifikasi leader: langsung menunggu store manager.
+        $this->assertCount(0, $this->actingAs($leader, 'api')->getJson('/api/staff/failures?scope=inbox')->json('data'));
 
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertOk();
         $this->assertCount(1, $this->actingAs($manager, 'api')->getJson('/api/staff/failures?scope=inbox')->json('data'));
         $this->assertCount(1, $this->actingAs($this->installer, 'api')->getJson('/api/staff/failures?scope=mine')->json('data'));
         $this->assertTrue($this->actingAs($manager, 'api')->getJson("/api/staff/failures/{$id}")->json('data.can_approve'));
@@ -245,7 +255,6 @@ class InstallFailureTest extends TestCase
 
     public function test_warehouse_staff_see_and_are_told_about_approved_requests_not_only_the_responsible_person(): void
     {
-        $leader = $this->user('installer_leader');
         $manager = $this->user('store_manager');
 
         // Petugas gudang = akun dengan menu PPF/WF (atau Barang) tercentang; akun tanpa menu itu bukan petugas gudang.
@@ -263,7 +272,6 @@ class InstallFailureTest extends TestCase
 
         $this->submit()->assertStatus(201);
         $id = $this->failure()->id;
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertOk();
 
         // Belum disetujui: belum ada yang menunggu bahan.
         $this->assertCount(0, $this->actingAs($warehouse, 'api')->getJson('/api/staff/failures?scope=pickup')->json('data'));
@@ -287,9 +295,8 @@ class InstallFailureTest extends TestCase
         $this->assertNotEmpty(array_filter($titles($this->installer), fn ($t) => str_contains($t, 'Gagal pasang disetujui')));
     }
 
-    public function test_the_store_manager_can_decide_a_verified_failure_from_the_approval_center(): void
+    public function test_the_store_manager_can_decide_a_failure_from_the_approval_center(): void
     {
-        $leader = $this->user('installer_leader');
         $manager = $this->user('store_manager');
         $otherManager = $this->user('store_manager', Store::create(['city' => 'Bandung', 'address' => 'Jl. Test 2', 'name' => 'Toko B', 'is_active' => true]));
         $center = app(\App\Services\ApprovalCenterService::class);
@@ -297,10 +304,6 @@ class InstallFailureTest extends TestCase
         $this->submit()->assertStatus(201);
         $id = $this->failure()->id;
 
-        // Belum diverifikasi leader: belum menunggu store manager.
-        $this->assertCount(0, $center->items($manager, 'install_failure'));
-
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertOk();
 
         $items = $center->items($manager, 'install_failure');
         $this->assertCount(1, $items);
@@ -313,12 +316,10 @@ class InstallFailureTest extends TestCase
 
     public function test_approving_from_the_approval_center_moves_the_failure_to_approved(): void
     {
-        $leader = $this->user('installer_leader');
         $manager = $this->user('store_manager');
 
         $this->submit()->assertStatus(201);
         $id = $this->failure()->id;
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$id}/verify")->assertOk();
 
         app(\App\Services\ApprovalCenterService::class)->source('install_failure')->approve($id, $manager);
 
@@ -328,13 +329,10 @@ class InstallFailureTest extends TestCase
 
     public function test_the_panel_menu_lets_the_store_manager_approve_and_reject_with_a_reason(): void
     {
-        $leader = $this->user('installer_leader');
         $manager = $this->user('store_manager');
         $manager->update(['menu_access' => ['InstallFailureRequestResource']]);
 
         $this->submit()->assertStatus(201);
-        $record = $this->failure();
-        $this->actingAs($leader, 'api')->postJson("/api/staff/failures/{$record->id}/verify")->assertOk();
         $record = $this->failure();
 
         $this->actingAs($manager);
@@ -342,7 +340,7 @@ class InstallFailureTest extends TestCase
         $list->assertCanSeeTableRecords([$record])
             ->callTableAction('reject', $record, ['reason' => ''])
             ->assertHasTableActionErrors(['reason' => 'required']);
-        $this->assertSame(InstallFailureRequest::STATUS_DIVERIFIKASI, $this->failure()->status);
+        $this->assertSame(InstallFailureRequest::STATUS_DIAJUKAN, $this->failure()->status);
 
         // Komponen baru: modal Tolak yang gagal validasi masih terpasang di komponen sebelumnya.
         \Livewire\Livewire::test(\App\Filament\Resources\InstallFailureRequestResource\Pages\ListInstallFailureRequests::class)

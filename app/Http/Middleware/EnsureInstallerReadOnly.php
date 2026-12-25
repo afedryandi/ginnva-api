@@ -10,7 +10,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Installer dan leader installer hanya boleh MELIHAT booking dan SPK (keputusan pemilik 2026-12-21); mengubahnya hanya store manager
  * dan akses penuh. Ditegakkan di server supaya aplikasi mobile versi lama yang tombol ubahnya belum disembunyikan tetap ditolak.
  *
- * Yang dikecualikan sengaja: chat booking (teks dan foto; pesan tahap/Update Tahap tetap ditolak), laporan gagal pasang (/spks/{id}/failures), dan surat izin keluar (diperiksa oleh
+ * Yang dikecualikan sengaja: chat booking (teks dan foto; pesan tahap/Update Tahap tetap ditolak), dan surat izin keluar (diperiksa oleh
  * akun yang diberi hak jaga), karena itu alur sendiri dan bukan mengubah data booking/SPK.
  */
 class EnsureInstallerReadOnly
@@ -24,7 +24,6 @@ class EnsureInstallerReadOnly
 
     private const EXEMPT_PATHS = [
         '#^api/staff/bookings/[^/]+/messages$#',
-        '#^api/staff/spks/[^/]+/failures$#',
         '#^api/staff/bookings/[^/]+/exit-permit(/|$)#',
     ];
 

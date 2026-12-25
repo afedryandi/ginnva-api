@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Storage;
  *  GET  /api/staff/bookings/{id}/handover  catatan serah terima (bila ada) + apa yang wajib untuk booking ini
  *  POST /api/staff/bookings/{id}/handover  catat serah terima (multipart bila ada foto); sekali per booking
  *
+ * Syarat urutan: surat izin keluar terverifikasi penjaga, lalu invoice lunas, baru serah terima (recordBlocker).
  * Tidak mengubah status booking: menyelesaikan booking tetap lewat /complete (yang, bila config booking.handover_required
  * menyala, mewajibkan catatan ini).
  */
@@ -156,6 +157,17 @@ class BookingHandoverController extends Controller
         // Surat izin keluar kendaraan: serah terima dicatat setelah penjaga memverifikasi kode pengambil.
         if (! \App\Models\VehicleExitPermit::where('booking_id', $booking->id)->whereNotNull('used_at')->exists()) {
             return 'Serah terima baru bisa dicatat setelah surat izin keluar kendaraan terverifikasi oleh penjaga.';
+        }
+
+        // Urutan: penjemput diverifikasi di lokasi, invoice lunas, baru serah terima unit (2026-12-22, berlaku untuk semua booking).
+        $invoice = \App\Services\InvoiceSaleSync::sourceInvoice($booking->id);
+
+        if (! $invoice) {
+            return 'Serah terima baru bisa dicatat setelah invoice terbit dan lunas.';
+        }
+
+        if ($invoice->status !== 'paid' || $invoice->remainingAmount() > 0) {
+            return 'Invoice ' . $invoice->invoice_number . ' belum lunas (sisa Rp ' . number_format(max(0, $invoice->remainingAmount()), 0, ',', '.') . '). Serah terima baru bisa dicatat setelah lunas.';
         }
 
         return null;

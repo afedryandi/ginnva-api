@@ -167,7 +167,19 @@ class InvoiceBookingPrefill
             ->filter(fn ($row) => in_array($row->position, [...Booking::PPF_PARTS, Booking::PPF_ALL], true))
             ->values();
 
-        // Beberapa varian (panel satu per satu, atau "Full Body" dengan lebih dari satu varian): satu baris per varian.
+        // Full Body dijual sebagai satu paket: satu baris, produk tambahan dan panelnya ditulis di keterangan.
+        $whole = $parts->where('position', Booking::PPF_ALL)->sortBy('id')->values();
+
+        if ($booking->ppf_scope === Booking::PPF_SCOPE_FULL_BODY && $whole->isNotEmpty()) {
+            $note = collect([$whole->map(fn ($row) => $row->filmProduct?->name)->filter()->unique()->implode(', ')])
+                ->merge($parts->where('position', '!=', Booking::PPF_ALL)->sortBy('id')->groupBy('film_product_id')
+                    ->map(fn ($rows) => $rows->pluck('position')->implode(', ') . ': ' . $rows->first()->filmProduct?->name)->values())
+                ->filter()->implode('; ');
+
+            return [self::line($title, $whole->first()->film_product_id, null, $note ?: null, 'ppf')];
+        }
+
+        // Panel satu per satu (PPF Part): satu baris per panel.
         if ($parts->isNotEmpty()) {
             return $parts->map(fn ($row) => self::line(
                 $title . ' — ' . $row->position,

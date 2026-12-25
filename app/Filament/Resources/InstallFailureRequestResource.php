@@ -84,8 +84,8 @@ class InstallFailureRequestResource extends Resource
     private static function statusOptions(): array
     {
         return [
-            InstallFailureRequest::STATUS_DIAJUKAN => 'Menunggu Verifikasi',
-            InstallFailureRequest::STATUS_DIVERIFIKASI => 'Menunggu Persetujuan',
+            InstallFailureRequest::STATUS_DIAJUKAN => 'Menunggu Persetujuan',
+            InstallFailureRequest::STATUS_DIVERIFIKASI => 'Menunggu Persetujuan (lama)',
             InstallFailureRequest::STATUS_DISETUJUI => 'Disetujui',
             InstallFailureRequest::STATUS_DIAMBIL => 'Bahan Diambil',
             InstallFailureRequest::STATUS_DITOLAK => 'Ditolak',
@@ -93,23 +93,16 @@ class InstallFailureRequestResource extends Resource
         ];
     }
 
-    private static function canVerify(InstallFailureRequest $record): bool
-    {
-        $user = auth()->user();
-
-        return $record->status === InstallFailureRequest::STATUS_DIAJUKAN && $user && app(InstallFailureService::class)->canVerify($user, $record);
-    }
-
     private static function canApprove(InstallFailureRequest $record): bool
     {
         $user = auth()->user();
 
-        return $record->status === InstallFailureRequest::STATUS_DIVERIFIKASI && $user && app(InstallFailureService::class)->canApprove($user, $record);
+        return in_array($record->status, [InstallFailureRequest::STATUS_DIAJUKAN, InstallFailureRequest::STATUS_DIVERIFIKASI], true) && $user && app(InstallFailureService::class)->canApprove($user, $record);
     }
 
     private static function canReject(InstallFailureRequest $record): bool
     {
-        return static::canVerify($record) || static::canApprove($record);
+        return static::canApprove($record);
     }
 
     /** Jalankan satu langkah layanan dan tampilkan hasilnya; aturan yang menolak ditampilkan sebagai pesan, bukan galat. */
@@ -149,20 +142,6 @@ class InstallFailureRequestResource extends Resource
                 Tables\Filters\SelectFilter::make('status')->label('Status')->options(static::statusOptions()),
             ])
             ->actions([
-                Tables\Actions\Action::make('verify')
-                    ->label('Verifikasi')
-                    ->icon('heroicon-o-check-badge')
-                    ->iconButton()
-                    ->tooltip('Verifikasi')
-                    ->color('info')
-                    ->visible(fn (InstallFailureRequest $record) => static::canVerify($record))
-                    ->requiresConfirmation()
-                    ->modalDescription('Pastikan bagian yang gagal dan foto buktinya sesuai, lalu teruskan ke store manager.')
-                    ->action(fn (InstallFailureRequest $record) => static::run(
-                        fn () => app(InstallFailureService::class)->verify($record, auth()->user()),
-                        'Pengajuan diverifikasi', 'Gagal memverifikasi',
-                    )),
-
                 Tables\Actions\Action::make('approve')
                     ->label('Setujui')
                     ->icon('heroicon-o-check-circle')
@@ -216,7 +195,7 @@ class InstallFailureRequestResource extends Resource
         $count = static::getEloquentQuery()
             ->whereIn('status', [InstallFailureRequest::STATUS_DIAJUKAN, InstallFailureRequest::STATUS_DIVERIFIKASI])
             ->get()
-            ->filter(fn (InstallFailureRequest $r) => static::canVerify($r) || static::canApprove($r))
+            ->filter(fn (InstallFailureRequest $r) => static::canApprove($r))
             ->count();
 
         return $count > 0 ? (string) $count : null;

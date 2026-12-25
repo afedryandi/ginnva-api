@@ -304,6 +304,7 @@ class AuthController extends Controller
             'can_issue_exit_permit' => $user->canIssueExitPermit(),
             'can_verify_exit_permit' => $user->canVerifyAnyExitPermit(),
             'has_spk_access'       => $user->hasSpkAccess(),
+            'can_submit_install_failure' => $user->canSubmitInstallFailure(),
             'has_quotation_access' => $user->hasQuotationAccess(),
             // Layar Jadwal Kerja di aplikasi hanya untuk yang benar-benar punya jadwal, dan hanya bila fitur dinyalakan (config/features.php).
             'has_work_schedule' => (bool) config('features.work_schedules', false)

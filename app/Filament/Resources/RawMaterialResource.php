@@ -233,6 +233,13 @@ class RawMaterialResource extends Resource
                         ->suffix(fn (Forms\Get $get) => $get('unit'))
                         ->helperText('Opsional — kalau diisi, pengambilan (memo dan Catat Stok Keluar) harus kelipatan angka ini, mis. 250. Kosongkan kalau bebas.'),
 
+                    Forms\Components\TextInput::make('package_label')
+                        ->label('Nama Kemasan')
+                        ->maxLength(20)
+                        ->placeholder('botol')
+                        ->datalist(['botol', 'pcs', 'kaleng', 'tube'])
+                        ->helperText('Opsional, untuk bahan dengan Kelipatan Pengambilan: sebutan satu kemasan di layar memo, mis. pcs untuk clay. Kosong berarti botol.'),
+
                     Forms\Components\TextInput::make('diluted_volume')
                         ->label('Isi Botol Setelah Dicampur Air')
                         ->numeric()
@@ -240,9 +247,18 @@ class RawMaterialResource extends Resource
                         ->suffix(fn (Forms\Get $get) => $get('unit'))
                         ->helperText('Opsional, untuk bahan yang dicampur air sebelum dipakai (mis. 150 bila 1 botol = 30 murni + 120 air). Hanya label di layar memo aplikasi; stok tetap terpotong sebesar bahan murni.'),
 
+                    Forms\Components\Toggle::make('is_non_stock')
+                        ->label('Non Stok')
+                        ->live()
+                        ->helperText('Hanya dicatat jumlah pengambilannya lewat memo. Stok tidak dipantau. Tidak bisa diubah pada bahan yang sudah punya stok atau riwayat.')
+                        ->disabled(fn (?RawMaterial $record, Forms\Get $get) => (bool) $get('is_shared_pack') || $record !== null && ! $record->is_non_stock && (abs((float) $record->current_stock) > 0.001 || $record->is_shared_pack || $record->movements()->exists()))
+                        ->columnSpanFull(),
+
                     Forms\Components\Toggle::make('is_shared_pack')
                         ->label('Bahan Pakai Bersama (kemasan tidak dibagi)')
-                        ->helperText('Nyalakan untuk bahan yang tidak bisa diambil sedikit-sedikit dan pemakaiannya per mobil tidak pasti (mis. tabung semprot 400 ml, clay 200 g). Stok tetap per kemasan; sistem mencatat satu kemasan melayani berapa booking sampai habis, dan biayanya dibagi ke booking itu. Installer mencentang bahan ini di SPK tiap pekerjaan.')
+                        ->live()
+                        ->disabled(fn (Forms\Get $get) => (bool) $get('is_non_stock'))
+                        ->helperText('Nyalakan untuk bahan yang tidak bisa diambil sedikit-sedikit dan pemakaiannya per mobil tidak pasti (mis. tabung semprot 400 ml, clay 200 g). Stok tetap per kemasan; sistem mencatat satu kemasan melayani berapa booking sampai habis, dan biayanya dibagi ke booking itu. Booking yang dilayani dicatat lewat memo pengambilan di aplikasi staff, bukan dari SPK.')
                         ->columnSpanFull(),
 
                     Forms\Components\TextInput::make('adjustment_note_threshold')
@@ -268,6 +284,7 @@ class RawMaterialResource extends Resource
                         ->helperText('Opsional — hanya untuk batch stok awal; kosongkan kalau tidak punya masa pakai. Batch berikutnya diisi lewat "Catat Stok".'),
 
                     Forms\Components\TextInput::make('current_stock')
+                        ->hidden(fn (Forms\Get $get) => (bool) $get('is_non_stock'))
                         ->label(fn (?RawMaterial $record) => $record === null ? 'Stok Awal' : 'Stok Saat Ini')
                         ->numeric()
                         ->default(0)
@@ -429,7 +446,7 @@ class RawMaterialResource extends Resource
                     ->numeric(decimalPlaces: 2)
                     ->alignEnd()
                     ->sortable()
-                    ->formatStateUsing(fn (RawMaterial $record) => number_format((float) $record->current_stock, 2) . ' ' . $record->unit)
+                    ->formatStateUsing(fn (RawMaterial $record) => $record->is_non_stock ? 'Non Stok' : number_format((float) $record->current_stock, 2) . ' ' . $record->unit)
                     ->badge()
                     ->color(fn (RawMaterial $record) => $record->isLowStock() ? 'danger' : 'success'),
 
@@ -528,7 +545,7 @@ class RawMaterialResource extends Resource
                     ->trueLabel('Menipis')
                     ->falseLabel('Aman')
                     ->queries(
-                        true: fn ($query) => $query->whereNotNull('reorder_point')
+                        true: fn ($query) => $query->stocked()->whereNotNull('reorder_point')
                             ->whereColumn('current_stock', '<=', 'reorder_point'),
                         false: fn ($query) => $query->where(fn ($q) => $q->whereNull('reorder_point')
                             ->orWhereColumn('current_stock', '>', 'reorder_point')),
@@ -612,6 +629,7 @@ class RawMaterialResource extends Resource
                 Tables\Actions\ViewAction::make()->iconButton()->tooltip('Lihat detail'),
 
                 Tables\Actions\Action::make('record_movement')
+                    ->hidden(fn (RawMaterial $record) => $record->is_non_stock)
                     ->label('Catat Stok')
                     ->icon('heroicon-o-arrow-path')
                     ->button()
@@ -775,6 +793,7 @@ class RawMaterialResource extends Resource
                 Tables\Actions\EditAction::make(),
 
                 Tables\Actions\Action::make('adjust_stock')
+                    ->hidden(fn (RawMaterial $record) => $record->is_non_stock)
                     ->label('Sesuaikan Stok')
                     ->icon('heroicon-o-scale')
                     ->color('warning')
@@ -821,6 +840,7 @@ class RawMaterialResource extends Resource
                 // yang generik: ada alasan terstruktur + jurnal kerugian
                 // otomatis (6520). Lihat StockWriteOffService.
                 Tables\Actions\Action::make('write_off')
+                    ->hidden(fn (RawMaterial $record) => $record->is_non_stock)
                     ->label('Catat Stok Terbuang')
                     ->icon('heroicon-o-trash')
                     ->color('danger')

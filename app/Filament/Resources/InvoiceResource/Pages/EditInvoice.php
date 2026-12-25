@@ -95,7 +95,9 @@ class EditInvoice extends EditRecord
             'quantity' => $item->quantity,
             'unit' => $item->unit,
             'price' => $item->price,
+            'discount_type' => $item->discount_type,
             'discount_percent' => $item->discount_percent,
+            'discount_amount' => $item->discount_amount,
             'note' => $item->note,
         ])->toArray();
 
