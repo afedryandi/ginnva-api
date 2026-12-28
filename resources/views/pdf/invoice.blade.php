@@ -2,7 +2,8 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Invoice {{ $invoice->invoice_number }}</title>
+    {{-- Belum lunas (termasuk baru DP) disebut Tagihan; baru disebut Invoice setelah lunas (2026-12-28). Nomornya tidak berubah. --}}
+    <title>{{ $invoice->remainingAmount() <= 0 ? 'Invoice' : 'Tagihan' }} {{ $invoice->invoice_number }}</title>
     {{-- Tata letak mengikuti contoh invoice yang dipakai perusahaan (2026-12-16): judul dan status di atas, data perusahaan di kiri dan nomor
          di kanan, kolom Ditagihkan kepada / Dikirimkan ke, tabel barang, total di kanan, lalu Keterangan dan Syarat dan Ketentuan.
          Tidak ada kolom Pajak karena modul Invoice belum menyimpan pajak per barang (lihat catatan di model Invoice). --}}
@@ -11,6 +12,7 @@
         $company = \App\Models\FinanceSetting::companyProfile();
         $money = fn ($value) => 'Rp ' . number_format((float) $value, 0, ',', '.');
         $remaining = max(0, $invoice->remainingAmount());
+        $docName = $invoice->remainingAmount() <= 0 ? 'Invoice' : 'Tagihan';
 
         if ($invoice->status === 'void') {
             $statusText = 'Void';
@@ -71,7 +73,7 @@
 
     <table class="top">
         <tr>
-            <td class="doc-title">Invoice</td>
+            <td class="doc-title">{{ $docName }}</td>
             <td class="doc-status">{{ $statusText }}@if ($invoice->booking && ! $invoice->booking->isPenjualan())<br><span style="font-size: 22px; color: #1d4ed8;">FREE</span>@endif</td>
         </tr>
     </table>
@@ -91,7 +93,7 @@
             </td>
             <td style="width: 48%;">
                 <table class="meta" style="width: 100%;">
-                    <tr><td class="k">No. Invoice</td><td>: {{ $invoice->invoice_number }}</td></tr>
+                    <tr><td class="k">No. {{ $docName }}</td><td>: {{ $invoice->invoice_number }}</td></tr>
                     <tr><td class="k">Tanggal Dibuat</td><td>: {{ $invoice->issue_date?->translatedFormat('j F Y') ?? '-' }}</td></tr>
                 </table>
             </td>

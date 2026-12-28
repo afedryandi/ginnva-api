@@ -192,6 +192,8 @@ class ItemsRelationManager extends RelationManager
                             ->required(fn (Forms\Get $get) => $get('item_type') === 'offcut')
                             ->helperText('Potongan yang masih tersimpan di toko memo ini. Tertera kode roll asalnya; garansi memakai kode roll itu.')
                             ->options(fn () => ScrollCodeOffcut::stored()
+                                // Sisa berukuran (kaca film) dicatat lewat barang rollnya, bukan lewat memo.
+                                ->whereNull('length_cm')
                                 ->with('scrollCode:id,code')
                                 ->when($this->getOwnerRecord()->store_id, fn ($q, $storeId) => $q->where(fn ($w) => $w->where('store_id', $storeId)->orWhereNull('store_id')))
                                 ->orderBy('scroll_code_id')

@@ -61,6 +61,8 @@ class ScrollCodeUsagesRelationManager extends RelationManager
                     ->sortable(),
             ])
             ->actions([
+                \App\Filament\Support\CutFields::viewAction(fn (ScrollCodeUsage $record) => $record->cut_layout),
+
                 // Sinkron dengan UsagesRelationManager (ScrollCodeResource)
                 // — lihat catatan lengkap di sana.
                 Tables\Actions\Action::make('reverse')
@@ -73,7 +75,15 @@ class ScrollCodeUsagesRelationManager extends RelationManager
                     ->action(function (ScrollCodeUsage $record) {
                         /** @var ScrollCode $scrollCode */
                         $scrollCode = $record->scrollCode;
-                        $scrollCode->reverseUsage($record);
+
+                        try {
+                            $scrollCode->reverseUsage($record);
+                        } catch (\InvalidArgumentException $e) {
+                            Notification::make()->title('Pemakaian tidak bisa dibatalkan')->body($e->getMessage())->danger()->send();
+
+                            return;
+                        }
+
 
                         Notification::make()->title('Pemakaian dibatalkan, meter dikembalikan')->success()->send();
                     }),

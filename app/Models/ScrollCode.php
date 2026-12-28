@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\WindowFilmCut;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\LogOptions;
@@ -98,21 +99,34 @@ class ScrollCode extends Model
     }
 
     /**
-     * Simpan potongan sisa (wasted) dari gulungan ini: satu baris per potongan, tanpa ukuran. Bukan stok inventori dan tanpa nilai uang.
+     * Simpan potongan sisa (wasted) dari gulungan ini: satu baris per potongan, ukurannya opsional (kaca film). Bukan stok inventori dan tanpa nilai uang.
      *
      * @return \Illuminate\Support\Collection<int, ScrollCodeOffcut>
      *
      * @throws \InvalidArgumentException
      */
-    public function storeOffcuts(int $count, ?string $location, ?string $notes, ?int $userId, ?int $originMemoId = null): \Illuminate\Support\Collection
+    public function storeOffcuts(int $count, ?string $location, ?string $notes, ?int $userId, ?int $originMemoId = null, ?int $lengthCm = null, ?int $widthCm = null): \Illuminate\Support\Collection
     {
+        if (($lengthCm === null) !== ($widthCm === null)) {
+            throw new \InvalidArgumentException('Isi panjang dan lebar potongan, atau kosongkan keduanya.');
+        }
+
+        if ($lengthCm !== null && ($lengthCm < 1 || $lengthCm > 3000 || $widthCm < 1 || $widthCm > WindowFilmCut::ROLL_WIDTH_CM)) {
+            throw new \InvalidArgumentException('Ukuran potongan tidak wajar: panjang sampai 3000 cm, lebar sampai ' . WindowFilmCut::ROLL_WIDTH_CM . ' cm.');
+        }
+
         if ($count < 1 || $count > 50) {
             throw new \InvalidArgumentException('Jumlah potongan harus antara 1 dan 50.');
         }
 
-        return DB::transaction(function () use ($count, $location, $notes, $userId, $originMemoId) {
+        return DB::transaction(function () use ($count, $location, $notes, $userId, $originMemoId, $lengthCm, $widthCm) {
+            self::whereKey($this->id)->lockForUpdate()->firstOrFail();
+
             return collect(range(1, $count))->map(fn () => $this->offcuts()->create([
                 'store_id' => $this->store_id,
+                'length_cm' => $lengthCm,
+                'width_cm' => $widthCm,
+                'piece_no' => $this->nextPieceNo(),
                 'origin_memo_id' => $originMemoId,
                 'location' => $location !== null && trim($location) !== '' ? trim($location) : null,
                 'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : null,
@@ -120,6 +134,71 @@ class ScrollCode extends Model
                 'created_by' => $userId,
             ]));
         });
+    }
+
+    /** Nomor potongan berikutnya pada roll ini; melewati id sisa lama (tanpa nomor) supaya kodenya tidak kembar. Panggil saat baris roll terkunci. */
+    public function nextPieceNo(): int
+    {
+        $next = (int) $this->offcuts()->max('piece_no') + 1;
+
+        while ($this->offcuts()->whereNull('piece_no')->whereKey($next)->exists()) {
+            $next++;
+        }
+
+        return $next;
+    }
+
+    public function isWindowFilm(): bool
+    {
+        return $this->filmProduct?->product_type === 'window_film';
+    }
+
+    /**
+     * Catat pemakaian roll kaca film sebagai ukuran potongan: meter berkurang sebesar potongan terpanjang, sisanya disimpan berukuran dan berkode.
+     *
+     * @param  array<int, array{length_cm: int|string, width_cm: int|string}>  $pieces
+     *
+     * @throws \InvalidArgumentException
+     */
+    public function recordCut(array $pieces, ?int $userId = null, ?string $note = null, ?int $bookingId = null, ?int $spkId = null, ?string $spkNumber = null, ?int $failureRequestId = null): ScrollCodeUsage
+    {
+        if (! $this->isWindowFilm()) {
+            throw new \InvalidArgumentException('Ukuran potongan hanya untuk roll kaca film.');
+        }
+
+        $plan = WindowFilmCut::plan($pieces, null, WindowFilmCut::ROLL_WIDTH_CM);
+
+        return DB::transaction(function () use ($plan, $userId, $note, $bookingId, $spkId, $spkNumber, $failureRequestId) {
+            $usage = $this->recordUsage(round($plan['length_cm'] / 100, 2), $userId, $note, $bookingId, $spkId, $spkNumber, $failureRequestId);
+            $usage->update(['cut_layout' => $this->storeLeftovers($plan, $userId, ['scroll_code_usage_id' => $usage->id])]);
+
+            return $usage;
+        });
+    }
+
+    /**
+     * Simpan sisa dari hitungan potongan dan kembalikan susunannya lengkap dengan id dan kode tiap sisa (untuk gambar).
+     *
+     * @param  array<string, mixed>  $plan  hasil WindowFilmCut::plan()
+     * @param  array<string, int>  $origin  asal sisa: scroll_code_usage_id atau parent_offcut_id
+     * @return array<string, mixed>
+     */
+    public function storeLeftovers(array $plan, ?int $userId, array $origin): array
+    {
+        foreach ($plan['leftovers'] as $index => $rect) {
+            $offcut = $this->offcuts()->create($origin + [
+                'store_id' => $this->store_id,
+                'length_cm' => $rect['length_cm'],
+                'width_cm' => $rect['width_cm'],
+                'piece_no' => $this->nextPieceNo(),
+                'status' => ScrollCodeOffcut::STORED,
+                'created_by' => $userId,
+            ]);
+            $offcut->setRelation('scrollCode', $this);
+            $plan['leftovers'][$index] += ['offcut_id' => $offcut->id, 'code' => $offcut->code()];
+        }
+
+        return $plan;
     }
 
     /**
@@ -223,13 +302,13 @@ class ScrollCode extends Model
      *         atau gulungan ini belum punya total_length_meters (tidak bisa
      *         dilacak per meter).
      */
-    public function recordUsage(float $meters, ?int $userId = null, ?string $note = null, ?int $bookingId = null, ?int $spkId = null, ?string $spkNumber = null, ?int $failureRequestId = null): void
+    public function recordUsage(float $meters, ?int $userId = null, ?string $note = null, ?int $bookingId = null, ?int $spkId = null, ?string $spkNumber = null, ?int $failureRequestId = null): ScrollCodeUsage
     {
         if ($meters <= 0) {
             throw new \InvalidArgumentException('Jumlah meter harus lebih besar dari 0.');
         }
 
-        DB::transaction(function () use ($meters, $userId, $note, $bookingId, $spkId, $spkNumber, $failureRequestId) {
+        return DB::transaction(function () use ($meters, $userId, $note, $bookingId, $spkId, $spkNumber, $failureRequestId) {
             $scrollCode = self::where('id', $this->id)->lockForUpdate()->firstOrFail();
 
             if ($scrollCode->remaining_length_meters === null) {
@@ -276,7 +355,7 @@ class ScrollCode extends Model
                 $spk = $failure->spk_id ? Spk::withoutGlobalScopes()->find($failure->spk_id) : $spk;
             }
 
-            $scrollCode->usages()->create([
+            $usage = $scrollCode->usages()->create([
                 'meters' => $meters,
                 'note' => $note,
                 'user_id' => $userId,
@@ -287,6 +366,8 @@ class ScrollCode extends Model
             ]);
 
             $this->setRawAttributes($scrollCode->getAttributes());
+
+            return $usage;
         });
     }
 
@@ -315,6 +396,13 @@ class ScrollCode extends Model
             $scrollCode = self::where('id', $this->id)->lockForUpdate()->firstOrFail();
 
             $isLatest = ! $scrollCode->usages()->where('id', '>', $usage->id)->exists();
+
+            // Sisa berukuran dari pemakaian ini ikut hilang; kalau sudah ada yang dipakai atau dibuang, potongan fisiknya tidak bisa disatukan lagi.
+            $leftovers = ScrollCodeOffcut::where('scroll_code_usage_id', $usage->id)->lockForUpdate()->get();
+            if ($leftovers->contains(fn (ScrollCodeOffcut $o) => $o->status !== ScrollCodeOffcut::STORED)) {
+                throw new \InvalidArgumentException('Pemakaian ini tidak bisa dibatalkan: ada sisa potongannya yang sudah dipakai atau dibuang.');
+            }
+            $leftovers->each->delete();
 
             $restored = round((float) $scrollCode->remaining_length_meters + (float) $usage->meters, 2);
 

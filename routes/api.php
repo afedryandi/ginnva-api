@@ -550,6 +550,8 @@ Route::prefix('staff')->group(function () {
         Route::get('/inventory/{code}/spks', [StaffInventoryController::class, 'spks']);
         Route::get('/inventory/{code}/offcuts', [StaffInventoryController::class, 'offcuts']);
         Route::post('/inventory/{code}/offcuts/{id}/use', [StaffInventoryController::class, 'useOffcut'])->middleware('throttle:30,1');
+        Route::post('/inventory/{code}/offcuts/{id}/discard', [StaffInventoryController::class, 'discardOffcut'])->middleware('throttle:30,1');
+        Route::post('/inventory/{code}/cut-preview', [StaffInventoryController::class, 'cutPreview'])->middleware('throttle:120,1');
         Route::post('/inventory/{code}/movement', [StaffInventoryController::class, 'storeMovement'])
             ->middleware('throttle:30,1');
         Route::post('/inventory/{code}/mark-scroll-code-used', [StaffInventoryController::class, 'markScrollCodeUsed'])
@@ -760,5 +762,8 @@ Route::prefix('pricelist')->group(function () {
         Route::get('/prices', [PricelistController::class, 'prices']);
         // Invoice draf di panel dari isian kalkulator; harga dihitung ulang di server.
         Route::post('/invoice', [PricelistController::class, 'createInvoice'])->middleware('throttle:20,1');
+        // Tab PPF: harga per ukuran mobil dari Produk PPF di panel.
+        Route::get('/ppf', [PricelistController::class, 'ppf']);
+        Route::post('/invoice-ppf', [PricelistController::class, 'createPpfInvoice'])->middleware('throttle:20,1');
     });
 });

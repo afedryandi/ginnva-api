@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\InventoryItem;
 use App\Models\ScrollCode;
+use App\Support\WindowFilmCut;
 use App\Models\Store;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,12 @@ class InventoryController extends Controller
      * Mengubah data (catat masuk/keluar, pemakaian meter, tandai habis) butuh izin Ubah eksplisit selain akses menu; pemegang menu
      * saja hanya boleh membaca. Mengembalikan respons penolakan, atau null bila boleh.
      */
+    private const PIECE_RULES = [
+        'pieces' => 'nullable|array|max:' . WindowFilmCut::MAX_PIECES,
+        'pieces.*.length_cm' => 'required|integer|min:1|max:3000',
+        'pieces.*.width_cm' => 'required|integer|min:1|max:' . WindowFilmCut::ROLL_WIDTH_CM * 2,
+    ];
+
     private function denyUnlessWrite(Request $request): ?\Illuminate\Http\JsonResponse
     {
         if (! $this->authorizeScan($request)) {
@@ -366,9 +373,121 @@ class InventoryController extends Controller
             return response()->json(['success' => false, 'message' => 'Kode gulungan ini teralokasi ke toko lain.'], 403);
         }
 
-        $offcuts = $scrollCode->offcuts()->stored()->orderBy('id')->get(['id', 'location', 'notes', 'created_at']);
+        return response()->json(['success' => true, 'data' => $this->storedOffcuts($scrollCode)]);
+    }
 
-        return response()->json(['success' => true, 'data' => $offcuts]);
+    /** Sisa yang tersimpan pada satu roll, lengkap dengan ukuran dan gambar asalnya (kaca film). */
+    private function storedOffcuts(ScrollCode $scrollCode): \Illuminate\Support\Collection
+    {
+        return $scrollCode->offcuts()->stored()->with(['usage:id,cut_layout', 'parent:id,cut_layout'])->orderBy('id')->get()
+            ->map(fn (\App\Models\ScrollCodeOffcut $offcut) => [
+                'id' => $offcut->id,
+                'code' => $offcut->setRelation('scrollCode', $scrollCode)->code(),
+                'length_cm' => $offcut->length_cm,
+                'width_cm' => $offcut->width_cm,
+                'location' => $offcut->location,
+                'notes' => $offcut->notes,
+                'created_at' => $offcut->created_at,
+                'layout' => $offcut->originLayout(),
+            ]);
+    }
+
+    /**
+     * Roll dan sisa milik barang ini untuk aksi pada satu sisa; jawaban galat bila tidak ada atau milik toko lain.
+     *
+     * @return array{0: ?ScrollCode, 1: ?\App\Models\ScrollCodeOffcut, 2: ?\Illuminate\Http\JsonResponse}
+     */
+    private function offcutOf(Request $request, string $code, int $id): array
+    {
+        $item = InventoryItem::where('code', $code)->first();
+        $scrollCode = $item?->scroll_code_id ? ScrollCode::find($item->scroll_code_id) : null;
+
+        if (! $scrollCode) {
+            return [null, null, response()->json(['success' => false, 'message' => 'Barang ini tidak punya kode gulungan terkait.'], 404)];
+        }
+
+        if (! $this->canActOnScrollCode($scrollCode, $request->user('api'))) {
+            return [null, null, response()->json(['success' => false, 'message' => 'Kode gulungan ini teralokasi ke toko lain.'], 403)];
+        }
+
+        $offcut = $scrollCode->offcuts()->where('id', $id)->first();
+
+        if (! $offcut) {
+            return [null, null, response()->json(['success' => false, 'message' => 'Potongan tidak ditemukan.'], 404)];
+        }
+
+        return [$scrollCode, $offcut, null];
+    }
+
+    /** POST /api/staff/inventory/{code}/offcuts/{id}/discard -- buang sisa berukuran yang terlalu kecil. */
+    public function discardOffcut(Request $request, string $code, int $id)
+    {
+        if ($denied = $this->denyUnlessWrite($request)) {
+            return $denied;
+        }
+
+        $validator = Validator::make($request->all(), ['reason' => 'required|string|max:200']);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'Alasan membuang potongan wajib diisi.', 'errors' => $validator->errors()], 422);
+        }
+
+        [$scrollCode, $offcut, $error] = $this->offcutOf($request, $code, $id);
+
+        if ($error) {
+            return $error;
+        }
+
+        if (! $offcut->hasSize()) {
+            return response()->json(['success' => false, 'message' => 'Potongan tanpa ukuran hanya dibuang lewat admin panel.'], 422);
+        }
+
+        try {
+            $offcut->discard((string) $request->reason, $request->user('api')->id);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['success' => true, 'message' => 'Potongan sisa dibuang.', 'data' => $this->storedOffcuts($scrollCode)]);
+    }
+
+    /** POST /api/staff/inventory/{code}/cut-preview -- hitung dan gambar potongan tanpa menyimpan apa pun. */
+    public function cutPreview(Request $request, string $code)
+    {
+        if ($denied = $this->denyUnlessWrite($request)) {
+            return $denied;
+        }
+
+        $validator = Validator::make($request->all(), self::PIECE_RULES + ['offcut_id' => 'nullable|integer']);
+
+        if ($validator->fails() || ! $request->filled('pieces')) {
+            return response()->json(['success' => false, 'message' => 'Isi panjang dan lebar potongan (cm).', 'errors' => $validator->errors()], 422);
+        }
+
+        $item = InventoryItem::where('code', $code)->first();
+        $scrollCode = $item?->scroll_code_id ? ScrollCode::find($item->scroll_code_id) : null;
+
+        if (! $scrollCode) {
+            return response()->json(['success' => false, 'message' => 'Barang ini tidak punya kode gulungan terkait.'], 404);
+        }
+
+        if (! $this->canActOnScrollCode($scrollCode, $request->user('api'))) {
+            return response()->json(['success' => false, 'message' => 'Kode gulungan ini teralokasi ke toko lain.'], 403);
+        }
+
+        $offcut = $request->filled('offcut_id') ? $scrollCode->offcuts()->stored()->where('id', $request->integer('offcut_id'))->first() : null;
+
+        if ($request->filled('offcut_id') && ! $offcut?->hasSize()) {
+            return response()->json(['success' => false, 'message' => 'Potongan tidak ditemukan.'], 404);
+        }
+
+        try {
+            $layout = WindowFilmCut::plan($request->input('pieces'), $offcut?->length_cm, $offcut?->width_cm ?? WindowFilmCut::ROLL_WIDTH_CM);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $layout]);
     }
 
     /**
@@ -386,7 +505,7 @@ class InventoryController extends Controller
             'spk_id' => 'nullable|integer|exists:spks,id',
             'spk_number' => 'nullable|string|max:100',
             'car_part' => 'required|string|max:100',
-        ]);
+        ] + self::PIECE_RULES);
 
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => 'Data yang dikirim tidak valid.', 'errors' => $validator->errors()], 422);
@@ -400,22 +519,15 @@ class InventoryController extends Controller
             ], 422);
         }
 
-        $item = InventoryItem::where('code', $code)->first();
-        $scrollCode = $item?->scroll_code_id ? ScrollCode::find($item->scroll_code_id) : null;
         $user = $request->user('api');
+        [$scrollCode, $offcut, $error] = $this->offcutOf($request, $code, $id);
 
-        if (! $scrollCode) {
-            return response()->json(['success' => false, 'message' => 'Barang ini tidak punya kode gulungan terkait.'], 404);
+        if ($error) {
+            return $error;
         }
 
-        if (! $this->canActOnScrollCode($scrollCode, $user)) {
-            return response()->json(['success' => false, 'message' => 'Kode gulungan ini teralokasi ke toko lain.'], 403);
-        }
-
-        $offcut = $scrollCode->offcuts()->where('id', $id)->first();
-
-        if (! $offcut) {
-            return response()->json(['success' => false, 'message' => 'Potongan tidak ditemukan.'], 404);
+        if ($offcut->hasSize() && ! $request->filled('pieces')) {
+            return response()->json(['success' => false, 'message' => 'Isi ukuran potongan.', 'errors' => ['pieces' => ['Isi ukuran potongan.']]], 422);
         }
 
         if ($request->filled('spk_id')) {
@@ -427,13 +539,13 @@ class InventoryController extends Controller
             }
         }
 
+        $spkId = $request->filled('spk_id') ? (int) $request->spk_id : null;
+        $spkNumber = filled(trim((string) $request->spk_number)) ? trim((string) $request->spk_number) : null;
+
         try {
-            $offcut->markUsed(
-                $request->filled('spk_id') ? (int) $request->spk_id : null,
-                filled(trim((string) $request->spk_number)) ? trim((string) $request->spk_number) : null,
-                (string) $request->car_part,
-                $user->id,
-            );
+            $offcut->hasSize()
+                ? $offcut->cut($request->input('pieces'), $spkId, $spkNumber, (string) $request->car_part, $user->id)
+                : $offcut->markUsed($spkId, $spkNumber, (string) $request->car_part, $user->id);
         } catch (\InvalidArgumentException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
@@ -441,7 +553,7 @@ class InventoryController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Potongan sisa dipakai.',
-            'data' => $scrollCode->offcuts()->stored()->orderBy('id')->get(['id', 'location', 'notes', 'created_at']),
+            'data' => $this->storedOffcuts($scrollCode),
         ]);
     }
 
@@ -460,7 +572,8 @@ class InventoryController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'meters' => 'required|numeric|min:0.01|max:100000',
+            // Roll kaca film: ukuran potongan (pieces) menggantikan meter; meter dihitung dari potongan terpanjang.
+            'meters' => 'required_without:pieces|numeric|min:0.01|max:100000',
             'note' => 'nullable|string|max:500',
             'booking_id' => 'nullable|integer|exists:bookings,id',
             // SPK terkait: pilih dari daftar (spk_id) atau ketik nomornya (spk_number). Wajib begitu aplikasi barunya beredar (saklar fitur).
@@ -470,7 +583,7 @@ class InventoryController extends Controller
             'offcut_count' => 'nullable|integer|min:0|max:50',
             // Pengambilan bahan untuk pengajuan gagal pasang yang sudah disetujui (Fase 2c).
             'install_failure_request_id' => 'nullable|integer|exists:install_failure_requests,id',
-        ]);
+        ] + self::PIECE_RULES);
 
         if ($validator->fails()) {
             return response()->json([
@@ -543,18 +656,25 @@ class InventoryController extends Controller
             }
         }
 
-        try {
-            $scrollCode->recordUsage(
-                (float) $request->meters,
-                $user->id,
-                $request->note,
-                $request->booking_id,
-                $request->filled('spk_id') ? (int) $request->spk_id : null,
-                filled(trim((string) $request->spk_number)) ? trim((string) $request->spk_number) : null,
-                $request->filled('install_failure_request_id') ? (int) $request->install_failure_request_id : null,
-            );
+        if (! $request->filled('pieces') && config('features.wf_cut_required') && $scrollCode->isWindowFilm()) {
+            return response()->json(['success' => false, 'message' => 'Isi ukuran potongan.', 'errors' => ['pieces' => ['Isi ukuran potongan.']]], 422);
+        }
 
-            if ((int) $request->offcut_count > 0) {
+        $trace = [
+            $user->id,
+            $request->note,
+            $request->booking_id,
+            $request->filled('spk_id') ? (int) $request->spk_id : null,
+            filled(trim((string) $request->spk_number)) ? trim((string) $request->spk_number) : null,
+            $request->filled('install_failure_request_id') ? (int) $request->install_failure_request_id : null,
+        ];
+
+        try {
+            $request->filled('pieces')
+                ? $scrollCode->recordCut($request->input('pieces'), ...$trace)
+                : $scrollCode->recordUsage((float) $request->meters, ...$trace);
+
+            if (! $request->filled('pieces') && (int) $request->offcut_count > 0) {
                 $scrollCode->storeOffcuts(
                     (int) $request->offcut_count,
                     null,

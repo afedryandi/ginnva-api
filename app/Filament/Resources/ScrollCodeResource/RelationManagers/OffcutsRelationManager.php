@@ -10,7 +10,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 
 /**
- * "Potongan Sisa" (wasted) dari gulungan ini. Satu baris = satu potongan, tanpa ukuran. Bukan stok inventori dan tanpa nilai uang.
+ * "Potongan Sisa" (wasted) dari gulungan ini. Satu baris = satu potongan; sisa kaca film berukuran (bisa dipotong lagi), sisa PPF tanpa ukuran. Bukan stok inventori dan tanpa nilai uang.
  * Potongan disimpan di sini atau saat Catat Pemakaian, lalu dipakai langsung untuk sebuah SPK (aksi Pakai Potongan: SPK dan bagian mobilnya), tanpa memo.
  * Hanya akses penuh yang boleh membuang.
  */
@@ -31,7 +31,9 @@ class OffcutsRelationManager extends RelationManager
             ->recordTitleAttribute('id')
             ->defaultSort('id', 'desc')
             ->columns([
-                Tables\Columns\TextColumn::make('id')->label('No.')->prefix('#'),
+                Tables\Columns\TextColumn::make('kode')->label('Kode')->state(fn (ScrollCodeOffcut $record) => $record->setRelation('scrollCode', $this->getOwnerRecord())->code()),
+                Tables\Columns\TextColumn::make('ukuran')->label('Ukuran')->placeholder('—')
+                    ->state(fn (ScrollCodeOffcut $record) => $record->hasSize() ? "{$record->length_cm} x {$record->width_cm} cm" : null),
                 Tables\Columns\BadgeColumn::make('status')
                     ->label('Status')
                     ->colors(['warning' => 'stored', 'success' => 'used', 'gray' => 'discarded'])
@@ -46,7 +48,7 @@ class OffcutsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('discard_reason')->label('Alasan Dibuang')->placeholder('—')->wrap()->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('created_at')->label('Disimpan')->dateTime('d M Y, H:i'),
             ])
-            ->modifyQueryUsing(fn ($query) => $query->with(['usedInMemoItem.memo:id,memo_number', 'originMemo:id,memo_number', 'usedInSpk:id,spk_number']))
+            ->modifyQueryUsing(fn ($query) => $query->with(['usedInMemoItem.memo:id,memo_number', 'originMemo:id,memo_number', 'usedInSpk:id,spk_number', 'usage:id,cut_layout', 'parent:id,cut_layout']))
             ->filters([
                 Tables\Filters\SelectFilter::make('status')->label('Status')->options(ScrollCodeOffcut::statusLabels()),
             ])
@@ -64,12 +66,20 @@ class OffcutsRelationManager extends RelationManager
                             ->default(1)
                             ->minValue(1)
                             ->maxValue(50),
+                        Forms\Components\TextInput::make('length_cm')->label('Panjang (cm)')->numeric()->integer()->required()->minValue(1)->maxValue(3000)
+                            ->visible(fn () => $this->getOwnerRecord()->isWindowFilm()),
+                        Forms\Components\TextInput::make('width_cm')->label('Lebar (cm)')->numeric()->integer()->required()->minValue(1)->maxValue(\App\Support\WindowFilmCut::ROLL_WIDTH_CM)
+                            ->visible(fn () => $this->getOwnerRecord()->isWindowFilm()),
                         Forms\Components\TextInput::make('location')->label('Lokasi Simpan (opsional)')->maxLength(100)->placeholder('mis. Rak B2'),
                         Forms\Components\Textarea::make('notes')->label('Catatan (opsional)')->rows(2)->maxLength(500),
                     ])
                     ->action(function (array $data) {
                         try {
-                            $created = $this->getOwnerRecord()->storeOffcuts((int) $data['count'], $data['location'] ?? null, $data['notes'] ?? null, auth()->id());
+                            $created = $this->getOwnerRecord()->storeOffcuts(
+                                (int) $data['count'], $data['location'] ?? null, $data['notes'] ?? null, auth()->id(), null,
+                                isset($data['length_cm']) ? (int) $data['length_cm'] : null,
+                                isset($data['width_cm']) ? (int) $data['width_cm'] : null,
+                            );
                         } catch (\InvalidArgumentException $e) {
                             Notification::make()->title('Tidak bisa menyimpan potongan')->body($e->getMessage())->danger()->send();
 
@@ -80,6 +90,8 @@ class OffcutsRelationManager extends RelationManager
                     }),
             ])
             ->actions([
+                \App\Filament\Support\CutFields::viewAction(fn (ScrollCodeOffcut $record) => $record->status === ScrollCodeOffcut::USED && $record->cut_layout ? $record->cut_layout : $record->originLayout()),
+
                 // Potongan dipakai langsung untuk SPK (tanpa memo): SPK wajib (pilih atau ketik nomornya) dan bagian mobil yang dikerjakan.
                 Tables\Actions\Action::make('use_offcut')
                     ->label('Pakai Potongan')
@@ -88,6 +100,7 @@ class OffcutsRelationManager extends RelationManager
                     ->visible(fn (ScrollCodeOffcut $record) => $record->status === ScrollCodeOffcut::STORED
                         && (ScrollCodeOffcut::canManage(auth()->user()) || (auth()->user()?->hasModuleAction(\App\Filament\Resources\InventoryItemResource::class, 'update', false) ?? false)))
                     ->form(fn (ScrollCodeOffcut $record) => [
+                        ...($record->hasSize() ? \App\Filament\Support\CutFields::pieces($record->length_cm, $record->width_cm) : []),
                         Forms\Components\Select::make('spk_id')
                             ->label('SPK Terkait')
                             ->options(fn () => \App\Models\Spk::withoutGlobalScopes()
@@ -122,13 +135,13 @@ class OffcutsRelationManager extends RelationManager
                             ->placeholder('mis. Kaca belakang, Spion kiri'),
                     ])
                     ->action(function (ScrollCodeOffcut $record, array $data) {
+                        $spkId = filled($data['spk_id'] ?? null) ? (int) $data['spk_id'] : null;
+                        $spkNumber = filled($data['spk_number'] ?? null) ? trim((string) $data['spk_number']) : null;
+
                         try {
-                            $record->markUsed(
-                                filled($data['spk_id'] ?? null) ? (int) $data['spk_id'] : null,
-                                filled($data['spk_number'] ?? null) ? trim((string) $data['spk_number']) : null,
-                                (string) $data['car_part'],
-                                (int) auth()->id(),
-                            );
+                            $record->hasSize()
+                                ? $record->cut(array_values($data['pieces']), $spkId, $spkNumber, (string) $data['car_part'], (int) auth()->id())
+                                : $record->markUsed($spkId, $spkNumber, (string) $data['car_part'], (int) auth()->id());
                         } catch (\InvalidArgumentException $e) {
                             Notification::make()->title('Tidak bisa memakai potongan')->body($e->getMessage())->danger()->send();
 
@@ -138,11 +151,31 @@ class OffcutsRelationManager extends RelationManager
                         Notification::make()->title('Potongan dipakai')->success()->send();
                     }),
 
+                Tables\Actions\Action::make('reverse_use')
+                    ->label('Batalkan Pemakaian')
+                    ->icon('heroicon-o-arrow-uturn-left')
+                    ->color('danger')
+                    ->visible(fn (ScrollCodeOffcut $record) => $record->status === ScrollCodeOffcut::USED && $record->hasSize() && (auth()->user()?->isFullAccess() ?? false))
+                    ->requiresConfirmation()
+                    ->modalDescription('Potongan ini kembali Tersimpan dan sisa turunannya dihapus. Untuk mengoreksi salah input.')
+                    ->action(function (ScrollCodeOffcut $record) {
+                        try {
+                            $record->reverseUse();
+                        } catch (\InvalidArgumentException $e) {
+                            Notification::make()->title('Tidak bisa membatalkan')->body($e->getMessage())->danger()->send();
+
+                            return;
+                        }
+
+                        Notification::make()->title('Pemakaian potongan dibatalkan')->success()->send();
+                    }),
+
                 Tables\Actions\Action::make('discard')
                     ->label('Buang')
                     ->icon('heroicon-o-trash')
                     ->color('danger')
-                    ->visible(fn (ScrollCodeOffcut $record) => $record->status === ScrollCodeOffcut::STORED && (auth()->user()?->isFullAccess() ?? false))
+                    ->visible(fn (ScrollCodeOffcut $record) => $record->status === ScrollCodeOffcut::STORED
+                        && ((auth()->user()?->isFullAccess() ?? false) || ($record->hasSize() && ScrollCodeOffcut::canManage(auth()->user()))))
                     ->modalHeading('Buang Potongan Ini?')
                     ->modalDescription('Potongan ditandai Dibuang dan tidak bisa diambil lagi. Barisnya tetap tersimpan sebagai riwayat.')
                     ->form([

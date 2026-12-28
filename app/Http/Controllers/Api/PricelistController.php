@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\FilmProduct;
+use App\Services\PriceCalculator;
 use App\Services\PricelistDataService;
 use App\Services\PricelistTokenService;
 use Illuminate\Http\Request;
@@ -199,40 +201,114 @@ class PricelistController extends Controller
             $bookingNumber = trim((string) $request->input('booking_number', ''));
 
             if ($bookingNumber !== '') {
-                return $this->attachToBooking($bookingNumber, $items, $discount, $vehicleName);
+                return $this->attachToBooking($bookingNumber, $items, $discount, $vehicleName, 'kaca_film');
             }
 
-            $store = \App\Models\Store::forQuotations();
-
-            if (! $store) {
-                return response()->json(['success' => false, 'message' => 'Toko untuk invoice belum diatur. Hubungi admin Ginnva.'], 500);
-            }
-
-            $invoice = app(\App\Services\InvoiceService::class)->create([
-                'store_id' => $store->id,
-                'customer_name' => 'Pelanggan Price List',
-                // Mobil dari kalkulator; plat nomor diisi staf di panel.
-                'vehicle_name' => $vehicleName,
-                'issue_date' => now()->toDateString(),
-                'transaction_discount_type' => $discount > 0 ? 'percent' : null,
-                'transaction_discount_value' => $discount,
-            ], $items, null, 'draft');
-
-            return response()->json([
-                'success' => true,
-                'data' => ['invoice_number' => $invoice->invoice_number, 'total' => (float) $invoice->total],
-            ], 201);
+            return $this->createDraft($items, $discount, $vehicleName);
         });
     }
 
+    /** Invoice draf tanpa booking: toko quotation, nama pelanggan sementara. */
+    private function createDraft(array $items, float $discount, ?string $vehicleName, array $extra = [])
+    {
+        $store = \App\Models\Store::forQuotations();
+
+        if (! $store) {
+            return response()->json(['success' => false, 'message' => 'Toko untuk invoice belum diatur. Hubungi admin Ginnva.'], 500);
+        }
+
+        $invoice = app(\App\Services\InvoiceService::class)->create(array_merge([
+            'store_id' => $store->id,
+            'customer_name' => 'Pelanggan Price List',
+            // Mobil dari kalkulator; plat nomor diisi staf di panel.
+            'vehicle_name' => $vehicleName,
+            'issue_date' => now()->toDateString(),
+            'transaction_discount_type' => $discount > 0 ? 'percent' : null,
+            'transaction_discount_value' => $discount,
+        ], $extra), $items, null, 'draft');
+
+        return response()->json([
+            'success' => true,
+            'data' => ['invoice_number' => $invoice->invoice_number, 'total' => (float) $invoice->total],
+        ], 201);
+    }
+
     /**
-     * Harga kaca film dari kalkulator ditempelkan ke invoice DRAF milik sebuah booking (2026-12-02). Hanya baris kaca film yang diganti; baris
-     * layanan lain (PPF, detailing, dst.) dan data pelanggan di invoice tetap. Belum ada invoice aktif = dibuat dari isian booking. Invoice yang sudah
+     * GET /api/pricelist/ppf
+     * Produk PPF aktif beserta harga per ukuran mobil (menu Produk di panel). Produk tanpa harga sama sekali tidak ditampilkan.
+     */
+    public function ppf()
+    {
+        $products = FilmProduct::query()->where('product_type', 'ppf')->where('is_active', true)->with(['prices', 'groupPrices'])->orderBy('name')->get()
+            ->map(function (FilmProduct $product) {
+                $prices = [];
+
+                foreach (PriceCalculator::VEHICLE_SIZES as $size) {
+                    $prices[$size] = PriceCalculator::priceFor($product, $size);
+                }
+
+                return ['id' => $product->id, 'name' => $product->name, 'prices' => $prices];
+            })
+            ->filter(fn (array $p) => array_filter($p['prices']) !== [])
+            ->values();
+
+        $sizes = collect(PriceCalculator::VEHICLE_SIZE_LABELS)->map(fn (string $label, string $key) => ['key' => $key, 'label' => $label])->values();
+
+        return response()->json(['success' => true, 'data' => ['sizes' => $sizes, 'products' => $products]]);
+    }
+
+    /**
+     * POST /api/pricelist/invoice-ppf
+     * Body: { film_product_id, vehicle_size, diskon?, booking_number?, brand?, tipe? }. Harga dihitung di sini dari Produk, bukan dari browser.
+     */
+    public function createPpfInvoice(Request $request)
+    {
+        $data = $request->validate([
+            'film_product_id' => 'required|integer',
+            'vehicle_size' => 'required|in:' . implode(',', PriceCalculator::VEHICLE_SIZES),
+            'brand' => 'nullable|string|max:120',
+            'tipe' => 'nullable|string|max:160',
+            'diskon' => 'nullable|numeric|min:0|max:100',
+            'booking_number' => 'nullable|string|max:40',
+        ]);
+
+        $product = FilmProduct::query()->where('product_type', 'ppf')->where('is_active', true)->with(['prices', 'groupPrices'])->find($data['film_product_id']);
+        $price = $product ? PriceCalculator::priceFor($product, $data['vehicle_size']) : null;
+
+        if (! $price) {
+            return response()->json(['success' => false, 'message' => 'Harga PPF untuk produk dan ukuran ini belum diisi.'], 422);
+        }
+
+        $items = [[
+            'film_product_id' => $product->id,
+            'service_type' => 'ppf',
+            'name' => "PPF — {$product->name}",
+            'quantity' => 1,
+            'unit' => 'Unit',
+            'price' => $price,
+            'discount_percent' => 0,
+            'note' => "Ukuran mobil {$data['vehicle_size']}",
+        ]];
+
+        $discount = (float) ($data['diskon'] ?? 0);
+        $vehicleName = filled($data['brand'] ?? null) ? \App\Support\VehicleFormat::name($data['brand'], (string) ($data['tipe'] ?? '')) : null;
+        $bookingNumber = trim((string) ($data['booking_number'] ?? ''));
+
+        if ($bookingNumber !== '') {
+            return $this->attachToBooking($bookingNumber, $items, $discount, $vehicleName, 'ppf');
+        }
+
+        return $this->createDraft($items, $discount, $vehicleName, ['vehicle_size' => $data['vehicle_size']]);
+    }
+
+    /**
+     * Harga dari price list ditempelkan ke invoice DRAF milik sebuah booking (2026-12-02). Hanya baris layanan yang dikirim ($serviceType: kaca film
+     * atau PPF) yang diganti; baris layanan lain dan data pelanggan di invoice tetap. Belum ada invoice aktif = dibuat dari isian booking. Invoice yang sudah
      * terbit tidak disentuh dari sini (kalkulator dipakai bersama tim sales); ubahnya lewat admin panel.
      *
      * @param  list<array<string, mixed>>  $items
      */
-    private function attachToBooking(string $bookingNumber, array $items, float $discount, ?string $vehicleName)
+    private function attachToBooking(string $bookingNumber, array $items, float $discount, ?string $vehicleName, string $serviceType)
     {
         $booking = \App\Models\Booking::withoutGlobalScopes()->where('booking_number', $bookingNumber)->first();
 
@@ -246,7 +322,7 @@ class PricelistController extends Controller
 
         $service = app(\App\Services\InvoiceService::class);
 
-        $invoice = DB::transaction(function () use ($booking, $items, $discount, $vehicleName, $service) {
+        $invoice = DB::transaction(function () use ($booking, $items, $discount, $vehicleName, $service, $serviceType) {
             // Kunci booking supaya dua pengiriman bersamaan tidak membuat dua invoice aktif.
             \App\Models\Booking::withoutGlobalScopes()->whereKey($booking->id)->lockForUpdate()->first();
 
@@ -256,7 +332,7 @@ class PricelistController extends Controller
 
             if (! $active) {
                 $data = \App\Services\InvoiceBookingPrefill::dataFor($booking);
-                $kept = array_values(array_filter($data['items'], fn (array $i) => ($i['service_type'] ?? null) !== 'kaca_film'));
+                $kept = array_values(array_filter($data['items'], fn (array $i) => ($i['service_type'] ?? null) !== $serviceType));
                 unset($data['items']);
 
                 $others = array_map(fn (array $item) => array_merge($item, ['price' => $item['price'] ?? 0, 'quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? 'Unit', 'discount_percent' => $item['discount_percent'] ?? 0]), $kept);
@@ -269,7 +345,7 @@ class PricelistController extends Controller
             }
 
             $keep = $active->items()->orderBy('id')->get()
-                ->reject(fn ($i) => $i->service_type === 'kaca_film')
+                ->reject(fn ($i) => $i->service_type === $serviceType)
                 ->map(fn ($i) => $i->only(['film_product_id', 'service_type', 'name', 'quantity', 'unit', 'price', 'discount_type', 'discount_percent', 'discount_amount', 'note']))
                 ->all();
 

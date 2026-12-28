@@ -14,12 +14,14 @@ class ScrollCodeUsage extends Model
         'spk_number',
         'install_failure_request_id',
         'meters',
+        'cut_layout',
         'note',
         'user_id',
     ];
 
     protected $casts = [
         'meters' => 'decimal:2',
+        'cut_layout' => 'array',
     ];
 
     public function scrollCode(): BelongsTo

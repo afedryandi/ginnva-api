@@ -767,14 +767,18 @@ class InventoryItemResource extends Resource
                         && $record->scrollCode?->total_length_meters !== null
                         && $record->scrollCode->status !== 'used'
                         && static::canActOnScrollCode($record->scrollCode))
-                    ->form([
+                    ->form(fn (InventoryItem $record) => [
+                        // Kaca film diisi sebagai ukuran potongan (meter dihitung dari potongan terpanjang); PPF tetap meter.
                         Forms\Components\TextInput::make('meters')
                             ->label('Meter Dipakai')
                             ->numeric()
                             ->required()
                             ->minValue(0.01)
                             ->suffix('meter')
-                            ->helperText(fn (InventoryItem $record) => 'Sisa saat ini: ' . number_format((float) $record->scrollCode->remaining_length_meters, 2) . ' meter.'),
+                            ->visible(! $record->scrollCode->isWindowFilm())
+                            ->helperText('Sisa saat ini: ' . number_format((float) $record->scrollCode->remaining_length_meters, 2) . ' meter.'),
+
+                        ...\App\Filament\Support\CutFields::pieces(visible: $record->scrollCode->isWindowFilm()),
 
                         Forms\Components\Textarea::make('note')
                             ->label('Catatan (opsional)')
@@ -820,6 +824,7 @@ class InventoryItemResource extends Resource
                             ->integer()
                             ->minValue(0)
                             ->maxValue(50)
+                            ->visible(! $record->scrollCode->isWindowFilm())
                             ->helperText('Isi jumlah potongan besar yang disimpan gudang; kosongkan kalau tidak ada.'),
                     ])
                     ->action(function (InventoryItem $record, array $data) {
@@ -833,15 +838,18 @@ class InventoryItemResource extends Resource
                             return;
                         }
 
+                        $trace = [
+                            auth()->id(),
+                            $data['note'] ?? null,
+                            null,
+                            filled($data['spk_id'] ?? null) ? (int) $data['spk_id'] : null,
+                            filled($data['spk_number'] ?? null) ? trim((string) $data['spk_number']) : null,
+                        ];
+
                         try {
-                            $record->scrollCode->recordUsage(
-                                (float) $data['meters'],
-                                auth()->id(),
-                                $data['note'] ?? null,
-                                null,
-                                filled($data['spk_id'] ?? null) ? (int) $data['spk_id'] : null,
-                                filled($data['spk_number'] ?? null) ? trim((string) $data['spk_number']) : null,
-                            );
+                            $record->scrollCode->isWindowFilm()
+                                ? $record->scrollCode->recordCut(array_values($data['pieces']), ...$trace)
+                                : $record->scrollCode->recordUsage((float) $data['meters'], ...$trace);
 
                             if ((int) ($data['offcut_count'] ?? 0) > 0) {
                                 $record->scrollCode->storeOffcuts((int) $data['offcut_count'], null, 'Disimpan saat Catat Pemakaian', auth()->id());

@@ -66,6 +66,8 @@ class UsagesRelationManager extends RelationManager
                     ->sortable(),
             ])
             ->actions([
+                \App\Filament\Support\CutFields::viewAction(fn (ScrollCodeUsage $record) => $record->cut_layout),
+
                 // Koreksi kalau staff salah input meter di lapangan —
                 // TERBATAS full-access, mengembalikan meternya ke sisa
                 // panjang gulungan dan menghapus baris ini (lihat
@@ -83,7 +85,15 @@ class UsagesRelationManager extends RelationManager
                     ->action(function (ScrollCodeUsage $record) {
                         /** @var ScrollCode $scrollCode */
                         $scrollCode = $record->scrollCode;
-                        $scrollCode->reverseUsage($record);
+
+                        try {
+                            $scrollCode->reverseUsage($record);
+                        } catch (\InvalidArgumentException $e) {
+                            Notification::make()->title('Pemakaian tidak bisa dibatalkan')->body($e->getMessage())->danger()->send();
+
+                            return;
+                        }
+
 
                         Notification::make()->title('Pemakaian dibatalkan, meter dikembalikan')->success()->send();
                     }),

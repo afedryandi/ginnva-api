@@ -457,6 +457,10 @@ class MaterialMemoStockService
                 throw new \InvalidArgumentException('Potongan ini disimpan di toko lain.');
             }
 
+            if ($locked->hasSize()) {
+                throw new \InvalidArgumentException('Sisa ini berukuran: catat lewat barang rollnya dengan ukuran potongan, bukan lewat memo.');
+            }
+
             $item = MaterialMemoItem::create([
                 'material_memo_id' => $memo->id,
                 'item_type' => 'offcut',

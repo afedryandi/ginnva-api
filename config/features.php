@@ -153,6 +153,9 @@ return [
     // roll tetap terbaca. Isi FEATURE_MEMO_PPF_WF=true untuk menyalakan lagi.
     'memo_ppf_wf' => (bool) env('FEATURE_MEMO_PPF_WF', false),
     'usage_spk_required' => (bool) env('FEATURE_USAGE_SPK_REQUIRED', false),
+    // Pemakaian roll kaca film wajib diisi sebagai ukuran potongan (keputusan pemilik 2026-12-24). Mati bawaan supaya aplikasi lama yang hanya mengirim meter
+    // tetap diterima; isi FEATURE_WF_CUT_REQUIRED=true setelah build baru dirilis. Panel selalu meminta ukuran.
+    'wf_cut_required' => (bool) env('FEATURE_WF_CUT_REQUIRED', false),
     // Foto AKHIR dinas luar (selain foto awal) wajib supaya dinas sehari penuh dianggap hadir (keputusan pemilik 2026-12-21). Mati bawaan sampai aplikasi
     // dengan tombol foto akhir beredar; isi FEATURE_FIELD_DUTY_END_PHOTO_REQUIRED=true setelah build baru dirilis. Foto akhir tetap bisa dikirim kapan pun.
     'field_duty_end_photo_required' => (bool) env('FEATURE_FIELD_DUTY_END_PHOTO_REQUIRED', false),
