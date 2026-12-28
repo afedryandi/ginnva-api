@@ -18,39 +18,41 @@ class VehicleExitCodeDelivery
     {
         $permit->loadMissing('booking.customer');
         $customer = $permit->booking?->customer;
+        $owner = $permit->booking?->ownerContact();
         $plate = (string) ($permit->booking?->vehicle_plate ?? '');
         $channels = [];
 
-        if (! $customer) {
+        if (! $owner) {
             return ['channels' => [], 'whatsapp_url' => null];
         }
 
         // Selalu disimpan di kotak notifikasi aplikasi pelanggan; push hanya terkirim bila ada token perangkat, dan hanya itu yang dihitung jalur.
         try {
-            app(PushNotificationService::class)->sendToCustomer(
+            // Tanpa akun pelanggan tidak ada kotak notifikasi aplikasi.
+            $customer && app(PushNotificationService::class)->sendToCustomer(
                 $customer->id,
                 'Kode izin keluar mobil',
                 "Kode untuk mengambil mobil {$plate}: {$code}. Berikan hanya ke {$permit->pickup_name}. Berlaku sampai " . $permit->expires_at->format('d/m H:i') . '.',
                 ['type' => 'vehicle_exit_code', 'permit_number' => $permit->permit_number],
             );
 
-            if (DeviceToken::where('customer_id', $customer->id)->exists()) {
+            if ($customer && DeviceToken::where('customer_id', $customer->id)->exists()) {
                 $channels[] = 'push';
             }
         } catch (\Throwable $e) {
             report($e);
         }
 
-        if (filled($customer->email)) {
+        if (filled($owner['email'])) {
             try {
-                Mail::to($customer->email)->send(new VehicleExitCodeMail($permit, $code));
+                Mail::to($owner['email'])->send(new VehicleExitCodeMail($permit, $code));
                 $channels[] = 'email';
             } catch (\Throwable $e) {
                 report($e);
             }
         }
 
-        return ['channels' => $channels, 'whatsapp_url' => $this->whatsappUrl($permit, $code, $customer->phone_number, $plate)];
+        return ['channels' => $channels, 'whatsapp_url' => $this->whatsappUrl($permit, $code, $owner['phone'], $plate)];
     }
 
     private function whatsappUrl(VehicleExitPermit $permit, string $code, ?string $phone, string $plate): ?string

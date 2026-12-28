@@ -954,6 +954,27 @@ class Booking extends Model
         return $this->belongsTo(Customer::class);
     }
 
+    /**
+     * Kontak pemilik mobil: dari akun pelanggan, dan bila booking tidak punya akun (atau akunnya tanpa No. HP) dari isian di booking.
+     * Null bila akunnya sudah dihapus: kontak orang yang minta akunnya dihapus tidak dipakai lagi.
+     *
+     * @return array{name: string, phone: string, email: string}|null
+     */
+    public function ownerContact(): ?array
+    {
+        $customer = $this->customer;
+
+        if ($this->customer_id && ! $customer) {
+            return null;
+        }
+
+        return [
+            'name' => (string) ($customer?->name ?: $this->customer_name),
+            'phone' => (string) ($customer?->phone_number ?: $this->phone_number),
+            'email' => (string) $customer?->email,
+        ];
+    }
+
     public function store()
     {
         return $this->belongsTo(Store::class);

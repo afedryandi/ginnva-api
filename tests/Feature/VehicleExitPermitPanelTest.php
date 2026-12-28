@@ -145,4 +145,47 @@ class VehicleExitPermitPanelTest extends TestCase
         $this->assertGreaterThan(0, $logged->count());
         $this->assertFalse($logged->contains(fn ($a) => str_contains(json_encode($a->properties), 'code_hash')));
     }
+    /** Booking tanpa akun pelanggan (atau akun tanpa kontak): surat tetap bisa terbit dari nama dan No. HP di booking. */
+    public function test_permit_can_be_issued_from_the_contact_on_the_booking(): void
+    {
+        $this->actingAsRole('admin');
+        $booking = $this->booking(['customer_id' => null, 'customer_name' => 'PT Contoh Jaya', 'phone_number' => '08118255590']);
+
+        Livewire::test(ListBookings::class)->callTableAction('exit_permit', $booking, ['pickup_name' => 'Pak Supir', 'pickup_relation' => 'representative']);
+
+        $permit = VehicleExitPermit::where('booking_id', $booking->id)->firstOrFail();
+        $body = $this->lastNotificationBody();
+
+        $this->assertStringContainsString('PT Contoh Jaya', $body);
+        $this->assertStringContainsString('08118255590', $body);
+        $this->assertSame(1, preg_match('/<strong>(\d{6})<\/strong>/', $body, $match), 'Kode tampil di panel.');
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check($match[1], $permit->code_hash));
+        $this->assertStringContainsString('PT Contoh Jaya', view('pdf.vehicle_exit_permit', ['permit' => $permit->load('booking.customer', 'booking.store')])->render());
+    }
+
+    public function test_the_code_is_shown_even_when_it_was_already_emailed(): void
+    {
+        $this->actingAsRole('admin');
+        $booking = $this->booking();
+
+        Livewire::test(ListBookings::class)->callTableAction('exit_permit', $booking, ['pickup_name' => 'Pak Supir', 'pickup_relation' => 'representative']);
+
+        Mail::assertSent(VehicleExitCodeMail::class, fn ($mail) => str_contains($this->lastNotificationBody(), "<strong>{$mail->code}</strong>"));
+    }
+
+    public function test_a_deleted_customer_account_is_still_not_contacted(): void
+    {
+        $this->actingAsRole('admin');
+        $booking = $this->booking(['phone_number' => '08118255590']);
+        $booking->customer->delete();
+
+        Livewire::test(ListBookings::class)->callTableAction('exit_permit', $booking, ['pickup_name' => 'Pak Supir', 'pickup_relation' => 'representative']);
+
+        $this->assertSame(0, VehicleExitPermit::count());
+    }
+
+    private function lastNotificationBody(): string
+    {
+        return (string) (collect(session()->get('filament.notifications'))->last()['body'] ?? '');
+    }
 }

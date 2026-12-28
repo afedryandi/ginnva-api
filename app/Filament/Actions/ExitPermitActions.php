@@ -13,8 +13,8 @@ use Filament\Tables\Actions\Action;
 use RuntimeException;
 
 /**
- * Aksi panel untuk surat izin keluar kendaraan (rancangan 2026-12-15), dipasang di daftar Booking. Kode hanya dikirim ke pemilik mobil;
- * kasir hanya melihat tautan WhatsApp (tanpa kode di layar) bila pemilik tidak punya email maupun akun aplikasi.
+ * Aksi panel untuk surat izin keluar kendaraan (rancangan 2026-12-15), dipasang di daftar Booking. Kode dikirim ke pemilik mobil dan sejak
+ * 2026-12-28 juga ditampilkan sekali di panel (permintaan pemilik: perangkat kasir tidak punya WhatsApp). Penjaga tetap harus akun lain.
  */
 class ExitPermitActions
 {
@@ -50,33 +50,25 @@ class ExitPermitActions
                 $delivery = app(VehicleExitCodeDelivery::class)->send($issued['permit'], $issued['code']);
                 $permit = $issued['permit'];
 
-                if ($delivery['channels'] !== []) {
-                    $sent = Notification::make()
-                        ->title("Surat {$permit->permit_number} diterbitkan")
-                        ->body('Kode sudah dikirim ke pemilik lewat ' . implode(' dan ', array_map(fn ($c) => $c === 'push' ? 'aplikasi' : 'email', $delivery['channels'])) . '.' . ($delivery['whatsapp_url'] ? ' Kirim juga lewat WhatsApp supaya cepat sampai; kode tidak ditampilkan lagi setelah ini.' : ''))
-                        ->success();
+                $owner = $record->ownerContact();
+                $sentVia = implode(' dan ', array_map(fn ($c) => $c === 'push' ? 'aplikasi' : 'email', $delivery['channels']));
 
-                    if ($delivery['whatsapp_url']) {
-                        $sent->persistent()->actions([NotificationAction::make('whatsapp')->label('Kirim lewat WhatsApp')->url($delivery['whatsapp_url'], shouldOpenInNewTab: true)->button()]);
-                    }
-
-                    $sent->send();
-
-                    return;
-                }
-
-                $note = Notification::make()->title("Surat {$permit->permit_number} diterbitkan");
+                // Kode tampil di panel karena perangkat kasir tidak selalu punya WhatsApp. Tidak disimpan: hanya terlihat sekali ini.
+                $note = Notification::make()
+                    ->title("Surat {$permit->permit_number} diterbitkan")
+                    ->body(
+                        'Kode izin keluar: <strong>' . e($issued['code']) . '</strong><br>'
+                        . 'Pemilik: ' . e(trim(($owner['name'] ?? '') . ', ' . ($owner['phone'] ?? ''), ', ')) . '<br>'
+                        . ($sentVia !== '' ? "Sudah dikirim lewat {$sentVia}. " : 'Beri tahu pemilik lewat telepon, SMS, atau WhatsApp. ')
+                        . 'Kode hanya tampil sekali.'
+                    )
+                    ->persistent();
 
                 if ($delivery['whatsapp_url']) {
-                    $note->body('Pemilik tidak punya email atau akun aplikasi. Kirim kode lewat WhatsApp sekarang; kode tidak ditampilkan lagi setelah ini.')
-                        ->persistent()
-                        ->actions([NotificationAction::make('whatsapp')->label('Kirim lewat WhatsApp')->url($delivery['whatsapp_url'], shouldOpenInNewTab: true)->button()])
-                        ->warning();
-                } else {
-                    $note->body('Kode tidak bisa dikirim: pemilik tidak punya email, akun aplikasi, atau No. HP yang valid. Lengkapi data pelanggan lalu terbitkan ulang.')->danger();
+                    $note->actions([NotificationAction::make('whatsapp')->label('Kirim lewat WhatsApp')->url($delivery['whatsapp_url'], shouldOpenInNewTab: true)->button()]);
                 }
 
-                $note->send();
+                $sentVia !== '' ? $note->success()->send() : $note->warning()->send();
             });
     }
 

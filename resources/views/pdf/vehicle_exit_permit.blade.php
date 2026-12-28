@@ -48,7 +48,7 @@
     <table class="meta">
         <tr><td class="label">Plat</td><td><strong>{{ $permit->booking?->vehicle_plate ?? '-' }}</strong></td></tr>
         <tr><td class="label">Kendaraan</td><td>{{ trim(($permit->booking?->vehicle_brand ?? '') . ' ' . ($permit->booking?->vehicle_model ?? '')) ?: '-' }}</td></tr>
-        <tr><td class="label">Pemilik</td><td>{{ $permit->booking?->customer?->name ?? '-' }}</td></tr>
+        <tr><td class="label">Pemilik</td><td>{{ ($permit->booking?->ownerContact()['name'] ?? '') ?: '-' }}</td></tr>
         <tr><td class="label">No. Booking</td><td>{{ $permit->booking?->booking_number }}</td></tr>
         <tr><td class="label">Pengambil</td><td>{{ $permit->pickup_name }} ({{ $permit->relationLabel() }})</td></tr>
         <tr><td class="label">Diterbitkan</td><td>{{ $permit->created_at?->translatedFormat('d F Y, H:i') }}@if ($permit->issuer) oleh {{ $permit->issuer->name }}@endif</td></tr>

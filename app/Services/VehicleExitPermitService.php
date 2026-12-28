@@ -38,9 +38,14 @@ class VehicleExitPermitService
                 throw new RuntimeException('Surat izin keluar hanya bisa diterbitkan setelah Quality Check lulus (Siap Diambil) atau booking selesai.');
             }
 
-            $customer = $locked->customer;
-            if (! $customer || (blank($customer->email) && blank($customer->phone_number))) {
-                throw new RuntimeException('Pelanggan belum punya email atau No. HP. Lengkapi datanya dulu supaya kode izin bisa dikirim.');
+            $owner = $locked->ownerContact();
+
+            if ($owner === null) {
+                throw new RuntimeException('Akun pelanggan booking ini sudah dihapus, jadi surat izin keluar tidak bisa diterbitkan.');
+            }
+
+            if (blank($owner['email']) && blank($owner['phone'])) {
+                throw new RuntimeException('Pelanggan belum punya email atau No. HP. Isi No. HP di booking dulu supaya kode izin bisa disampaikan.');
             }
 
             VehicleExitPermit::where('booking_id', $locked->id)->active()->get()->each(
