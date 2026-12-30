@@ -113,13 +113,14 @@ class InventoryItemResource extends Resource
      * tidak ada pengecekan ini sama sekali, staff toko A bisa beraksi
      * terhadap kode gulungan toko B lewat menu Produk PPF/WF.
      */
-    /** "Belum dialokasikan" / "Dialokasikan ke Toko A" / "Terpakai", untuk label pilihan gulungan. */
+    /** "Di Gudang" / "Sudah Keluar" / "Terpakai", untuk label pilihan gulungan. */
     private static function rollStatusLabel(ScrollCode $roll): string
     {
         return match ($roll->status) {
             'used' => 'Terpakai',
-            'allocated' => 'Dialokasikan' . ($roll->store?->name ? " ke {$roll->store->name}" : ''),
-            default => 'Belum dialokasikan',
+            'sold' => 'Terjual',
+            'allocated' => 'Sudah Keluar',
+            default => 'Di Gudang',
         };
     }
 
@@ -136,28 +137,35 @@ class InventoryItemResource extends Resource
 
     /**
      * Catat Keluar/Masuk dari panel. Jalurnya sama dengan StaffInventoryController::storeMovement(): gulungan yang sudah dialokasikan ke satu
-     * toko hanya boleh digerakkan staf toko itu atau akses penuh, dan toko tujuan keluar milik akses penuh dipilih manual.
+     * toko hanya boleh digerakkan staf toko itu atau akses penuh, dan roll yang keluar tercatat di Ginnva House.
      */
     public static function applyMovement(InventoryItem $record, string $type, array $data): void
     {
         $user = auth()->user();
 
-        if (! static::canActOnScrollCode($record->scrollCode)) {
-            Notification::make()->title('Tidak bisa mencatat')->body('Kode gulungan ini teralokasi ke toko lain.')->danger()->send();
+        if (! $user?->canMoveRollAt($record->scrollCode?->store_id)) {
+            Notification::make()->title('Tidak bisa mencatat')->body('Kode gulungan ini tercatat di toko lain.')->danger()->send();
 
             return;
         }
 
-        $storeId = ($user?->isFullAccess() ?? false) ? ($data['store_id'] ?? null) : $user?->store_id;
+        if ($record->movementDirection() === null) {
+            Notification::make()->title('Tidak bisa mencatat')->body('Gulungan ini sudah habis atau terjual.')->danger()->send();
 
-        if ($type === 'out' && ($user?->isFullAccess() ?? false) && blank($storeId)) {
-            Notification::make()->title('Pilih toko tujuan dulu.')->danger()->send();
+            return;
+        }
+
+        // Toko tidak dipilih: roll yang keluar dari gudang tercatat di Ginnva House (keputusan pemilik 2026-12-29).
+        $storeId = \App\Models\Store::forQuotations()?->id;
+
+        if ($type === 'out' && ! $storeId) {
+            Notification::make()->title('Toko Ginnva House belum ada.')->danger()->send();
 
             return;
         }
 
         try {
-            $record->recordMovement($type, $user?->id, $data['note'] ?? null, $storeId ? (int) $storeId : null, $user?->store_id);
+            $record->recordMovement($type, $user?->id, $data['note'] ?? null, $storeId, $user?->store_id);
         } catch (\InvalidArgumentException $e) {
             Notification::make()->title('Tidak bisa mencatat')->body($e->getMessage())->danger()->send();
 
@@ -165,7 +173,7 @@ class InventoryItemResource extends Resource
         }
 
         Notification::make()
-            ->title($type === 'out' ? 'Barang keluar dicatat' : 'Barang masuk dicatat')
+            ->title($type === 'out' ? 'Sudah dikeluarkan dari gudang' : 'Sudah masuk gudang')
             ->success()
             ->send();
     }
@@ -344,9 +352,10 @@ class InventoryItemResource extends Resource
                     ->badge()
                     ->placeholder('—')
                     ->formatStateUsing(fn (?string $state) => match ($state) {
-                        'unallocated' => 'Belum dialokasikan',
-                        'allocated' => 'Dialokasikan',
+                        'unallocated' => 'Di Gudang',
+                        'allocated' => 'Sudah Keluar',
                         'used' => 'Terpakai',
+                        'sold' => 'Terjual',
                         default => $state,
                     })
                     ->color(fn (?string $state) => match ($state) {
@@ -441,13 +450,13 @@ class InventoryItemResource extends Resource
                     ->label('Status Gulungan')
                     ->options([
                         'none' => 'Tanpa kode gulungan',
-                        'unallocated' => 'Belum dialokasikan',
-                        'allocated' => 'Dialokasikan',
+                        'unallocated' => 'Di Gudang',
+                        'allocated' => 'Sudah Keluar',
                         'used' => 'Terpakai',
                     ])
                     ->query(fn (\Illuminate\Database\Eloquent\Builder $query, array $data) => match ($data['value'] ?? null) {
                         'none' => $query->whereNull('scroll_code_id'),
-                        'unallocated', 'allocated', 'used' => $query->whereHas('scrollCode', fn ($roll) => $roll->where('status', $data['value'])),
+                        'unallocated', 'allocated', 'used', 'sold' => $query->whereHas('scrollCode', fn ($roll) => $roll->where('status', $data['value'])),
                         default => $query,
                     }),
 
@@ -705,29 +714,21 @@ class InventoryItemResource extends Resource
                     ->tooltip('Download QR')
                     ->action(fn (InventoryItem $record) => static::downloadQrPdf(new Collection([$record]))),
 
-                // Catat Keluar / Catat Masuk barang (kardus fisik): logika SAMA dengan aplikasi karyawan (scan QR, tombol "Catat Keluar" dan
-                // "Catat Masuk"), lewat InventoryItem::recordMovement(). Keluar mengalokasikan gulungan terkait ke toko tujuan; Masuk
-                // mengembalikannya ke gudang. Akses penuh memilih toko tujuan; karyawan lain otomatis memakai tokonya sendiri.
+                // Keluarkan dari Gudang / Masukkan ke Gudang: logika SAMA dengan aplikasi karyawan (scan QR), lewat InventoryItem::recordMovement().
                 Tables\Actions\Action::make('record_out')
-                    ->label('Catat Keluar')
+                    ->label('Keluarkan dari Gudang')
                     ->icon('heroicon-o-arrow-up-tray')
                     ->iconButton()
-                    ->tooltip('Catat Keluar')
+                    ->tooltip('Keluarkan dari Gudang')
                     ->color('danger')
                     ->visible(fn (InventoryItem $record) => static::canEdit($record)
-                        && $record->status === 'in_stock'
-                        && static::canActOnScrollCode($record->scrollCode))
-                    ->modalHeading(fn (InventoryItem $record) => "Catat barang keluar: {$record->name}")
+                        && $record->movementDirection() === 'out'
+                        && (auth()->user()?->canMoveRollAt($record->scrollCode?->store_id) ?? false))
+                    ->modalHeading(fn (InventoryItem $record) => "Keluarkan dari gudang: {$record->name}")
                     ->modalDescription(fn (InventoryItem $record) => $record->scrollCode
-                        ? "Gulungan {$record->scrollCode->code} ikut dialokasikan ke toko tujuan."
+                        ? "Gulungan {$record->scrollCode->code} bisa dipakai setelah keluar."
                         : 'Barang ini belum punya kode gulungan, jadi hanya statusnya yang berubah menjadi Sudah Keluar.')
                     ->form([
-                        Forms\Components\Select::make('store_id')
-                            ->label('Toko Tujuan')
-                            ->options(fn () => \App\Models\Store::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
-                            ->searchable()
-                            ->required()
-                            ->visible(fn () => auth()->user()?->isFullAccess() ?? false),
                         Forms\Components\Textarea::make('note')
                             ->label('Catatan (opsional)')
                             ->maxLength(500),
@@ -735,17 +736,17 @@ class InventoryItemResource extends Resource
                     ->action(fn (InventoryItem $record, array $data) => static::applyMovement($record, 'out', $data)),
 
                 Tables\Actions\Action::make('record_in')
-                    ->label('Catat Masuk')
+                    ->label('Masukkan ke Gudang')
                     ->icon('heroicon-o-arrow-down-tray')
                     ->color('success')
                     ->iconButton()
-                    ->tooltip('Catat Masuk')
+                    ->tooltip('Masukkan ke Gudang')
                     ->visible(fn (InventoryItem $record) => static::canEdit($record)
-                        && $record->status === 'out'
-                        && static::canActOnScrollCode($record->scrollCode))
-                    ->modalHeading(fn (InventoryItem $record) => "Catat barang masuk: {$record->name}")
-                    ->modalDescription(fn (InventoryItem $record) => $record->scrollCode && $record->scrollCode->status === 'allocated'
-                        ? "Gulungan {$record->scrollCode->code} kembali menjadi belum dialokasikan."
+                        && $record->movementDirection() === 'in'
+                        && (auth()->user()?->canMoveRollAt($record->scrollCode?->store_id) ?? false))
+                    ->modalHeading(fn (InventoryItem $record) => "Masukkan ke gudang: {$record->name}")
+                    ->modalDescription(fn (InventoryItem $record) => $record->scrollCode
+                        ? "Gulungan {$record->scrollCode->code} disimpan lagi. Sisa meternya tetap."
                         : 'Barang kembali berstatus Ada Stok di gudang.')
                     ->form([
                         Forms\Components\Textarea::make('note')
@@ -831,7 +832,7 @@ class InventoryItemResource extends Resource
                         if (! static::canActOnScrollCode($record->scrollCode)) {
                             Notification::make()
                                 ->title('Tidak bisa mencatat pemakaian')
-                                ->body('Kode gulungan ini teralokasi ke toko lain.')
+                                ->body('Kode gulungan ini tercatat di toko lain.')
                                 ->danger()
                                 ->send();
 
@@ -887,7 +888,7 @@ class InventoryItemResource extends Resource
                         if (! static::canActOnScrollCode($record->scrollCode)) {
                             Notification::make()
                                 ->title('Tidak bisa menandai habis')
-                                ->body('Kode gulungan ini teralokasi ke toko lain.')
+                                ->body('Kode gulungan ini tercatat di toko lain.')
                                 ->danger()
                                 ->send();
 
@@ -1137,7 +1138,7 @@ class InventoryItemResource extends Resource
             $bodyLines[] = count($problems) . ' baris dilewati: ' . implode(' ', array_slice($problems, 0, 15)) . (count($problems) > 15 ? ' … dan ' . (count($problems) - 15) . ' lainnya.' : '');
         }
         if ($scrollCodeConflicts > 0) $bodyLines[] = "{$scrollCodeConflicts} kode gulungan dilewati (sudah dipakai barang lain / duplikat dalam file).";
-        if ($scrollCodeUnavailable > 0) $bodyLines[] = "{$scrollCodeUnavailable} kode gulungan dilewati karena sudah dialokasikan ke toko atau sudah habis (barang tetap dibuat tanpa gulungan).";
+        if ($scrollCodeUnavailable > 0) $bodyLines[] = "{$scrollCodeUnavailable} kode gulungan dilewati karena sudah keluar gudang atau sudah habis (barang tetap dibuat tanpa gulungan).";
         if ($unknownSummary !== '') $bodyLines[] = "Barang tetap dibuat tapi TANPA kode gulungan karena kode model tidak dikenali: {$unknownSummary}.";
 
         Notification::make()

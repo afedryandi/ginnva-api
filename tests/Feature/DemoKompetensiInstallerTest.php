@@ -62,12 +62,11 @@ class DemoKompetensiInstallerTest extends TestCase
         $rows = app(InstallerQualityService::class)->forPeriod(now()->subDays(89), now())->keyBy('name');
 
         // Rina: 12 sendiri + 3 pekerjaan tim; Eko ikut 3 pekerjaan tim yang sama.
-        $this->assertSame([15, 14, 13, 1, 1], [$rows['Demo Rina Ahli']['jobs'], $rows['Demo Rina Ahli']['checked'], $rows['Demo Rina Ahli']['first_pass'], $rows['Demo Rina Ahli']['reworked'], $rows['Demo Rina Ahli']['rework_recorded']]);
-        $this->assertSame([9, 9, 6, 3, 2], [$rows['Demo Eko Pemula']['jobs'], $rows['Demo Eko Pemula']['checked'], $rows['Demo Eko Pemula']['first_pass'], $rows['Demo Eko Pemula']['reworked'], $rows['Demo Eko Pemula']['rework_recorded']]);
-        $this->assertSame([8, 7, 5, 2, 1], [$rows['Demo Dani Mandiri']['jobs'], $rows['Demo Dani Mandiri']['checked'], $rows['Demo Dani Mandiri']['first_pass'], $rows['Demo Dani Mandiri']['reworked'], $rows['Demo Dani Mandiri']['rework_recorded']]);
-        $this->assertSame([7, 7, 7, 0], [$rows['Demo Gita Detailing']['jobs'], $rows['Demo Gita Detailing']['checked'], $rows['Demo Gita Detailing']['first_pass'], $rows['Demo Gita Detailing']['reworked']]);
+        $this->assertSame([15, 1], [$rows['Demo Rina Ahli']['jobs'], $rows['Demo Rina Ahli']['rework_recorded']]);
+        $this->assertSame([9, 2], [$rows['Demo Eko Pemula']['jobs'], $rows['Demo Eko Pemula']['rework_recorded']]);
+        $this->assertSame([8, 1], [$rows['Demo Dani Mandiri']['jobs'], $rows['Demo Dani Mandiri']['rework_recorded']]);
+        $this->assertSame([7, 0], [$rows['Demo Gita Detailing']['jobs'], $rows['Demo Gita Detailing']['rework_recorded']]);
         $this->assertSame(2, $rows['Demo Fajar Baru']['jobs']);
-        $this->assertNull($rows['Demo Fajar Baru']['first_pass_rate'], 'Belum ada yang diperiksa QC.');
     }
 
     public function test_the_competency_page_shows_the_demo_installers(): void

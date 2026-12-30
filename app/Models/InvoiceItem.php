@@ -10,6 +10,7 @@ class InvoiceItem extends Model
     protected $fillable = [
         'invoice_id',
         'film_product_id',
+        'scroll_code_id',
         'service_type',
         'name',
         'quantity',
@@ -50,6 +51,11 @@ class InvoiceItem extends Model
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(Invoice::class);
+    }
+
+    public function scrollCode(): BelongsTo
+    {
+        return $this->belongsTo(ScrollCode::class);
     }
 
     public function filmProduct(): BelongsTo

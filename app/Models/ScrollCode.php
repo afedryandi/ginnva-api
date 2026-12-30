@@ -27,6 +27,7 @@ class ScrollCode extends Model
         'used_at',
         'warranty_code',
         'stock_batch_id',
+        'sold_from_status',
     ];
 
     protected $casts = [
@@ -90,7 +91,62 @@ class ScrollCode extends Model
             $reasons[] = "{$offcuts} potongan sisa";
         }
 
+        if (($lines = InvoiceItem::where('scroll_code_id', $this->id)->count()) > 0) {
+            $reasons[] = "{$lines} baris invoice";
+        }
+
         return $reasons;
+    }
+
+    /** Berapa hari roll yang sudah habis masih bisa dipilih di garansi (garansi dibuat sesudah pemasangan). */
+    public const WARRANTY_GRACE_DAYS = 30;
+
+    /**
+     * Pilihan roll di form garansi: roll yang sudah keluar, roll yang habis belum lewat masa tenggang (kecuali kapasitas pasangnya sudah
+     * penuh), dan roll yang sudah tercatat di garansi itu ($keep). Roll di gudang dan roll terjual tidak ikut.
+     */
+    public function scopeSelectableForWarranty(\Illuminate\Database\Eloquent\Builder $query, ?string $keep = null): void
+    {
+        $query->where(fn ($q) => $q
+            ->where('status', 'allocated')
+            ->orWhere(fn ($used) => $used
+                ->where('status', 'used')
+                ->where('used_at', '>=', now()->subDays(self::WARRANTY_GRACE_DAYS))
+                ->where(fn ($capacity) => $capacity->whereNull('max_usage')->orWhereColumn('usage_count', '<', 'max_usage')))
+            ->orWhere('code', $keep));
+    }
+
+    public function warrantyOptionLabel(): string
+    {
+        return $this->status === 'used' ? "{$this->code} (habis)" : $this->code;
+    }
+
+    /** Roll utuh yang boleh dijual: belum habis atau terjual, belum pernah dipakai, tanpa sisa potongan dan garansi. */
+    public function scopeSellable(\Illuminate\Database\Eloquent\Builder $query): void
+    {
+        $query->whereIn('status', ['unallocated', 'allocated'])
+            ->where('usage_count', 0)
+            ->where(fn ($q) => $q->whereNull('remaining_length_meters')->orWhereColumn('remaining_length_meters', '>=', 'total_length_meters'))
+            ->whereDoesntHave('usages')
+            ->whereDoesntHave('offcuts')
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('warranties')->where(fn ($w) => $w
+                ->whereColumn('warranties.roll_number', 'scroll_codes.code')
+                ->orWhereColumn('warranties.roll_number_2', 'scroll_codes.code')
+                ->orWhereColumn('warranties.roll_number_front', 'scroll_codes.code')
+                ->orWhereColumn('warranties.roll_number_side_rear', 'scroll_codes.code')
+                ->orWhereColumn('warranties.roll_number_sunroof', 'scroll_codes.code')));
+    }
+
+    /** Alasan roll ini tidak bisa dijual, atau null bila masih utuh. */
+    public function sellProblem(): ?string
+    {
+        if ($this->status === 'sold') {
+            return "Roll {$this->code} sudah terjual di invoice lain.";
+        }
+
+        return self::query()->sellable()->whereKey($this->getKey())->exists()
+            ? null
+            : "Roll {$this->code} sudah tidak utuh (pernah dipakai, punya sisa potongan, atau garansi), jadi tidak bisa dijual.";
     }
 
     public function offcuts()
@@ -120,7 +176,9 @@ class ScrollCode extends Model
         }
 
         return DB::transaction(function () use ($count, $location, $notes, $userId, $originMemoId, $lengthCm, $widthCm) {
-            self::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            if (self::whereKey($this->id)->lockForUpdate()->firstOrFail()->status === 'sold') {
+                throw new \InvalidArgumentException('Gulungan ini sudah terjual.');
+            }
 
             return collect(range(1, $count))->map(fn () => $this->offcuts()->create([
                 'store_id' => $this->store_id,
@@ -266,7 +324,7 @@ class ScrollCode extends Model
      * warranty_code di tabel ini cuma menyimpan 1 nilai (warranty
      * TERAKHIR yang memakainya, gampang ketimpa), jadi TIDAK bisa
      * diandalkan untuk menampilkan semua pemakai. Query langsung ke
-     * tabel warranties lewat 4 kolom roll_number* untuk dapat daftar
+     * tabel warranties lewat 5 kolom roll_number* untuk dapat daftar
      * lengkapnya.
      */
     public function warranties()
@@ -275,7 +333,8 @@ class ScrollCode extends Model
             ->where('roll_number', $this->code)
             ->orWhere('roll_number_2', $this->code)
             ->orWhere('roll_number_front', $this->code)
-            ->orWhere('roll_number_side_rear', $this->code);
+            ->orWhere('roll_number_side_rear', $this->code)
+            ->orWhere('roll_number_sunroof', $this->code);
     }
 
     /**
@@ -310,6 +369,10 @@ class ScrollCode extends Model
 
         return DB::transaction(function () use ($meters, $userId, $note, $bookingId, $spkId, $spkNumber, $failureRequestId) {
             $scrollCode = self::where('id', $this->id)->lockForUpdate()->firstOrFail();
+
+            if ($scrollCode->status === 'sold') {
+                throw new \InvalidArgumentException('Gulungan ini sudah terjual.');
+            }
 
             if ($scrollCode->remaining_length_meters === null) {
                 throw new \InvalidArgumentException('Gulungan ini belum punya data Total Panjang — isi dulu lewat menu Kode Gulungan atau Produk PPF/WF.');

@@ -310,6 +310,7 @@ Route::prefix('staff')->group(function () {
         // Bagian kendaraan dan produk yang bisa dipilih di form Buat Booking. Sebelum /bookings/{id}.
         Route::get('/bookings/film-product-options', [StaffBookingController::class, 'filmProductOptions']);
         Route::post('/bookings', [StaffBookingController::class, 'store'])->middleware('throttle:20,1');
+        Route::get('/bookings/returning-customers', [StaffBookingController::class, 'returningCustomers'])->middleware('throttle:60,1');
         Route::get('/bookings/{id}', [StaffBookingController::class, 'show']);
         // Approve booking pending -> confirmed langsung dari app (Store
         // Manager/Direksi/Super Admin) — dicek kapasitas slot instalasi

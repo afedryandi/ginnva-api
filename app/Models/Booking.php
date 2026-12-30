@@ -1385,11 +1385,6 @@ class Booking extends Model
             return 'Booking belum bisa diselesaikan: tandai tahap Quality Check dulu (semua produk harus sudah sampai tahap terakhir).';
         }
 
-        // Fase 3A: bila diwajibkan (config booking.qc_required), pemeriksaan QC terbaru harus LULUS.
-        if (config('booking.qc_required') && ! $this->qcResults()->first()?->passed) {
-            return 'Booking belum bisa diselesaikan: Quality Check (checklist) belum lulus.';
-        }
-
         // Fase 3B: bila diwajibkan (config booking.handover_required), serah terima harus sudah dicatat.
         if (config('booking.handover_required') && ! $this->handover()->exists()) {
             return 'Booking belum bisa diselesaikan: catat serah terima unit dulu.';
@@ -1508,6 +1503,34 @@ class Booking extends Model
         return ($kacaFilmDone && $ppfDone)
             ? null
             : 'Quality Check belum bisa ditandai — semua produk yang dipesan (Kaca Film/PPF) harus sama-sama sampai tahap terakhirnya dulu.';
+    }
+
+    /** Kabar Siap Diambil ke pelanggan, dan ke Spv Finance supaya invoice terbit sebelum serah terima. Terkirim setelah commit. */
+    public function notifyReadyForPickup(): void
+    {
+        $customerId = (int) $this->customer_id;
+        $bookingId = $this->id;
+        $bookingNumber = $this->booking_number;
+
+        DB::afterCommit(function () use ($customerId, $bookingId, $bookingNumber) {
+            try {
+                app(\App\Services\PushNotificationService::class)->sendToCustomer(
+                    $customerId,
+                    'Kendaraan Siap Diambil',
+                    "Kendaraan (booking {$bookingNumber}) sudah lolos pemeriksaan akhir dan siap diambil.",
+                    ['type' => 'booking_ready', 'booking_id' => $bookingId],
+                );
+            } catch (\Throwable $e) {
+                report($e);
+            }
+
+            try {
+                $financeIds = User::where('is_active', true)->whereHas('roles', fn ($q) => $q->where('name', 'spv_finance'))->pluck('id');
+                app(\App\Services\PushNotificationService::class)->sendToUsers($financeIds, 'QC lolos: terbitkan invoice', "Booking {$bookingNumber} lolos Quality Check. Invoice siap diterbitkan.", ['type' => 'invoice_ready', 'booking_id' => $bookingId]);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        });
     }
 
     /**

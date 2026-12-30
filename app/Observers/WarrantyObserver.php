@@ -16,6 +16,8 @@ class WarrantyObserver
 {
     const POINTS_PER_APPROVAL = 100;
 
+    private const ROLL_FIELDS = ['roll_number', 'roll_number_2', 'roll_number_front', 'roll_number_side_rear', 'roll_number_sunroof'];
+
     public function __construct(private PushNotificationService $push)
     {
     }
@@ -43,19 +45,17 @@ class WarrantyObserver
     {
         $this->activateMaintenanceScheduleIfNeeded($warranty);
 
-        // Kalau staff mengganti kode gulungan yang sudah kepilih (salah
-        // pilih lalu dikoreksi), lepas dulu kode LAMA-nya sebelum menandai
-        // yang baru — kalau tidak, kode lama tetap terkunci 'used'/
-        // usage_count-nya tetap naik selamanya walau fisiknya tidak pernah
-        // benar-benar dipakai.
-        $this->releaseReplacedScrollCode($warranty, 'roll_number');
-        $this->releaseReplacedScrollCode($warranty, 'roll_number_2');
-        $this->releaseReplacedScrollCode($warranty, 'roll_number_front');
-        $this->releaseReplacedScrollCode($warranty, 'roll_number_side_rear');
+        // Hitungan pemakaian mengikuti daftar roll UNIK garansi ini: roll yang hilang dilepas, yang baru ditambah, yang tetap tidak
+        // dihitung lagi. Roll yang sama di dua posisi (mis. samping dan sunroof) = satu pemakaian.
+        if ($warranty->wasChanged(self::ROLL_FIELDS)) {
+            $before = $this->rollCodes($warranty, true);
+            $after = $this->rollCodes($warranty);
 
-        // Tandai scroll code baru kalau ada perubahan field roll_number
-        if ($warranty->wasChanged(['roll_number', 'roll_number_2', 'roll_number_front', 'roll_number_side_rear'])) {
-            $this->markScrollCodesUsed($warranty);
+            foreach (array_diff($before, $after) as $code) {
+                $this->releaseScrollCode($code);
+            }
+
+            $this->markScrollCodesUsed($warranty, array_diff($after, $before));
         }
 
         // SEBELUMNYA tidak ada notifikasi apa pun (push/email) saat status
@@ -218,26 +218,17 @@ class WarrantyObserver
      */
     public function deleted(Warranty $warranty): void
     {
-        $this->releaseScrollCode($warranty->roll_number);
-        $this->releaseScrollCode($warranty->roll_number_2);
-        $this->releaseScrollCode($warranty->roll_number_front);
-        $this->releaseScrollCode($warranty->roll_number_side_rear);
+        foreach ($this->rollCodes($warranty) as $code) {
+            $this->releaseScrollCode($code);
+        }
     }
 
-    /**
-     * Dipanggil saat field roll_number* berubah value-nya (bukan cuma
-     * diisi pertama kali) — lepas kode LAMA yang ditinggalkan.
-     */
-    private function releaseReplacedScrollCode(Warranty $warranty, string $field): void
+    /** @return list<string> kode roll unik pada garansi ini (atau sebelum perubahan terakhir) */
+    private function rollCodes(Warranty $warranty, bool $original = false): array
     {
-        if (! $warranty->wasChanged($field)) return;
-
-        $oldCode = $warranty->getOriginal($field);
-        $newCode = $warranty->{$field};
-
-        if (! $oldCode || $oldCode === $newCode) return;
-
-        $this->releaseScrollCode($oldCode);
+        return collect(self::ROLL_FIELDS)
+            ->map(fn (string $field) => $original ? $warranty->getOriginal($field) : $warranty->{$field})
+            ->filter()->unique()->values()->all();
     }
 
     /**
@@ -284,16 +275,13 @@ class WarrantyObserver
      * pilihan warranty baru terus — admin/staff yang tandai manual lewat
      * "Tandai Habis" begitu gulungan fisiknya benar-benar habis.
      */
-    private function markScrollCodesUsed(Warranty $warranty): void
+    private function markScrollCodesUsed(Warranty $warranty, ?array $codes = null): void
     {
-        // roll_number_2 (gulungan PPF kedua, untuk mobil yang butuh 2
-        // gulungan) diperlakukan SAMA PERSIS seperti roll_number.
-        foreach (array_filter([$warranty->roll_number, $warranty->roll_number_2]) as $code) {
-            $this->incrementScrollCodeUsage($code, $warranty->warranty_code);
-        }
+        // Kode garansi hanya ditulis ke roll PPF (perilaku lama); roll kaca film dipakai banyak mobil.
+        $ppf = array_filter([$warranty->roll_number, $warranty->roll_number_2]);
 
-        foreach (array_filter([$warranty->roll_number_front, $warranty->roll_number_side_rear]) as $code) {
-            $this->incrementScrollCodeUsage($code, null);
+        foreach ($codes ?? $this->rollCodes($warranty) as $code) {
+            $this->incrementScrollCodeUsage($code, in_array($code, $ppf, true) ? $warranty->warranty_code : null);
         }
     }
 

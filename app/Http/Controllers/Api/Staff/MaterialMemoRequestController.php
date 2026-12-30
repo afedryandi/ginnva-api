@@ -387,7 +387,7 @@ class MaterialMemoRequestController extends Controller
         }
 
         try {
-            $this->service->recordReturn($memo, $item, $request->user('api'), (float) $request->qty_returned);
+            $this->service->recordReturn($memo, $item, $request->user('api'), $item->returnedFromInput((float) $request->qty_returned, $request->input('input_unit')));
         } catch (InvalidArgumentException $e) {
             return $this->fail($e);
         }

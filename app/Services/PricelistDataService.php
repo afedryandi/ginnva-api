@@ -57,7 +57,64 @@ class PricelistDataService
         return $result;
     }
 
+    /** Daftar tipe untuk kalkulator: varian kaca depan ("J5 (p. Serat A70)", "J5 (p. biasa H70)") digabung menjadi satu nama. */
     public function getModels(string $brand): array
+    {
+        $names = array_map(fn (string $model) => self::frontVariant($model)['model'] ?? $model, $this->rawModels($brand));
+
+        return array_values(array_unique($names));
+    }
+
+    /**
+     * Ukuran satu mobil. Untuk tipe gabungan, ukuran utamanya dari baris film biasa dan `depanVarian` memuat ukuran kaca depan
+     * per produk yang berbeda (mis. A70 film serat).
+     */
+    public function getCarSqm(string $brand, string $tipe): ?array
+    {
+        $exact = $this->rawCarSqm($brand, $tipe);
+
+        if ($exact !== null) {
+            return $exact;
+        }
+
+        $variants = [];
+
+        foreach ($this->rawModels($brand) as $model) {
+            $variant = self::frontVariant($model);
+
+            if ($variant !== null && $variant['model'] === trim($tipe)) {
+                $variants[] = $variant + ['sqm' => $this->rawCarSqm($brand, $model)];
+            }
+        }
+
+        if ($variants === []) {
+            return null;
+        }
+
+        usort($variants, fn (array $a, array $b) => (int) $a['serat'] <=> (int) $b['serat']);
+        $car = $variants[0]['sqm'];
+
+        foreach (array_slice($variants, 1) as $variant) {
+            $car['depanVarian'][$variant['product']] = [
+                'sqmDepan' => $variant['sqm']['sqmDepan'],
+                'ukuranDepan' => $variant['sqm']['ukuranDepan'] ?? '',
+            ];
+        }
+
+        return $car;
+    }
+
+    /** @return ?array{model: string, serat: bool, product: string} null bila nama tipe bukan varian kaca depan */
+    private static function frontVariant(string $model): ?array
+    {
+        if (! preg_match('/^(.+?)\s*\(\s*p\.?\s*(serat|biasa)\s+([A-Z]+\d+)\s*\)$/i', trim($model), $m)) {
+            return null;
+        }
+
+        return ['model' => trim($m[1]), 'serat' => strtolower($m[2]) === 'serat', 'product' => strtoupper($m[3])];
+    }
+
+    private function rawModels(string $brand): array
     {
         $brand = trim($brand);
 
@@ -84,7 +141,7 @@ class PricelistDataService
         return $result;
     }
 
-    public function getCarSqm(string $brand, string $tipe): ?array
+    private function rawCarSqm(string $brand, string $tipe): ?array
     {
         $brand = trim($brand);
         $tipe = trim($tipe);

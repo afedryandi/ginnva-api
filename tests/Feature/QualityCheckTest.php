@@ -2,19 +2,14 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\QcChecklistItemResource;
-use App\Filament\Resources\QcChecklistItemResource\Pages\CreateQcChecklistItem;
-use App\Filament\Resources\QcChecklistItemResource\Pages\ListQcChecklistItems;
 use App\Models\Booking;
 use App\Models\Customer;
 use App\Models\CustomerNotification;
 use App\Models\QcChecklistItem;
 use App\Models\Store;
 use App\Models\User;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
-use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -187,98 +182,9 @@ class QualityCheckTest extends TestCase
         $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/qc", ['results' => $this->answers($booking)])->assertCreated();
     }
 
-    public function test_completion_requires_a_passed_qc_only_when_the_flag_is_on(): void
+    public function test_the_checklist_menu_is_gone(): void
     {
-        $manager = $this->user('store_manager');
-        $booking = $this->booking(['current_stage' => 'qc']);
-
-        // Bawaan: tidak diwajibkan.
-        $this->assertNull($booking->completionBlocker());
-
-        config(['booking.qc_required' => true]);
-        $this->assertStringContainsString('Quality Check', (string) $booking->completionBlocker());
-
-        $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/qc", ['results' => $this->answers($booking, false)])->assertCreated();
-        $this->assertNotNull($booking->fresh()->completionBlocker(), 'QC terbaru gagal masih memblokir.');
-
-        $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/qc", ['results' => $this->answers($booking)])->assertCreated();
-        $this->assertNull($booking->fresh()->completionBlocker());
+        $this->assertFileDoesNotExist(app_path('Filament/Resources/QcChecklistItemResource.php'));
     }
 
-    public function test_admin_menu_lists_the_checklist_and_only_full_access_can_edit(): void
-    {
-        Filament::setCurrentPanel(Filament::getPanel('admin'));
-
-        $admin = $this->user('super_admin');
-        $admin->update(['menu_access' => null]);
-        $this->actingAs($admin, 'web');
-
-        Livewire::test(ListQcChecklistItems::class)->assertSuccessful()->assertSee('Tepi film rapi')->assertActionExists('create');
-        $this->assertTrue(QcChecklistItemResource::canCreate());
-
-        $staff = $this->user('store_manager');
-        $this->actingAs($staff, 'web');
-        $this->assertFalse(QcChecklistItemResource::canCreate());
-        $this->assertFalse(QcChecklistItemResource::canEdit(QcChecklistItem::first()));
-    }
-
-    public function test_admin_can_add_a_checklist_item_from_the_panel(): void
-    {
-        Filament::setCurrentPanel(Filament::getPanel('admin'));
-
-        $admin = $this->user('super_admin');
-        $admin->update(['menu_access' => null]);
-        $this->actingAs($admin, 'web');
-        $serviceKey = QcChecklistItem::first()->service_key;
-
-        Livewire::test(CreateQcChecklistItem::class)
-            ->fillForm(['service_key' => $serviceKey, 'label' => 'Tidak ada gelembung udara', 'is_required' => true, 'is_active' => true])
-            ->call('create')
-            ->assertHasNoFormErrors()
-            ->assertRedirect(QcChecklistItemResource::getUrl('index'));
-
-        $created = QcChecklistItem::where('label', 'Tidak ada gelembung udara')->firstOrFail();
-        $this->assertSame((int) QcChecklistItem::where('service_key', $serviceKey)->where('id', '!=', $created->id)->max('sort_order') + 1, $created->sort_order, 'Butir baru di urutan paling akhir layanannya.');
-    }
-
-    public function test_items_can_be_reordered_by_dragging_and_only_within_the_order_given(): void
-    {
-        Filament::setCurrentPanel(Filament::getPanel('admin'));
-
-        $admin = $this->user('super_admin');
-        $admin->update(['menu_access' => null]);
-        $this->actingAs($admin, 'web');
-
-        $serviceKey = QcChecklistItem::first()->service_key;
-        $ids = QcChecklistItem::where('service_key', $serviceKey)->orderBy('sort_order')->pluck('id')->all();
-        $reversed = array_reverse($ids);
-
-        Livewire::test(ListQcChecklistItems::class)->call('reorderTable', $reversed);
-
-        $this->assertSame($reversed, QcChecklistItem::where('service_key', $serviceKey)->orderBy('sort_order')->pluck('id')->all());
-    }
-
-    public function test_default_checklist_numbers_start_at_one_for_each_service(): void
-    {
-        foreach (QcChecklistItem::pluck('service_key')->unique() as $key) {
-            $this->assertSame(1, (int) QcChecklistItem::where('service_key', $key)->min('sort_order'), "Urutan {$key} dimulai dari 1.");
-        }
-    }
-
-    public function test_the_checklist_list_uses_status_badges_and_the_clean_ui(): void
-    {
-        Filament::setCurrentPanel(Filament::getPanel('admin'));
-
-        $admin = $this->user('super_admin');
-        $admin->update(['menu_access' => null]);
-        $this->actingAs($admin, 'web');
-
-        Livewire::test(ListQcChecklistItems::class)
-            ->assertSuccessful()
-            ->assertSee('Wajib lulus')
-            ->assertSee('Dipakai')
-            ->assertSee('Seret baris');
-
-        $this->assertTrue(\App\Support\CleanUi::appliesTo(new ListQcChecklistItems()));
-    }
 }

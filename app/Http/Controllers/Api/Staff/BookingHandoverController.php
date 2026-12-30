@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\Staff;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\BookingHandover;
-use App\Models\QcChecklistItem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -145,13 +144,9 @@ class BookingHandoverController extends Controller
             return 'Serah terima hanya untuk booking yang sudah dikonfirmasi dan belum selesai.';
         }
 
-        // Kendaraan harus sudah lulus QC (siap diambil) sebelum diserahkan: bila QC diwajibkan, ATAU layanan booking ini punya
-        // checklist QC aktif (jadi QC memang bisa dilakukan). Tanpa checklist, tidak ada yang bisa dilulusi, jadi tidak dihalangi.
-        $qcApplies = config('booking.qc_required')
-            || QcChecklistItem::whereIn('service_key', $booking->serviceKeys())->where('is_active', true)->exists();
-
-        if ($qcApplies && ! $booking->ready_at) {
-            return 'Kendaraan belum lulus Quality Check, jadi belum bisa diserahkan.';
+        // Kendaraan harus sudah Siap Diambil (tahap Quality Check ditandai) sebelum diserahkan.
+        if (! $booking->ready_at) {
+            return 'Tandai tahap Quality Check dulu, baru kendaraan bisa diserahkan.';
         }
 
         // Surat izin keluar kendaraan: serah terima dicatat setelah penjaga memverifikasi kode pengambil.

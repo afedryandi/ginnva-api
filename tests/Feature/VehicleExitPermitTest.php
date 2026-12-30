@@ -151,7 +151,7 @@ class VehicleExitPermitTest extends TestCase
         $this->assertSame('active', $second['permit']->fresh()->status());
         $this->assertNotSame($first['permit']->permit_number, $second['permit']->permit_number);
 
-        $guard = $this->user('installer_leader');
+        $guard = $this->user('installer_leader', null, ['VehicleExitPermitVerify']);
         $this->assertRejected(fn () => $this->service->verify($booking, $guard, $first['code']), 'Kode salah');
         $this->assertSame('used', $this->service->verify($booking, $guard, $second['code'])->status());
     }
@@ -160,7 +160,7 @@ class VehicleExitPermitTest extends TestCase
     {
         $booking = $this->booking();
         $result = $this->issue($booking);
-        $guard = $this->user('installer_leader');
+        $guard = $this->user('installer_leader', null, ['VehicleExitPermitVerify']);
 
         $permit = $this->service->verify($booking, $guard, $result['code']);
 
@@ -174,7 +174,7 @@ class VehicleExitPermitTest extends TestCase
     {
         $booking = $this->booking();
         $result = $this->issue($booking);
-        $guard = $this->user('installer_leader');
+        $guard = $this->user('installer_leader', null, ['VehicleExitPermitVerify']);
 
         for ($i = 1; $i <= 5; $i++) {
             $this->assertRejected(fn () => $this->service->verify($booking, $guard, '000000'), 'Kode salah');
@@ -189,7 +189,7 @@ class VehicleExitPermitTest extends TestCase
     {
         $booking = $this->booking();
         $result = $this->issue($booking);
-        $guard = $this->user('installer_leader');
+        $guard = $this->user('installer_leader', null, ['VehicleExitPermitVerify']);
 
         $result['permit']->update(['expires_at' => now()->subMinute()]);
         $this->assertRejected(fn () => $this->service->verify($booking, $guard, $result['code']), 'kedaluwarsa');
@@ -215,8 +215,16 @@ class VehicleExitPermitTest extends TestCase
         $booking = $this->booking();
         $result = $this->issue($booking);
 
-        $this->assertRejected(fn () => $this->service->verify($booking, $this->user('installer_leader', $this->otherStore), $result['code']), 'tidak boleh memverifikasi');
+        $this->assertRejected(fn () => $this->service->verify($booking, $this->user('installer_leader', $this->otherStore, ['VehicleExitPermitVerify']), $result['code']), 'tidak boleh memverifikasi');
         $this->assertTrue($this->user('super_admin', $this->otherStore)->canVerifyExitPermit($booking));
+    }
+
+    public function test_an_installer_leader_without_the_tick_cannot_verify(): void
+    {
+        $booking = $this->booking();
+
+        $this->assertFalse($this->user('installer_leader')->canVerifyExitPermit($booking));
+        $this->assertFalse($this->user('installer_leader')->canVerifyAnyExitPermit());
     }
 
     public function test_menu_ticked_installer_can_verify_unassigned_booking(): void

@@ -79,6 +79,23 @@ class InvoiceResource extends Resource
             ->orderBy('name')->pluck('name', 'id')->all();
     }
 
+    /**
+     * Roll utuh yang bisa dijual, ditambah yang sudah dipilih baris ini (supaya labelnya tetap tampil saat mengedit invoice terbit).
+     *
+     * @return array<int, string>
+     */
+    public static function rollOptions(mixed $selectedId): array
+    {
+        return \App\Models\ScrollCode::query()
+            ->where(fn ($q) => $q->where(fn ($inner) => $inner->sellable())->when($selectedId, fn ($s) => $s->orWhere('id', $selectedId)))
+            ->with('filmProduct')
+            ->orderBy('code')
+            ->get()
+            ->mapWithKeys(fn ($roll) => [$roll->id => $roll->code . ($roll->filmProduct ? " · {$roll->filmProduct->name}" : '')
+                . match ($roll->status) { 'unallocated' => ' (di gudang)', 'allocated' => ' (sudah keluar)', default => ' (terjual)' }])
+            ->all();
+    }
+
     public static function priceForProduct(FilmProduct $product, ?string $size, mixed $customerId = null): ?float
     {
         $groupId = filled($customerId) ? Customer::find($customerId)?->customer_group_id : null;
@@ -403,6 +420,45 @@ class InvoiceResource extends Resource
                         ->columns(['default' => 2, 'md' => 6])
                         ->live()
                         ->schema([
+                            Forms\Components\Select::make('service_type')
+                                ->label('Jenis Layanan')
+                                ->options(\App\Models\BookingSaleLine::SERVICE_TYPES)
+                                ->native(false)
+                                ->placeholder('Pilih jenis layanan')
+                                ->helperText('Dasar pembagian pendapatan per jenis layanan.')
+                                ->live()
+                                ->afterStateUpdated(function (Forms\Set $set, Forms\Get $get, $state) {
+                                    $current = filled($get('film_product_id')) ? FilmProduct::find($get('film_product_id')) : null;
+
+                                    // Produk yang tidak cocok dengan layanan baru dilepas.
+                                    if ($current && isset(self::PRODUCT_TYPES[$state]) && ! in_array($current->product_type, self::PRODUCT_TYPES[$state], true)) {
+                                        $set('film_product_id', null);
+                                        $current = null;
+                                    }
+
+                                    if ($current || ! in_array($state, self::SINGLE_PRODUCT_SERVICES, true)) {
+                                        return;
+                                    }
+
+                                    $product = $state === 'detailing' ? FilmProduct::detailing() : FilmProduct::premiumWash();
+
+                                    if (! $product) {
+                                        return;
+                                    }
+
+                                    $set('film_product_id', $product->id);
+
+                                    // Baris kosong diisi dari produk; isian yang sudah ada (termasuk harga 0 paket) tidak diganti.
+                                    if (blank($get('name'))) {
+                                        $set('name', $product->name);
+                                    }
+
+                                    if (blank($get('price'))) {
+                                        $set('price', static::priceForProduct($product, $get('../../vehicle_size'), $get('../../customer_id')) ?? $product->base_price);
+                                    }
+                                })
+                                ->columnSpan(['default' => 2, 'md' => 2]),
+
                             Forms\Components\Select::make('film_product_id')
                                 ->label('Produk (opsional)')
                                 ->options(fn (Forms\Get $get, $state) => static::productOptions($get('service_type'), $state))
@@ -425,11 +481,34 @@ class InvoiceResource extends Resource
                                 ->required()
                                 ->columnSpan(2),
 
+                            // Jual roll utuh (2026-12-29): hanya invoice tanpa booking. Stok berubah saat invoice terbit.
+                            Forms\Components\Select::make('scroll_code_id')
+                                ->label('Kode Roll (kalau menjual roll)')
+                                ->options(fn (Forms\Get $get) => static::rollOptions($get('scroll_code_id')))
+                                ->searchable()
+                                ->live()
+                                ->disableOptionsWhenSelectedInSiblingRepeaterItems()
+                                ->columnSpan(2)
+                                ->visible(fn (Forms\Get $get) => blank($get('../../booking_id')))
+                                ->afterStateUpdated(function (Forms\Set $set, $state) {
+                                    $roll = $state ? \App\Models\ScrollCode::with('filmProduct')->find($state) : null;
+
+                                    if ($roll) {
+                                        $set('film_product_id', $roll->film_product_id);
+                                        $set('name', trim('Roll ' . ($roll->filmProduct?->name ?? '') . " ({$roll->code})"));
+                                        $set('quantity', 1);
+                                        $set('unit', 'Roll');
+                                    }
+                                }),
+
                             Forms\Components\TextInput::make('quantity')
                                 ->label('Jumlah')
                                 ->numeric()
                                 ->default(1)
-                                ->required(),
+                                ->required()
+                                // Satu baris = satu roll.
+                                ->disabled(fn (Forms\Get $get) => filled($get('scroll_code_id')))
+                                ->dehydrated(),
 
                             Forms\Components\TextInput::make('unit')
                                 ->label('Satuan')
@@ -471,45 +550,6 @@ class InvoiceResource extends Resource
                                         ->live(),
                                 ])
                                 ->columnSpan(['default' => 1, 'md' => 2]),
-
-                            Forms\Components\Select::make('service_type')
-                                ->label('Jenis Layanan')
-                                ->options(\App\Models\BookingSaleLine::SERVICE_TYPES)
-                                ->native(false)
-                                ->placeholder('Pilih jenis layanan')
-                                ->helperText('Dasar pembagian pendapatan per jenis layanan.')
-                                ->live()
-                                ->afterStateUpdated(function (Forms\Set $set, Forms\Get $get, $state) {
-                                    $current = filled($get('film_product_id')) ? FilmProduct::find($get('film_product_id')) : null;
-
-                                    // Produk yang tidak cocok dengan layanan baru dilepas.
-                                    if ($current && isset(self::PRODUCT_TYPES[$state]) && ! in_array($current->product_type, self::PRODUCT_TYPES[$state], true)) {
-                                        $set('film_product_id', null);
-                                        $current = null;
-                                    }
-
-                                    if ($current || ! in_array($state, self::SINGLE_PRODUCT_SERVICES, true)) {
-                                        return;
-                                    }
-
-                                    $product = $state === 'detailing' ? FilmProduct::detailing() : FilmProduct::premiumWash();
-
-                                    if (! $product) {
-                                        return;
-                                    }
-
-                                    $set('film_product_id', $product->id);
-
-                                    // Baris kosong diisi dari produk; isian yang sudah ada (termasuk harga 0 paket) tidak diganti.
-                                    if (blank($get('name'))) {
-                                        $set('name', $product->name);
-                                    }
-
-                                    if (blank($get('price'))) {
-                                        $set('price', static::priceForProduct($product, $get('../../vehicle_size'), $get('../../customer_id')) ?? $product->base_price);
-                                    }
-                                })
-                                ->columnSpan(['default' => 2, 'md' => 2]),
 
                             Forms\Components\TextInput::make('note')
                                 ->label('Keterangan baris (opsional)')

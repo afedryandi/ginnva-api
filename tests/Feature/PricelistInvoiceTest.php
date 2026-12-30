@@ -68,6 +68,17 @@ class PricelistInvoiceTest extends TestCase
         $this->assertStringContainsString('m²', (string) $invoice->items()->first()->note);
     }
 
+    public function test_the_front_glass_uses_the_size_of_the_chosen_product(): void
+    {
+        $this->houseStore();
+        $this->fakeSheet(['sqmDepan' => 1.5, 'sqmSamping' => 0.0, 'sqmBelakang' => 0.0, 'sqmSunroof' => 0.0, 'depanVarian' => ['A70' => ['sqmDepan' => 1.0, 'ukuranDepan' => '']]]);
+
+        $a70 = $this->postJson('/api/pricelist/invoice', ['brand' => 'JAECOO', 'tipe' => 'J5', 'produk' => ['depan' => 'A70']], $this->authHeaders())->assertCreated();
+        $h30 = $this->postJson('/api/pricelist/invoice', ['brand' => 'JAECOO', 'tipe' => 'J5', 'produk' => ['depan' => 'H30']], $this->authHeaders())->assertCreated();
+
+        $this->assertEquals([1_000_000, 1_200_000], [$a70->json('data.total'), $h30->json('data.total')]);
+    }
+
     public function test_it_requires_the_pricelist_login(): void
     {
         $this->houseStore();

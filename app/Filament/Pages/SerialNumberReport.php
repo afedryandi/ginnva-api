@@ -88,7 +88,7 @@ class SerialNumberReport extends Page implements HasForms
             $this->to = $this->from;
         }
 
-        if (! in_array($this->statusFilter, ['unallocated', 'allocated', 'used'], true)) {
+        if (! in_array($this->statusFilter, ['unallocated', 'allocated', 'used', 'sold'], true)) {
             $this->statusFilter = null;
         }
 
@@ -184,7 +184,7 @@ class SerialNumberReport extends Page implements HasForms
             DatePicker::make('to')->label('Sampai')->native(false)->required()->live(),
             Select::make('status')
                 ->label('Status')
-                ->options(['unallocated' => 'Belum Dialokasikan', 'allocated' => 'Dialokasikan', 'used' => 'Habis Dipakai'])
+                ->options(['unallocated' => 'Di Gudang', 'allocated' => 'Sudah Keluar', 'used' => 'Habis Dipakai', 'sold' => 'Terjual'])
                 ->placeholder('Semua Status')
                 ->live(),
 

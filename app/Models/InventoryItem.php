@@ -108,11 +108,11 @@ class InventoryItem extends Model
         }
 
         if ($itemStatus === 'in_stock' && $roll->status !== 'unallocated') {
-            return "Kode gulungan {$roll->code} sudah dialokasikan ke toko. Barang berstatus Ada Stok hanya bisa dikaitkan ke gulungan yang belum dialokasikan.";
+            return "Kode gulungan {$roll->code} sudah keluar dari gudang. Barang berstatus Ada Stok hanya bisa dikaitkan ke gulungan yang masih di gudang.";
         }
 
         if ($itemStatus === 'out' && $roll->status !== 'allocated') {
-            return "Barang ini sudah keluar dari gudang, jadi gulungannya harus sudah dialokasikan ke toko; kode gulungan {$roll->code} belum dialokasikan.";
+            return "Barang ini sudah keluar dari gudang, jadi gulungannya juga harus sudah keluar; kode gulungan {$roll->code} masih di gudang.";
         }
 
         return null;
@@ -131,6 +131,19 @@ class InventoryItem extends Model
         } while (self::where('code', $code)->exists());
 
         return $code;
+    }
+
+    /**
+     * Arah yang boleh dicatat sekarang untuk roll ini: 'out' (masih di gudang) atau 'in' (sudah keluar). Null bila gulungannya sudah habis atau
+     * terjual: tidak bisa keluar maupun masuk lagi.
+     */
+    public function movementDirection(): ?string
+    {
+        if (in_array($this->scrollCode?->status, ['used', 'sold'], true)) {
+            return null;
+        }
+
+        return $this->status === 'in_stock' ? 'out' : 'in';
     }
 
     /**
@@ -157,6 +170,10 @@ class InventoryItem extends Model
     {
         return DB::transaction(function () use ($type, $userId, $note, $storeId, $actorStoreId) {
             $item = self::where('id', $this->id)->lockForUpdate()->firstOrFail();
+
+            if ($item->scroll_code_id && ScrollCode::whereKey($item->scroll_code_id)->value('status') === 'sold') {
+                throw new \InvalidArgumentException('Gulungan ini sudah terjual.');
+            }
 
             if ($type === 'in' && $item->status === 'in_stock') {
                 throw new \InvalidArgumentException('Barang ini sudah tercatat ada di gudang (in_stock).');
@@ -227,6 +244,10 @@ class InventoryItem extends Model
 
         DB::transaction(function () use ($movement, $userId, $reason) {
             $item = self::where('id', $this->id)->lockForUpdate()->firstOrFail();
+
+            if ($item->scroll_code_id && ScrollCode::whereKey($item->scroll_code_id)->value('status') === 'sold') {
+                throw new \InvalidArgumentException('Gulungan ini sudah terjual. Void invoicenya dulu.');
+            }
 
             $movement = InventoryMovement::whereKey($movement->id)->lockForUpdate()->firstOrFail();
             if ($movement->reversed_at !== null) {

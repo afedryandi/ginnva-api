@@ -32,10 +32,11 @@ class ScrollCodeExport implements FromQuery, WithHeadings, WithMapping, ShouldAu
             ->where(fn ($q) => $q->whereIn('roll_number', $codes)
                 ->orWhereIn('roll_number_2', $codes)
                 ->orWhereIn('roll_number_front', $codes)
-                ->orWhereIn('roll_number_side_rear', $codes))
-            ->get(['warranty_code', 'roll_number', 'roll_number_2', 'roll_number_front', 'roll_number_side_rear'])
+                ->orWhereIn('roll_number_side_rear', $codes)
+                ->orWhereIn('roll_number_sunroof', $codes))
+            ->get(['warranty_code', 'roll_number', 'roll_number_2', 'roll_number_front', 'roll_number_side_rear', 'roll_number_sunroof'])
             ->reduce(function (array $carry, Warranty $w) {
-                foreach ([$w->roll_number, $w->roll_number_2, $w->roll_number_front, $w->roll_number_side_rear] as $rollNumber) {
+                foreach (array_unique([$w->roll_number, $w->roll_number_2, $w->roll_number_front, $w->roll_number_side_rear, $w->roll_number_sunroof]) as $rollNumber) {
                     if ($rollNumber !== null) {
                         $carry[$rollNumber][] = $w->warranty_code;
                     }
@@ -52,7 +53,7 @@ class ScrollCodeExport implements FromQuery, WithHeadings, WithMapping, ShouldAu
         return [
             'Kode', 'Produk Film', 'Tipe', 'Posisi', 'Toko', 'Status',
             'No. Garansi', 'Total Panjang (m)', 'Sisa Panjang (m)', 'Terpakai (m)', 'Yield (%)',
-            'Dialokasi Pada', 'Dipakai Pada', 'Dibuat Pada',
+            'Keluar Pada', 'Dipakai Pada', 'Dibuat Pada',
         ];
     }
 
@@ -79,9 +80,10 @@ class ScrollCodeExport implements FromQuery, WithHeadings, WithMapping, ShouldAu
                 : '—',
             $row->store?->name ?? '—',
             match ($row->status) {
-                'unallocated' => 'Belum Dialokasi',
-                'allocated'   => 'Dialokasi',
+                'unallocated' => 'Di Gudang',
+                'allocated'   => 'Sudah Keluar',
                 'used'        => 'Terpakai',
+                'sold'        => 'Terjual',
                 default       => $row->status,
             },
             implode(', ', $this->warrantyCodesByRollNumber[$row->code] ?? []) ?: '—',

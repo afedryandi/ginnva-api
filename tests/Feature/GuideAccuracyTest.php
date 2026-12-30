@@ -268,7 +268,7 @@ class GuideAccuracyTest extends TestCase
     {
         $covered = collect(GuideCatalog::all())->pluck('menus')->flatten()->unique()->all();
 
-        foreach (['SpkResource', 'QuotationResource', 'InvoiceResource', 'TechnicianResource', 'CapacityCalendar', 'StoreReviewResource', 'QcChecklistItemResource', 'AppSettingResource'] as $menu) {
+        foreach (['SpkResource', 'QuotationResource', 'InvoiceResource', 'TechnicianResource', 'CapacityCalendar', 'StoreReviewResource', 'AppSettingResource'] as $menu) {
             $this->assertContains($menu, $covered, "Menu {$menu} belum punya panduan.");
         }
     }
@@ -403,7 +403,6 @@ class GuideAccuracyTest extends TestCase
             'katalog-produk' => ['Perubahan Harga Terjadwal', 'Terapkan Sekarang'],
             'aset-tetap' => ['Lepas Aset'],
             'laporan-keuangan' => ['Laba Rugi Bulanan'],
-            'pengaturan-booking' => ['Urutkan Ulang', 'Selesai Mengurutkan'],
             'hutang-piutang' => ['Duplikat', 'Perputaran Piutang dan Hari Penagihan', 'Periode Perputaran Piutang', 'Hari Penagihan'],
             'permohonan-pembelian' => ['Jumlah Diterima', 'Buat Permintaan Beli', 'Pemasok Utama'],
         ];

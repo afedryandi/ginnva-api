@@ -61,6 +61,11 @@ class InvoiceService
                 }
 
                 $this->recalculateTotals($invoice);
+                $this->assertRollLines($invoice);
+
+                if ($status !== 'draft') {
+                    app(RollSaleService::class)->sell($invoice);
+                }
 
                 return $invoice->fresh('items');
             });
@@ -102,6 +107,13 @@ class InvoiceService
             $beforeLines = $before->map(fn ($i) => self::describeItem($i->toArray()))->all();
             $beforeTotal = (float) $before->sum('total');
 
+            $rollsBefore = $before->pluck('scroll_code_id')->filter()->sort()->values()->all();
+            $rollsAfter = collect($items)->pluck('scroll_code_id')->filter()->map(fn ($id) => (int) $id)->sort()->values()->all();
+
+            if (in_array($invoice->status, ['unpaid', 'paid'], true) && $rollsBefore !== $rollsAfter) {
+                throw new RuntimeException('Roll pada invoice yang sudah terbit tidak bisa ditambah, diganti, atau dihapus. Void invoice ini lalu buat yang baru.');
+            }
+
             $invoice->items()->delete();
 
             foreach ($items as $item) {
@@ -122,6 +134,12 @@ class InvoiceService
             );
 
             $this->recalculateTotals($invoice);
+            $this->assertRollLines($invoice);
+
+            // Total bisa turun sampai sebesar yang sudah dibayar: status ikut diperiksa ulang.
+            if ($invoice->status === 'unpaid' && (float) $invoice->amount_paid > 0 && (float) $invoice->amount_paid >= (float) $invoice->total - 0.01) {
+                $invoice->update(['status' => 'paid']);
+            }
 
             $this->resyncSale($invoice);
 
@@ -407,6 +425,13 @@ class InvoiceService
         });
     }
 
+    private function assertRollLines(Invoice $invoice): void
+    {
+        if ($invoice->booking_id && $invoice->items()->whereNotNull('scroll_code_id')->exists()) {
+            throw new RuntimeException('Jual roll hanya untuk invoice tanpa booking.');
+        }
+    }
+
     private function lineTotal(array $item): float
     {
         return round((float) $item['quantity'] * (float) $item['price'] - \App\Models\InvoiceItem::discountRupiah($item), 2);
@@ -439,9 +464,9 @@ class InvoiceService
             default => 0.0,
         };
 
+        // Rupiah penuh: diskon persen bisa menghasilkan sen yang tidak terlihat di layar dan tidak bisa dibayar.
         $total = max(0, round(
-            $subtotal - $transactionDiscount - (float) $invoice->voucher_discount + (float) $invoice->shipping_cost + (float) $invoice->other_cost,
-            2
+            $subtotal - $transactionDiscount - (float) $invoice->voucher_discount + (float) $invoice->shipping_cost + (float) $invoice->other_cost
         ));
 
         $invoice->update([

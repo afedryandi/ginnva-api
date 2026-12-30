@@ -168,7 +168,8 @@ class PricelistController extends Controller
 
             foreach ($positions as $key => [$label, $sqmKey]) {
                 $product = trim((string) $request->input("produk.{$key}", ''));
-                $area = (float) ($sqm[$sqmKey] ?? 0);
+                // Kaca depan bisa punya ukuran sendiri per produk (lihat PricelistDataService::getCarSqm).
+                $area = (float) (($key === 'depan' ? ($sqm['depanVarian'][$product]['sqmDepan'] ?? null) : null) ?? $sqm[$sqmKey] ?? 0);
 
                 if ($product === '' || $area <= 0) {
                     continue;

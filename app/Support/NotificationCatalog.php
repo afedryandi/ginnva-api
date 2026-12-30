@@ -27,7 +27,7 @@ class NotificationCatalog
             ['audience' => 'pelanggan', 'source' => 'Filament/Resources/WarrantyResource.php', 'title' => 'Kunjungan Maintenance Tercatat', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Filament/Resources/WarrantyResource/RelationManagers/ClaimsRelationManager.php', 'title' => 'Klaim After-Sales Disetujui', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Filament/Resources/WarrantyResource/RelationManagers/ClaimsRelationManager.php', 'title' => 'Klaim After-Sales Ditolak', 'panel_inbox' => false],
-            ['audience' => 'pelanggan', 'source' => 'Http/Controllers/Api/Staff/BookingQcController.php', 'title' => 'Kendaraan Siap Diambil', 'panel_inbox' => false],
+            ['audience' => 'pelanggan', 'source' => 'Models/Booking.php', 'title' => 'Kendaraan Siap Diambil', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Models/WarrantyMaintenanceSchedule.php', 'title' => 'Kuota Maintenance Habis', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Models/WarrantyMaintenanceSchedule.php', 'title' => 'Siklus Maintenance Berakhir', 'panel_inbox' => false],
             ['audience' => 'pelanggan', 'source' => 'Observers/BookingMessageObserver.php', 'title' => 'Pesan atau progres booking untuk pelanggan', 'panel_inbox' => true],

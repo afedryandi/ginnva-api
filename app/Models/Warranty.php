@@ -26,8 +26,10 @@ class Warranty extends Model
         'roll_number_2',
         'roll_number_front',
         'roll_number_side_rear',
+        'roll_number_sunroof',
         'film_model_front',
         'film_model_side_rear',
+        'film_model_sunroof',
         'installation_date',
         'expiry_date',
         'dealer_name',
@@ -108,7 +110,7 @@ class Warranty extends Model
             if ($warranty->product_category === 'window_film') {
                 if (
                     ! $warranty->warranty_code
-                    && ($warranty->roll_number_front || $warranty->roll_number_side_rear)
+                    && ($warranty->roll_number_front || $warranty->roll_number_side_rear || $warranty->roll_number_sunroof)
                 ) {
                     $warranty->warranty_code = static::generateSequentialWarrantyCode('GNV-WF');
                 }
@@ -120,6 +122,12 @@ class Warranty extends Model
                 if ($warranty->isDirty('roll_number_front')) {
                     $warranty->film_model_front = $warranty->roll_number_front
                         ? ScrollCode::with('filmProduct')->where('code', $warranty->roll_number_front)->first()?->filmProduct?->name
+                        : null;
+                }
+
+                if ($warranty->isDirty('roll_number_sunroof')) {
+                    $warranty->film_model_sunroof = $warranty->roll_number_sunroof
+                        ? ScrollCode::with('filmProduct')->where('code', $warranty->roll_number_sunroof)->first()?->filmProduct?->name
                         : null;
                 }
 

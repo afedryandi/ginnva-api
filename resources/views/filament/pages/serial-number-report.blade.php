@@ -6,14 +6,16 @@
     @php
         $result = $this->getResult();
         $statusLabel = fn (string $status) => match ($status) {
-            'unallocated' => 'Belum Dialokasikan',
-            'allocated' => 'Dialokasikan',
+            'unallocated' => 'Di Gudang',
+            'allocated' => 'Sudah Keluar',
             'used' => 'Habis Dipakai',
+            'sold' => 'Terjual',
             default => $status,
         };
         $statusColor = fn (string $status) => match ($status) {
             'unallocated' => 'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400',
             'allocated' => 'bg-warning-100 text-warning-700 dark:bg-warning-500/10 dark:text-warning-400',
+            'sold' => 'bg-gray-100 text-gray-700 dark:bg-gray-500/10 dark:text-gray-400',
             'used' => 'bg-success-100 text-success-700 dark:bg-success-500/10 dark:text-success-400',
             default => 'bg-gray-100 text-gray-600',
         };
@@ -42,7 +44,7 @@
 
     <x-filament::section>
         <x-slot name="heading">Daftar Serial Number (Roll)</x-slot>
-        <x-slot name="description">Filter berdasarkan tanggal alokasi ke toko. Roll yang belum dialokasikan hanya muncul kalau status Belum Dialokasikan dipilih.</x-slot>
+        <x-slot name="description">Filter berdasarkan tanggal keluar gudang. Roll yang masih di gudang hanya muncul kalau status Di Gudang dipilih.</x-slot>
 
         <div class="overflow-x-auto">
             <table class="w-full text-sm">
@@ -53,7 +55,7 @@
                         <th class="whitespace-nowrap py-2 px-3">Toko</th>
                         <th class="whitespace-nowrap py-2 px-3 text-right">Panjang Total</th>
                         <th class="whitespace-nowrap py-2 px-3 text-right">Sisa Panjang</th>
-                        <th class="whitespace-nowrap py-2 px-3">Tgl Alokasi</th>
+                        <th class="whitespace-nowrap py-2 px-3">Tgl Keluar</th>
                         <th class="whitespace-nowrap py-2 px-3">Tgl Habis Dipakai</th>
                         <th class="whitespace-nowrap py-2 px-3">Status</th>
                     </tr>

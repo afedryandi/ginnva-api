@@ -123,7 +123,7 @@ class StockOpnameService
     }
 
     /**
-     * Gulungan PPF/WF: hasil hitung = sisa meter hasil ukur fisik. Hanya gulungan berstatus Dialokasikan milik toko sesi yang bisa dihitung
+     * Gulungan PPF/WF: hasil hitung = sisa meter hasil ukur fisik. Hanya gulungan berstatus Sudah Keluar milik toko sesi yang bisa dihitung
      * dan harus sudah punya data panjang (sisa meter), sebab tanpa itu tidak ada yang bisa dibandingkan.
      *
      * @param  array{item_id: int, actual_quantity: float, note?: ?string}  $row
@@ -137,7 +137,7 @@ class StockOpnameService
         }
 
         if ($roll->status !== 'allocated' || (int) $roll->store_id !== (int) $opname->store_id) {
-            throw new RuntimeException("Gulungan {$roll->code} tidak berstatus Dialokasikan di toko sesi ini, jadi tidak bisa dihitung.");
+            throw new RuntimeException("Gulungan {$roll->code} tidak berstatus Sudah Keluar di toko sesi ini, jadi tidak bisa dihitung.");
         }
 
         if ($roll->remaining_length_meters === null) {

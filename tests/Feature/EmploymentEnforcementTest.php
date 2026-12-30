@@ -172,7 +172,6 @@ class EmploymentEnforcementTest extends TestCase
 
         $this->assertSame(2, $row['jobs']);
         $this->assertSame(1, $row['rework_recorded']);
-        $this->assertSame(0, $row['reworked'], 'QC tidak pernah gagal; hanya pekerjaan ulang dicatat.');
         $this->assertNotNull($clean);
     }
 

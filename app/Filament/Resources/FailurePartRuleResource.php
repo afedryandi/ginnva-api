@@ -22,7 +22,7 @@ class FailurePartRuleResource extends Resource
 
     protected static ?string $cluster = \App\Filament\Clusters\BookingCluster::class;
 
-    // Grup sidebar "Operasional" (band 100-199), setelah "Checklist QC".
+    // Grup sidebar "Operasional" (band 100-199).
     protected static ?string $navigationGroup = 'Operasional';
 
     protected static ?string $navigationLabel = 'Aturan Gagal Pasang';

@@ -97,11 +97,13 @@ class ItemsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('qty_taken')->alignEnd()
                     ->label('Diambil')
                     ->placeholder('—')
-                    ->formatStateUsing(fn ($state, $record) => $state === null ? '—' : number_format((float) $state, 2) . ' ' . $record->unit),
+                    ->formatStateUsing(fn ($state, $record) => $state === null ? '—' : number_format((float) $state, 2) . ' ' . $record->unit)
+                    ->description(fn (MaterialMemoItem $record) => self::mixedLabel($record, $record->qty_taken)),
                 Tables\Columns\TextColumn::make('qty_returned')->alignEnd()
                     ->label('Dikembalikan')
                     ->placeholder('Belum diisi')
-                    ->formatStateUsing(fn ($state, $record) => $state === null ? null : number_format((float) $state, 2) . ' ' . $record->unit),
+                    ->formatStateUsing(fn ($state, $record) => $state === null ? null : number_format((float) $state, 2) . ' ' . $record->unit)
+                    ->description(fn (MaterialMemoItem $record) => self::mixedLabel($record, $record->qty_returned)),
                 Tables\Columns\TextColumn::make('qty_used')->alignEnd()
                     ->label('Terpakai')
                     ->placeholder('—')
@@ -477,12 +479,14 @@ class ItemsRelationManager extends RelationManager
                         && $record->qty_returned === null)
                     ->form(fn (MaterialMemoItem $record) => [
                         Forms\Components\TextInput::make('qty_returned')
-                            ->label('Jumlah Dikembalikan')
-                            ->helperText("Diambil: {$record->qty_taken} {$record->unit}. Isi 0 kalau semua terpakai habis.")
+                            ->label($record->mix_ratio === 1.0 ? 'Jumlah Dikembalikan' : "Jumlah Dikembalikan ({$record->unit} campur air)")
+                            ->helperText($record->mix_ratio === 1.0
+                                ? "Diambil: {$record->qty_taken} {$record->unit}. Isi 0 kalau semua terpakai habis."
+                                : "Diambil: {$record->qty_taken} {$record->unit} murni = " . $record->toMixed($record->qty_taken) . " {$record->unit} campur air. Isi sisa yang sudah tercampur air; 0 kalau habis.")
                             ->numeric()
                             ->required()
                             ->minValue(0)
-                            ->maxValue((float) $record->qty_taken),
+                            ->maxValue($record->toMixed($record->qty_taken)),
 
                         // Opsional — sistem TIDAK PERNAH tahu harga batch
                         // asli yang dulu dikonsumsi (movement 'out' tidak
@@ -501,7 +505,7 @@ class ItemsRelationManager extends RelationManager
                         try {
                             MaterialMemoStockService::returnMaterial(
                                 $record,
-                                (float) $data['qty_returned'],
+                                $record->returnedFromInput((float) $data['qty_returned'], 'mixed'),
                                 auth()->id(),
                                 $this->getOwnerRecord(),
                                 isset($data['unit_cost']) && $data['unit_cost'] !== '' ? (float) $data['unit_cost'] : null,
@@ -522,13 +526,13 @@ class ItemsRelationManager extends RelationManager
                         && $record->qty_returned !== null)
                     ->form(fn (MaterialMemoItem $record) => [
                         Forms\Components\TextInput::make('qty_returned')
-                            ->label('Jumlah Dikembalikan yang Benar')
-                            ->default((float) $record->qty_returned)
+                            ->label($record->mix_ratio === 1.0 ? 'Jumlah Dikembalikan yang Benar' : "Jumlah Dikembalikan yang Benar ({$record->unit} campur air)")
+                            ->default($record->toMixed($record->qty_returned))
                             ->numeric()
                             ->required()
                             ->minValue(0)
-                            ->maxValue((float) $record->qty_taken)
-                            ->helperText("Diambil: {$record->qty_taken} {$record->unit}. Tercatat sekarang: {$record->qty_returned} {$record->unit}. Selisihnya menambah atau mengurangi stok."),
+                            ->maxValue($record->toMixed($record->qty_taken))
+                            ->helperText("Diambil: " . $record->toMixed($record->qty_taken) . " {$record->unit}. Tercatat sekarang: " . $record->toMixed($record->qty_returned) . " {$record->unit}" . ($record->mix_ratio === 1.0 ? '' : ' campur air') . '. Selisihnya menambah atau mengurangi stok.'),
 
                         Forms\Components\Textarea::make('note')
                             ->label('Alasan Koreksi')
@@ -540,7 +544,7 @@ class ItemsRelationManager extends RelationManager
                         try {
                             MaterialMemoStockService::correctReturn(
                                 $record,
-                                (float) $data['qty_returned'],
+                                $record->returnedFromInput((float) $data['qty_returned'], 'mixed'),
                                 auth()->id(),
                                 $this->getOwnerRecord(),
                                 (string) $data['note'],
@@ -645,5 +649,11 @@ class ItemsRelationManager extends RelationManager
                         });
                     }),
             ]);
+    }
+
+    /** Padanan "campur air" di bawah angka murni, hanya untuk bahan yang dicampur air. */
+    private static function mixedLabel(MaterialMemoItem $record, float|string|null $pure): ?string
+    {
+        return $pure === null || $record->mix_ratio === 1.0 ? null : $record->toMixed($pure) . " {$record->unit} campur air";
     }
 }

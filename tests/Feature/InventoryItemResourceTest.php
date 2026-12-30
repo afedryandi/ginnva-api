@@ -587,8 +587,8 @@ class InventoryItemResourceTest extends TestCase
         $none = $this->item('Tanpa Gulungan', 'Window Film', 'in_stock');
 
         Livewire::test(ListInventoryItems::class)
-            ->assertTableColumnFormattedStateSet('scrollCode.status', 'Dialokasikan', $low)
-            ->assertTableColumnFormattedStateSet('scrollCode.status', 'Belum dialokasikan', $fresh)
+            ->assertTableColumnFormattedStateSet('scrollCode.status', 'Sudah Keluar', $low)
+            ->assertTableColumnFormattedStateSet('scrollCode.status', 'Di Gudang', $fresh)
             ->assertTableColumnFormattedStateSet('scrollCode.status', 'Terpakai', $done)
             ->assertTableColumnStateSet('scrollCode.store.name', 'Toko A', $low)
             ->assertTableColumnStateSet('scrollCode.store.name', 'Toko B', $done);
@@ -707,50 +707,24 @@ class InventoryItemResourceTest extends TestCase
 
     // ------------------------------------------------------------- Catat Keluar / Catat Masuk dari panel
 
-    public function test_full_access_records_an_item_out_to_a_chosen_store_and_the_roll_follows(): void
+    public function test_an_item_taken_out_of_the_warehouse_lands_at_ginnva_house_without_choosing_a_store(): void
     {
         $admin = $this->as($this->user('super_admin'));
+        $house = Store::create(['city' => 'Jakarta', 'address' => 'Jl. H', 'name' => 'Ginnva House', 'is_active' => true]);
         $roll = $this->roll('GL-OUT-1', null, 'unallocated');
         $item = $this->item('Kardus Keluar', 'PPF', 'in_stock', $roll);
 
         Livewire::test(ListInventoryItems::class)
             ->assertTableActionVisible('record_out', $item)
             ->assertTableActionHidden('record_in', $item)
-            ->callTableAction('record_out', $item, data: ['store_id' => $this->storeB->id, 'note' => 'Kirim ke Bandung'])
+            ->callTableAction('record_out', $item, data: ['note' => 'Dipotong'])
             ->assertHasNoTableActionErrors();
 
         $this->assertSame('out', $item->fresh()->status);
-        $this->assertSame('allocated', $roll->fresh()->status);
-        $this->assertSame($this->storeB->id, $roll->fresh()->store_id);
+        $this->assertSame(['allocated', $house->id], [$roll->fresh()->status, $roll->fresh()->store_id]);
 
         $movement = $item->movements()->latest('id')->firstOrFail();
-        $this->assertSame(['out', $this->storeB->id, $admin->id, 'Kirim ke Bandung'], [$movement->type, $movement->destination_store_id, $movement->user_id, $movement->note]);
-    }
-
-    public function test_full_access_must_pick_a_destination_store(): void
-    {
-        $this->as($this->user('super_admin'));
-        $item = $this->item('Tanpa Toko', 'PPF', 'in_stock', $this->roll('GL-OUT-2', null, 'unallocated'));
-
-        Livewire::test(ListInventoryItems::class)
-            ->callTableAction('record_out', $item, data: ['note' => 'x'])
-            ->assertHasTableActionErrors(['store_id' => 'required']);
-
-        $this->assertSame('in_stock', $item->fresh()->status);
-    }
-
-    public function test_a_permitted_employee_records_out_to_their_own_store_without_choosing_one(): void
-    {
-        $staff = $this->as($this->user('kasir', null, $this->storeA));
-        $roll = $this->roll('GL-OUT-3', null, 'unallocated');
-        $item = $this->item('Kardus Staf', 'PPF', 'in_stock', $roll);
-
-        Livewire::test(ListInventoryItems::class)
-            ->callTableAction('record_out', $item, data: ['note' => 'Dipakai toko'])
-            ->assertHasNoTableActionErrors();
-
-        $this->assertSame($this->storeA->id, $roll->fresh()->store_id, 'Toko tujuan otomatis toko karyawan itu.');
-        $this->assertSame($staff->id, $item->movements()->latest('id')->first()->user_id);
+        $this->assertSame(['out', $house->id, $admin->id, 'Dipotong'], [$movement->type, $movement->destination_store_id, $movement->user_id, $movement->note]);
     }
 
     public function test_record_in_returns_the_item_and_clears_the_roll_allocation(): void
@@ -786,13 +760,5 @@ class InventoryItemResourceTest extends TestCase
         Livewire::test(ListInventoryItems::class)
             ->assertTableActionVisible('record_out', $plainItem)
             ->assertTableActionHidden('record_in', $otherStoresItem);
-    }
-
-    public function test_the_scroll_code_allocation_message_points_to_the_record_out_button(): void
-    {
-        $source = file_get_contents(app_path('Filament/Resources/ScrollCodeResource.php'));
-
-        $this->assertStringContainsString('tombol Catat Keluar di Produk PPF/WF', $source);
-        $this->assertStringNotContainsString('(catat keluar lewat Produk PPF/WF)', $source);
     }
 }

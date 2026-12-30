@@ -20,6 +20,28 @@ class Invoice extends Model
     use LogsActivity;
     use HasStoreScope;
 
+    /**
+     * Status berubah lewat jalur mana pun (Terbitkan, pembayaran draf sampai lunas, Void) ikut menggerakkan stok roll yang dijual.
+     * Dijalankan sebelum disimpan: kalau roll tidak bisa dijual, status invoice tidak berubah.
+     */
+    protected static function booted(): void
+    {
+        static::updating(function (Invoice $invoice) {
+            if (! $invoice->isDirty('status')) {
+                return;
+            }
+
+            $before = $invoice->getOriginal('status');
+            $issued = ['unpaid', 'paid'];
+
+            if ($before === 'draft' && in_array($invoice->status, $issued, true)) {
+                app(\App\Services\RollSaleService::class)->sell($invoice);
+            } elseif ($invoice->status === 'void' && in_array($before, $issued, true)) {
+                app(\App\Services\RollSaleService::class)->release($invoice);
+            }
+        });
+    }
+
     public const STATUS_LABELS = [
         'draft' => 'Draf',
         'unpaid' => 'Belum Lunas',

@@ -41,6 +41,15 @@ class BookingObserver
         if ($booking->isDirty('status') && $booking->status === 'completed' && $booking->current_stage !== 'completed') {
             $booking->current_stage = 'completed';
         }
+
+        // Quality Check tahap biasa (keputusan 2026-12-29): menandainya berarti Siap Diambil; dikoreksi mundur, tandanya dicabut.
+        if ($booking->isDirty('current_stage')) {
+            if ($booking->current_stage === 'qc' && ! $booking->ready_at) {
+                $booking->ready_at = now();
+            } elseif (! in_array($booking->current_stage, ['qc', 'completed'], true)) {
+                $booking->ready_at = null;
+            }
+        }
     }
 
     public function created(Booking $booking): void
@@ -98,6 +107,10 @@ class BookingObserver
      */
     public function updated(Booking $booking): void
     {
+        if ($booking->wasChanged('ready_at') && $booking->ready_at) {
+            $booking->notifyReadyForPickup();
+        }
+
         // Pelanggan atau kendaraan di booking berubah: SPK dan Memo anaknya ikut (satu tempat untuk koreksi). Di atas guard customer_id supaya
         // booking manual (tanpa akun pelanggan) juga tercakup.
         if ($booking->wasChanged(\App\Services\BookingMirror::WATCHED)) {

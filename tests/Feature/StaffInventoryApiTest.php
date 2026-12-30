@@ -17,8 +17,7 @@ use Tests\TestCase;
 
 /**
  * API mobile staf untuk inventaris PPF/WF (scan QR): akses lewat kotak menu "Barang", pencarian (nama / kode / kode gulungan,
- * petunjuk untuk kode gulungan yatim), detail + riwayat berhalaman, catat keluar/masuk (toko tujuan otomatis dari akun staf,
- * full-access wajib memilih toko, transisi tidak sah ditolak, status gulungan ikut sinkron), catat pemakaian meter (sisa
+ * petunjuk untuk kode gulungan yatim), detail + riwayat berhalaman, keluar/masuk gudang diuji di RollMovementTest, catat pemakaian meter (sisa
  * panjang, gulungan milik toko lain, link ke booking terkonfirmasi satu toko) dan tandai gulungan habis.
  */
 class StaffInventoryApiTest extends TestCase
@@ -206,22 +205,6 @@ class StaffInventoryApiTest extends TestCase
     }
 
     // ------------------------------------------------------------- keluar / masuk
-
-    public function test_the_app_can_no_longer_record_in_or_out_movements(): void
-    {
-        $scroll = $this->scroll('GLN-1', null, 'unallocated');
-        $this->item('INV-1', 'Film Alpha', $scroll);
-
-        foreach (['kasir', 'store_manager', 'super_admin'] as $role) {
-            $this->api($this->staff($role, $this->storeA))->postJson('/api/staff/inventory/INV-1/movement', ['type' => 'out', 'store_id' => $this->storeB->id])
-                ->assertForbidden()
-                ->assertJsonPath('message', 'Pencatatan masuk dan keluar produk PPF/WF sekarang hanya lewat panel admin.');
-        }
-
-        $this->assertSame(0, InventoryMovement::count());
-        $this->assertSame('unallocated', $scroll->fresh()->status);
-        $this->assertSame('in_stock', InventoryItem::where('code', 'INV-1')->value('status'));
-    }
 
     // ------------------------------------------------------------- pemakaian meter
 

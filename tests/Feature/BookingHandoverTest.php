@@ -229,9 +229,8 @@ class BookingHandoverTest extends TestCase
         $this->actingAs($outsider, 'api')->postJson("/api/staff/bookings/{$booking->id}/handover", ['care_instructions_given' => true, 'wet_signature_received' => false])->assertStatus(404);
     }
 
-    public function test_when_qc_is_required_the_unit_must_have_passed_qc_first(): void
+    public function test_the_unit_must_be_ready_before_handover(): void
     {
-        config(['booking.qc_required' => true]);
         $manager = $this->user('store_manager');
         $booking = $this->light(['ready_at' => null]);
 
@@ -241,7 +240,7 @@ class BookingHandoverTest extends TestCase
         $this->actingAs($manager, 'api')->postJson("/api/staff/bookings/{$booking->id}/handover", ['care_instructions_given' => true, 'wet_signature_received' => false])->assertCreated();
     }
 
-    public function test_handover_is_refused_until_qc_passes_even_when_the_flag_is_off(): void
+    public function test_handover_is_refused_until_the_unit_is_ready(): void
     {
         $manager = $this->user('store_manager');
         $booking = $this->booking(['ready_at' => null]);

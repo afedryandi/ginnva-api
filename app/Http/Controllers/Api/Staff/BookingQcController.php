@@ -7,7 +7,6 @@ use App\Models\Booking;
 use App\Models\BookingQcResult;
 use App\Models\BookingServiceType;
 use App\Models\QcChecklistItem;
-use App\Services\PushNotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -18,8 +17,7 @@ use Illuminate\Support\Facades\DB;
  *  GET  /api/staff/bookings/{id}/qc  daftar periksa per layanan + hasil terbaru + apakah akun ini boleh memeriksa
  *  POST /api/staff/bookings/{id}/qc  kirim hasil; lulus bila semua butir wajib lulus -> bookings.ready_at terisi + push ke pelanggan
  *
- * Tidak mengubah status booking atau tahap: menyelesaikan booking tetap lewat /complete (yang, bila config
- * booking.qc_required menyala, mewajibkan hasil terbaru lulus).
+ * Sejak 2026-12-29 QC hanyalah tahap biasa tanpa checklist. Endpoint ini tinggal untuk aplikasi staf versi lama.
  */
 class BookingQcController extends Controller
 {
@@ -44,7 +42,7 @@ class BookingQcController extends Controller
                 'ready_at' => $booking->ready_at?->toIso8601String(),
                 'can_inspect' => $this->inspectBlocker($request->user('api'), $booking) === null,
                 'cannot_inspect_reason' => $this->inspectBlocker($request->user('api'), $booking),
-                'required' => (bool) config('booking.qc_required'),
+                'required' => false, // checklist tidak wajib lagi (2026-12-29); kunci dipertahankan untuk aplikasi lama
             ],
         ]);
     }
@@ -80,7 +78,7 @@ class BookingQcController extends Controller
                 ->keyBy('id');
 
             if ($items->isEmpty()) {
-                abort(422, 'Belum ada checklist QC untuk layanan booking ini. Minta admin mengisinya di menu Checklist QC.');
+                abort(422, 'Belum ada checklist QC untuk layanan booking ini. Perbarui aplikasi karyawan, lalu tandai tahap Quality Check seperti tahap lain.');
             }
 
             $answers = collect($request->input('results'))->keyBy('item_id');
@@ -123,33 +121,14 @@ class BookingQcController extends Controller
                 ]);
             }
 
+            $wasReady = $locked->ready_at !== null;
+
             // Siap diambil: terisi saat QC lulus, dikosongkan bila pemeriksaan terbaru gagal.
             $locked->forceFill(['ready_at' => $passed ? now() : null])->saveQuietly();
 
-            if ($passed) {
-                $customerId = $locked->customer_id;
-                $bookingNumber = $locked->booking_number;
-
-                DB::afterCommit(function () use ($customerId, $bookingNumber, $locked) {
-                    try {
-                        app(PushNotificationService::class)->sendToCustomer(
-                            (int) $customerId,
-                            'Kendaraan Siap Diambil',
-                            "Kendaraan (booking {$bookingNumber}) sudah lolos pemeriksaan akhir dan siap diambil.",
-                            ['type' => 'booking_ready', 'booking_id' => $locked->id],
-                        );
-                    } catch (\Throwable $e) {
-                        report($e);
-                    }
-
-                    // Spv finance diberi tahu supaya invoice bisa diterbitkan sebelum serah terima (rombakan alur, Fase 3).
-                    try {
-                        $financeIds = \App\Models\User::where('is_active', true)->role('spv_finance')->pluck('id');
-                        app(PushNotificationService::class)->sendToUsers($financeIds, 'QC lolos: terbitkan invoice', "Booking {$bookingNumber} lolos Quality Check. Invoice siap diterbitkan.", ['type' => 'invoice_ready', 'booking_id' => $locked->id]);
-                    } catch (\Throwable $e) {
-                        report($e);
-                    }
-                });
+            // Hanya sekali: tahap Quality Check yang ditandai sesudahnya tidak mengirim ulang.
+            if ($passed && ! $wasReady) {
+                $locked->notifyReadyForPickup();
             }
 
             return response()->json([
@@ -200,8 +179,8 @@ class BookingQcController extends Controller
     /** Alasan akun ini TIDAK boleh memeriksa booking ini, atau null kalau boleh. */
     private function inspectBlocker($user, Booking $booking): ?string
     {
-        if (! ($user->isFullAccess() || $user->hasAnyRole(['store_manager', 'installer_leader']))) {
-            return 'Quality Check hanya dilakukan Leader, Store Manager, atau akses penuh.';
+        if (! ($user->isFullAccess() || $user->hasAnyRole(['store_manager', 'installer_leader', 'admin']))) {
+            return 'Quality Check hanya dilakukan Admin, Leader, Store Manager, atau akses penuh.';
         }
 
         if ($booking->status !== 'confirmed') {

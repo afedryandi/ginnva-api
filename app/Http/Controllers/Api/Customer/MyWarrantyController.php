@@ -215,8 +215,10 @@ class MyWarrantyController extends Controller
             'roll_number_2'                 => $w->roll_number_2,
             'roll_number_front'             => $w->roll_number_front,
             'roll_number_side_rear'         => $w->roll_number_side_rear,
+            'roll_number_sunroof'           => $w->roll_number_sunroof,
             'film_model_front'              => $w->film_model_front,
             'film_model_side_rear'          => $w->film_model_side_rear,
+            'film_model_sunroof'            => $w->film_model_sunroof,
             'store'                         => $w->store ? [
                 // 'id' ditambah 2026-10-01 (Bagian B, "Klaim Garansi &
                 // Maintenance PPF") -- warranty-claim.tsx butuh ini untuk

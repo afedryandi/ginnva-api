@@ -852,16 +852,13 @@ class WarrantyResource extends Resource
                         ->options(fn (?Warranty $record, Forms\Get $get) => ScrollCode::query()
                             ->when($get('store_id'), fn ($q, $storeId) => $q->where('store_id', $storeId))
                             ->whereHas('filmProduct', fn ($q) => $q->where('product_type', 'ppf'))
-                            ->where(fn ($q) => $q
-                                ->where('status', 'allocated')
-                                ->orWhere('code', $record?->roll_number)
-                            )
+                            ->selectableForWarranty($record?->roll_number)
                             ->when($get('roll_number_2'), fn ($q, $excluded) => $q->where('code', '!=', $excluded))
-                            ->pluck('code', 'code')
+                            ->get()->mapWithKeys(fn (ScrollCode $roll) => [$roll->code => $roll->warrantyOptionLabel()])
                         )
                         ->searchable()
                         ->live()
-                        ->helperText('Pilih kode gulungan PPF yang dipakai. Kode tetap muncul untuk mobil berikutnya sampai ditandai habis (Produk PPF/WF, Tandai Habis).'),
+                        ->helperText('Pilih kode gulungan PPF yang dipakai. Kode tetap muncul untuk mobil berikutnya sampai habis. Roll yang baru habis masih bisa dipilih selama 30 hari, bertanda (habis).'),
 
                     Forms\Components\Select::make('roll_number_2')
                         ->label('Kode Gulungan Kedua (opsional)')
@@ -875,12 +872,9 @@ class WarrantyResource extends Resource
                         ->options(fn (?Warranty $record, Forms\Get $get) => ScrollCode::query()
                             ->when($get('store_id'), fn ($q, $storeId) => $q->where('store_id', $storeId))
                             ->whereHas('filmProduct', fn ($q) => $q->where('product_type', 'ppf'))
-                            ->where(fn ($q) => $q
-                                ->where('status', 'allocated')
-                                ->orWhere('code', $record?->roll_number_2)
-                            )
+                            ->selectableForWarranty($record?->roll_number_2)
                             ->when($get('roll_number'), fn ($q, $excluded) => $q->where('code', '!=', $excluded))
-                            ->pluck('code', 'code')
+                            ->get()->mapWithKeys(fn (ScrollCode $roll) => [$roll->code => $roll->warrantyOptionLabel()])
                         )
                         ->searchable()
                         ->live()
@@ -915,14 +909,11 @@ class WarrantyResource extends Resource
                             ->whereHas('filmProduct', fn ($q) => $q
                                 ->where('product_type', 'window_film')
                                 ->where('position', 'front'))
-                            ->where(fn ($q) => $q
-                                ->where('status', 'allocated')
-                                ->orWhere('code', $record?->roll_number_front)
-                            )
+                            ->selectableForWarranty($record?->roll_number_front)
                             ->with('filmProduct')
                             ->get()
                             ->mapWithKeys(fn (ScrollCode $sc) => [
-                                $sc->code => $sc->filmProduct ? "{$sc->code} — {$sc->filmProduct->name}" : $sc->code,
+                                $sc->code => $sc->filmProduct ? "{$sc->warrantyOptionLabel()} — {$sc->filmProduct->name}" : $sc->warrantyOptionLabel(),
                             ])
                         )
                         ->live()
@@ -942,14 +933,30 @@ class WarrantyResource extends Resource
                             ->whereHas('filmProduct', fn ($q) => $q
                                 ->where('product_type', 'window_film')
                                 ->where('position', 'side_rear'))
-                            ->where(fn ($q) => $q
-                                ->where('status', 'allocated')
-                                ->orWhere('code', $record?->roll_number_side_rear)
-                            )
+                            ->selectableForWarranty($record?->roll_number_side_rear)
                             ->with('filmProduct')
                             ->get()
                             ->mapWithKeys(fn (ScrollCode $sc) => [
-                                $sc->code => $sc->filmProduct ? "{$sc->code} — {$sc->filmProduct->name}" : $sc->code,
+                                $sc->code => $sc->filmProduct ? "{$sc->warrantyOptionLabel()} — {$sc->filmProduct->name}" : $sc->warrantyOptionLabel(),
+                            ])
+                        )
+                        ->live()
+                        ->searchable(),
+
+                    Forms\Components\Select::make('roll_number_sunroof')
+                        ->label('Kode Gulungan — Sunroof')
+                        ->placeholder('Pilih kode gulungan sunroof')
+                        ->helperText('Isi kalau sunroof ikut dipasang. Pilihannya gulungan kaca samping & belakang; boleh sama dengan yang dipakai di samping.')
+                        ->options(fn (?Warranty $record, Forms\Get $get) => ScrollCode::query()
+                            ->when($get('store_id'), fn ($q, $storeId) => $q->where('store_id', $storeId))
+                            ->whereHas('filmProduct', fn ($q) => $q
+                                ->where('product_type', 'window_film')
+                                ->where('position', 'side_rear'))
+                            ->selectableForWarranty($record?->roll_number_sunroof)
+                            ->with('filmProduct')
+                            ->get()
+                            ->mapWithKeys(fn (ScrollCode $sc) => [
+                                $sc->code => $sc->filmProduct ? "{$sc->warrantyOptionLabel()} — {$sc->filmProduct->name}" : $sc->warrantyOptionLabel(),
                             ])
                         )
                         ->live()
@@ -1450,6 +1457,7 @@ class WarrantyResource extends Resource
                             $entry::make('roll_number_2')->label('Kode Gulungan Kedua')->placeholder('—')->visible(fn (Warranty $record) => $record->product_category === 'ppf' && filled($record->roll_number_2)),
                             $entry::make('roll_number_front')->label('Gulungan Kaca Depan')->placeholder('—')->visible(fn (Warranty $record) => $record->product_category === 'window_film'),
                             $entry::make('roll_number_side_rear')->label('Gulungan Kaca Samping & Belakang')->placeholder('—')->visible(fn (Warranty $record) => $record->product_category === 'window_film'),
+                            $entry::make('roll_number_sunroof')->label('Gulungan Sunroof')->placeholder('—')->visible(fn (Warranty $record) => $record->product_category === 'window_film' && filled($record->roll_number_sunroof)),
                         ]),
 
                     \Filament\Infolists\Components\Section::make('Riwayat Maintenance')

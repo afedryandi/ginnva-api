@@ -182,7 +182,7 @@ class StockOpnameResource extends Resource
     // ------------------------------------------------------------- gulungan PPF/WF
 
     /**
-     * Daftar hitung gulungan: semua gulungan Dialokasikan di toko itu yang punya data sisa meter, hasil ukur dikosongkan (hitung buta:
+     * Daftar hitung gulungan: semua gulungan Sudah Keluar di toko itu yang punya data sisa meter, hasil ukur dikosongkan (hitung buta:
      * sisa meter menurut sistem tidak ditampilkan).
      *
      * @return array<string, array<string, mixed>>
@@ -255,7 +255,7 @@ class StockOpnameResource extends Resource
                             ->suffix('m'),
                         Forms\Components\TextInput::make('note')->label('Catatan')->maxLength(255),
                     ])
-                    ->helperText(fn (Forms\Get $get) => empty($get('rolls')) ? 'Pilih toko untuk menampilkan gulungannya. Hanya gulungan berstatus Dialokasikan yang punya data panjang yang muncul.' : null),
+                    ->helperText(fn (Forms\Get $get) => empty($get('rolls')) ? 'Pilih toko untuk menampilkan gulungannya. Hanya gulungan berstatus Sudah Keluar yang punya data panjang yang muncul.' : null),
             ])
             ->action(function (array $data) {
                 $items = collect($data['rolls'] ?? [])
@@ -646,7 +646,7 @@ class StockOpnameResource extends Resource
                             ->dehydrated()
                             ->required()
                             ->visible(fn (Forms\Get $get) => $get('jenis') === 'scroll_code')
-                            ->helperText('Gulungan dihitung per toko: hanya gulungan Dialokasikan di toko ini yang masuk lembar.'),
+                            ->helperText('Gulungan dihitung per toko: hanya gulungan Sudah Keluar di toko ini yang masuk lembar.'),
                     ])
                     ->modalDescription('Lembar berisi daftar barang dengan kolom hasil hitung kosong. Stok sistem sengaja tidak dicantumkan (hitung buta).')
                     ->action(function (array $data) {

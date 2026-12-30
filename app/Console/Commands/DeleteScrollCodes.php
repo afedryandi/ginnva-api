@@ -18,7 +18,7 @@ use Illuminate\Console\Command;
  *   TIDAK ikut terhapus — unit fisik gudangnya tetap ada, cuma
  *   tautannya ke kode gulungan ini yang lepas.
  * - Kolom warranties.roll_number/roll_number_2/roll_number_front/
- *   roll_number_side_rear TIDAK punya foreign key ke tabel ini (cuma
+ *   roll_number_side_rear/roll_number_sunroof TIDAK punya foreign key ke tabel ini (cuma
  *   simpan teks kode) — dilaporkan terpisah karena tidak akan ketahuan
  *   lewat error FK kalau ada garansi yang masih "menyebut" kode ini.
  */

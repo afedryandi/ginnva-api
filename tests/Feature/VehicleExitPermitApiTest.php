@@ -115,7 +115,7 @@ class VehicleExitPermitApiTest extends TestCase
         $booking = $this->booking();
         $this->actingAs($this->staff('admin'), 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit", $this->body())->assertStatus(201);
 
-        $response = $this->actingAs($this->staff('installer_leader'), 'api')->getJson("/api/staff/bookings/{$booking->id}/exit-permit")
+        $response = $this->actingAs($this->staff('installer_leader', null, ['VehicleExitPermitVerify']), 'api')->getJson("/api/staff/bookings/{$booking->id}/exit-permit")
             ->assertOk()
             ->assertJsonPath('data.permit.pickup_name', 'Pak Supir')
             ->assertJsonPath('data.permit.status', 'active')
@@ -130,7 +130,7 @@ class VehicleExitPermitApiTest extends TestCase
     {
         $booking = $this->booking();
         $issued = app(VehicleExitPermitService::class)->issue($booking, $this->staff('admin'), 'Pak Supir', 'representative');
-        $leader = $this->staff('installer_leader');
+        $leader = $this->staff('installer_leader', null, ['VehicleExitPermitVerify']);
 
         $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit/verify", ['code' => '000000'])
             ->assertStatus(422)->assertJsonPath('success', false);
@@ -145,7 +145,7 @@ class VehicleExitPermitApiTest extends TestCase
         $spk = \App\Models\Spk::create(['spk_number' => 'SPK-' . uniqid(), 'booking_id' => $booking->id, 'store_id' => $this->store->id, 'customer_name' => 'Budi']);
         $issued = app(VehicleExitPermitService::class)->issue($booking, $this->staff('admin'), 'Pak Supir', 'representative');
 
-        $this->actingAs($this->staff('installer_leader'), 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit/verify", ['code' => $issued['code']])->assertOk();
+        $this->actingAs($this->staff('installer_leader', null, ['VehicleExitPermitVerify']), 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit/verify", ['code' => $issued['code']])->assertOk();
 
         $this->assertNotNull($spk->fresh()->checked_out_at, 'Kendaraan keluar = SPK ikut ditandai keluar.');
     }
@@ -156,7 +156,7 @@ class VehicleExitPermitApiTest extends TestCase
         $booking = $this->booking(['film_product_id' => $product->id]);
         $spk = \App\Models\Spk::create(['spk_number' => 'SPK-' . uniqid(), 'booking_id' => $booking->id, 'store_id' => $this->store->id, 'customer_name' => 'Budi']);
         $issued = app(VehicleExitPermitService::class)->issue($booking, $this->staff('admin'), 'Pak Supir', 'representative');
-        $leader = $this->staff('installer_leader');
+        $leader = $this->staff('installer_leader', null, ['VehicleExitPermitVerify']);
 
         $this->actingAs($leader, 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit/verify", ['code' => $issued['code']])
             ->assertStatus(422);
@@ -181,7 +181,7 @@ class VehicleExitPermitApiTest extends TestCase
         $issued = app(VehicleExitPermitService::class)->issue($booking, $admin, 'Pak Supir', 'representative');
 
         $this->actingAs($admin, 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit/void")->assertOk()->assertJsonPath('data.permit.status', 'void');
-        $this->actingAs($this->staff('installer_leader'), 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit/verify", ['code' => $issued['code']])->assertStatus(422);
+        $this->actingAs($this->staff('installer_leader', null, ['VehicleExitPermitVerify']), 'api')->postJson("/api/staff/bookings/{$booking->id}/exit-permit/verify", ['code' => $issued['code']])->assertStatus(422);
     }
 
     public function test_auth_me_exposes_exit_permit_flags(): void
@@ -189,7 +189,7 @@ class VehicleExitPermitApiTest extends TestCase
         $this->actingAs($this->staff('admin'), 'api')->getJson('/api/staff/auth/me')
             ->assertOk()->assertJsonPath('user.can_issue_exit_permit', true)->assertJsonPath('user.can_verify_exit_permit', false);
 
-        $this->actingAs($this->staff('installer_leader'), 'api')->getJson('/api/staff/auth/me')
+        $this->actingAs($this->staff('installer_leader', null, ['VehicleExitPermitVerify']), 'api')->getJson('/api/staff/auth/me')
             ->assertOk()->assertJsonPath('user.can_issue_exit_permit', false)->assertJsonPath('user.can_verify_exit_permit', true);
     }
 
@@ -208,7 +208,7 @@ class VehicleExitPermitApiTest extends TestCase
         [, $voided] = $this->issuedFor($this->store, 'B4444DD');
         [, $expired] = $this->issuedFor($this->store, 'B5555EE');
 
-        $leader = $this->staff('installer_leader');
+        $leader = $this->staff('installer_leader', null, ['VehicleExitPermitVerify']);
         app(VehicleExitPermitService::class)->verify($usedBooking, $leader, $used['code']);
         app(VehicleExitPermitService::class)->void($voided['permit'], $this->staff('admin'));
         $expired['permit']->update(['expires_at' => now()->subMinute()]);
@@ -250,7 +250,7 @@ class VehicleExitPermitApiTest extends TestCase
     {
         $booking = $this->booking(['vehicle_plate' => 'B9999ZZ']);
 
-        $this->actingAs($this->staff('installer_leader'), 'api')->getJson("/api/staff/bookings/{$booking->id}/exit-permit")
+        $this->actingAs($this->staff('installer_leader', null, ['VehicleExitPermitVerify']), 'api')->getJson("/api/staff/bookings/{$booking->id}/exit-permit")
             ->assertOk()->assertJsonPath('data.vehicle_plate', 'B9999ZZ');
     }
 

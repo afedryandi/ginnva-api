@@ -203,7 +203,7 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
         return $booking === null || ($this->store_id !== null && (int) $this->store_id === (int) $booking->store_id);
     }
 
-    /** Memeriksa kode surat izin keluar: akses penuh (semua toko), leader installer, atau akun yang menunya dicentang, di toko booking itu. */
+    /** Memeriksa kode surat izin keluar: akses penuh (semua toko) atau akun yang menunya dicentang, di toko booking itu. */
     public function canVerifyExitPermit(\App\Models\Booking $booking): bool
     {
         if ($this->isFullAccess()) {
@@ -225,8 +225,7 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
         }
 
         // Dicek langsung pada menu_access (bukan hasExplicitMenuAccess) supaya tidak bergantung pada role panel.
-        return $this->hasRole('installer_leader')
-            || (is_array($this->menu_access) && in_array('VehicleExitPermitVerify', $this->menu_access, true));
+        return is_array($this->menu_access) && in_array('VehicleExitPermitVerify', $this->menu_access, true);
     }
 
     /** Admin Tab kantor: input data harian, tanpa menu sensitif (lihat App\Support\DeskAdminPolicy). */
@@ -836,6 +835,19 @@ class User extends Authenticatable implements FilamentUser, JWTSubject
     {
         // Eksplisit (bukan akses bawaan): lihat InventoryItemResource::canViewAny().
         return $this->hasExplicitMenuAccess(\App\Filament\Resources\InventoryItemResource::class);
+    }
+
+    /** Keluarkan dari Gudang / Masukkan ke Gudang: staff gudang (menu PPF/WF dengan hak ubah) dan akses penuh. */
+    public function canMoveRolls(): bool
+    {
+        return $this->isFullAccess()
+            || ($this->hasPpfWfAccess() && $this->hasModuleAction(\App\Filament\Resources\InventoryItemResource::class, 'update', false));
+    }
+
+    /** Roll milik Ginnva House (tempat semua roll yang dikeluarkan) boleh digerakkan petugas gudang dari toko mana pun; selain itu aturan toko biasa. */
+    public function canMoveRollAt(?int $rollStoreId): bool
+    {
+        return $rollStoreId === null || $this->isFullAccess() || $rollStoreId === $this->store_id || $rollStoreId === Store::forQuotations()?->id;
     }
 
     public function hasMaterialAccess(): bool

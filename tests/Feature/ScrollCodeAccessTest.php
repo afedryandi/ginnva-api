@@ -143,22 +143,6 @@ class ScrollCodeAccessTest extends TestCase
         $this->assertNull(ScrollCode::find($clean->id));
     }
 
-    public function test_the_bulk_allocation_skips_rolls_whose_item_is_still_in_stock(): void
-    {
-        $this->actingAs($this->user('super_admin'), 'web');
-        $other = Store::create(['city' => 'Bandung', 'address' => 'Jl. B', 'name' => 'Toko B', 'is_active' => true]);
-        $free = $this->roll('GLN-A-BEBAS', 'unallocated');
-        $inWarehouse = $this->roll('GLN-A-GUDANG', 'unallocated');
-        \App\Models\InventoryItem::create(['code' => 'INV-GUDANG01', 'name' => 'Film Gudang', 'category' => 'PPF', 'status' => 'in_stock', 'scroll_code_id' => $inWarehouse->id]);
-
-        Livewire::test(ListScrollCodes::class)->callTableBulkAction('allocate', [$free, $inWarehouse], data: ['store_id' => $other->id]);
-
-        $this->assertSame('allocated', $free->fresh()->status);
-        $this->assertSame($other->id, $free->fresh()->store_id);
-        $this->assertSame('unallocated', $inWarehouse->fresh()->status, 'Gulungan barang Ada Stok tidak dialokasikan dari sini.');
-        $this->assertNotSame($other->id, $inWarehouse->fresh()->store_id, 'Toko tujuan tidak diterapkan ke gulungan yang dilewati.');
-    }
-
     // ------------------------------------------------------------- audit Kode Gulungan C: daftar
 
     private function warranty(string $rollCode, string $plate): \App\Models\Warranty
@@ -239,8 +223,8 @@ class ScrollCodeAccessTest extends TestCase
         $allocated = $this->roll('GLN-ISTILAH-2', 'allocated');
 
         Livewire::test(ListScrollCodes::class)
-            ->assertTableColumnFormattedStateSet('status', 'Belum dialokasikan', $free)
-            ->assertTableColumnFormattedStateSet('status', 'Dialokasikan', $allocated);
+            ->assertTableColumnFormattedStateSet('status', 'Di Gudang', $free)
+            ->assertTableColumnFormattedStateSet('status', 'Sudah Keluar', $allocated);
     }
 
     // ------------------------------------------------------------- audit Kode Gulungan D: halaman Lihat
@@ -283,16 +267,13 @@ class ScrollCodeAccessTest extends TestCase
 
         $this->actingAs($this->user('kasir', ['ScrollCodeResource']), 'web');
         Livewire::test(ScrollCodeResource\Pages\ViewScrollCode::class, ['record' => $allocated->getKey()])
-            ->assertActionHidden('edit_length')
-            ->assertActionHidden('transfer');
+            ->assertActionHidden('edit_length');
 
         $this->actingAs($this->user('super_admin'), 'web');
         Livewire::test(ScrollCodeResource\Pages\ViewScrollCode::class, ['record' => $allocated->getKey()])
-            ->assertActionVisible('edit_length')
-            ->assertActionVisible('transfer');
+            ->assertActionVisible('edit_length');
         Livewire::test(ScrollCodeResource\Pages\ViewScrollCode::class, ['record' => $free->getKey()])
-            ->assertActionVisible('edit_length')
-            ->assertActionHidden('transfer');
+            ->assertActionVisible('edit_length');
     }
 
     public function test_editing_the_length_from_the_view_page_corrects_the_roll(): void

@@ -90,6 +90,7 @@ class EditInvoice extends EditRecord
     {
         $data['items'] = $this->record->items()->get()->map(fn ($item) => [
             'film_product_id' => $item->film_product_id,
+            'scroll_code_id' => $item->scroll_code_id,
             'service_type' => $item->service_type,
             'name' => $item->name,
             'quantity' => $item->quantity,

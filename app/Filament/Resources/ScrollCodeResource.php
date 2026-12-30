@@ -119,7 +119,8 @@ class ScrollCodeResource extends Resource
         $rollMatch = fn ($w) => $w->whereColumn('warranties.roll_number', 'scroll_codes.code')
             ->orWhereColumn('warranties.roll_number_2', 'scroll_codes.code')
             ->orWhereColumn('warranties.roll_number_front', 'scroll_codes.code')
-            ->orWhereColumn('warranties.roll_number_side_rear', 'scroll_codes.code');
+            ->orWhereColumn('warranties.roll_number_side_rear', 'scroll_codes.code')
+            ->orWhereColumn('warranties.roll_number_sunroof', 'scroll_codes.code');
 
         $query = parent::getEloquentQuery()
             ->with(['inventoryItem:id,scroll_code_id,code', 'stockBatch:id,batch_number'])
@@ -293,9 +294,10 @@ class ScrollCodeResource extends Resource
                     ])
                     // Istilah sama dengan menu Produk PPF/WF: Belum dialokasikan / Dialokasikan / Terpakai.
                     ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'unallocated' => 'Belum dialokasikan',
-                        'allocated'   => 'Dialokasikan',
+                        'unallocated' => 'Di Gudang',
+                        'allocated'   => 'Sudah Keluar',
                         'used'        => 'Terpakai',
+                        'sold'        => 'Terjual',
                         default       => $state,
                     }),
 
@@ -321,7 +323,8 @@ class ScrollCodeResource extends Resource
                                     $w->whereColumn('warranties.roll_number', 'scroll_codes.code')
                                         ->orWhereColumn('warranties.roll_number_2', 'scroll_codes.code')
                                         ->orWhereColumn('warranties.roll_number_front', 'scroll_codes.code')
-                                        ->orWhereColumn('warranties.roll_number_side_rear', 'scroll_codes.code');
+                                        ->orWhereColumn('warranties.roll_number_side_rear', 'scroll_codes.code')
+                                        ->orWhereColumn('warranties.roll_number_sunroof', 'scroll_codes.code');
                                 });
                         });
                     }),
@@ -373,7 +376,7 @@ class ScrollCodeResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('allocated_at')
-                    ->label('Dialokasi Pada')
+                    ->label('Keluar Pada')
                     ->dateTime('d M Y')
                     ->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -392,9 +395,10 @@ class ScrollCodeResource extends Resource
 
                 Tables\Filters\SelectFilter::make('status')
                     ->options([
-                        'unallocated' => 'Belum dialokasikan',
-                        'allocated'   => 'Dialokasikan',
+                        'unallocated' => 'Di Gudang',
+                        'allocated'   => 'Sudah Keluar',
                         'used'        => 'Terpakai',
+                        'sold'        => 'Terjual',
                     ]),
 
                 // Roll yang masih menyimpan potongan sisa (wasted) di gudang.
@@ -650,22 +654,6 @@ class ScrollCodeResource extends Resource
                     ->form(static::editLengthSchema())
                     ->action(fn (ScrollCode $record, array $data) => static::applyLengthEdit($record, $data)),
 
-                // "Mutasi Roll Film antar cabang" -- keputusan atasan
-                // 2026-09-19 (Topik 4, Fase 1, "Keputusan-PPN-DP-Produk-
-                // Stok-Ginnva.docx"). Beda dari bulk action "Alokasi ke
-                // Toko" di bawah (itu utk kode 'unallocated' yang BELUM
-                // pernah dialokasi) -- ini untuk kode 'allocated' yang
-                // SUDAH di 1 toko, tapi mau dipindah ke toko lain (mis.
-                // toko A over-purchase, kirim sebagian ke toko B).
-                Tables\Actions\Action::make('transfer')
-                    ->label('Mutasi ke Toko Lain')
-                    ->icon('heroicon-o-arrow-path-rounded-square')
-                    ->color('warning')
-                    ->visible(fn (ScrollCode $record) => (auth()->user()?->isFullAccess() ?? false)
-                        && $record->status === 'allocated')
-                    ->form(static::transferSchema())
-                    ->action(fn (ScrollCode $record, array $data) => static::applyTransfer($record, $data)),
-
                 Tables\Actions\DeleteAction::make()
                     ->visible(fn (ScrollCode $record) => auth()->user()?->isFullAccess()
                         && $record->status === 'unallocated')
@@ -686,68 +674,21 @@ class ScrollCodeResource extends Resource
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\BulkAction::make('allocate')
-                        ->label('Alokasi ke Toko')
-                        ->icon('heroicon-o-building-storefront')
+                        ->label('Keluarkan dari Gudang')
+                        ->icon('heroicon-o-arrow-up-tray')
                         ->color('warning')
-                        ->visible(fn () => auth()->user()?->isFullAccess())
-                        ->form([
-                            Forms\Components\Select::make('store_id')
-                                ->label('Toko Tujuan')
-                                ->options(fn () => Store::where('is_active', true)->pluck('name', 'id'))
-                                ->searchable()
-                                ->required(),
-                        ])
-                        ->action(function (\Illuminate\Database\Eloquent\Collection $records, array $data) {
-                            // Lock tiap row + WAJIB masih 'unallocated' —
-                            // SEBELUMNYA overwrite status/store_id tanpa
-                            // cek status saat ini sama sekali, jadi bulk
-                            // alokasi yang tidak sengaja mencakup kode yang
-                            // sudah 'allocated'/'used' (mis. baru saja
-                            // dipakai WarrantyObserver di request lain)
-                            // bisa menimpanya balik ke 'allocated' —
-                            // 1 kode fisik jadi kelihatan "belum dipakai"
-                            // padahal sudah terpasang di mobil lain.
-                            $allocated = 0;
-                            $skipped = 0;
-                            $inStock = [];
+                        ->requiresConfirmation()
+                        ->visible(fn () => auth()->user()?->canMoveRolls())
+                        ->action(fn (\Illuminate\Database\Eloquent\Collection $records) => static::moveRolls($records, 'out'))
+                        ->deselectRecordsAfterCompletion(),
 
-                            foreach ($records as $record) {
-                                DB::transaction(function () use ($record, $data, &$allocated, &$skipped, &$inStock) {
-                                    $locked = ScrollCode::where('id', $record->id)->lockForUpdate()->first();
-                                    if (! $locked || $locked->status !== 'unallocated') {
-                                        $skipped++;
-
-                                        return;
-                                    }
-
-                                    // Gulungan milik barang yang masih Ada Stok (di gudang) tidak boleh dialokasikan dari sini: statusnya akan
-                                    // bertentangan dengan barangnya, dan Catat Masuk berikutnya mengosongkan alokasinya. Alokasikan lewat Catat
-                                    // Keluar pada barangnya (Produk PPF/WF atau aplikasi), yang sekaligus memilih toko tujuan.
-                                    $item = $locked->inventoryItem()->first(['id', 'code', 'status']);
-                                    if ($item && $item->status === 'in_stock') {
-                                        $inStock[] = "{$locked->code} ({$item->code})";
-
-                                        return;
-                                    }
-
-                                    $locked->update([
-                                        'store_id'     => $data['store_id'],
-                                        'status'       => 'allocated',
-                                        'allocated_at' => now(),
-                                    ]);
-                                    $allocated++;
-                                });
-                            }
-
-                            Notification::make()
-                                ->title('Alokasi selesai')
-                                ->body("{$allocated} kode dialokasikan."
-                                    . ($skipped > 0 ? " {$skipped} dilewati (sudah dialokasi/dipakai)." : '')
-                                    . ($inStock !== [] ? ' ' . count($inStock) . ' dilewati karena barangnya masih Ada Stok di gudang (catat keluar dengan tombol Catat Keluar di Produk PPF/WF, atau lewat aplikasi karyawan): ' . implode('; ', array_slice($inStock, 0, 10)) . (count($inStock) > 10 ? '; …' : '') . '.' : ''))
-                                ->color($inStock !== [] ? 'warning' : 'success')
-                                ->persistent($inStock !== [])
-                                ->send();
-                        })
+                    Tables\Actions\BulkAction::make('return_to_warehouse')
+                        ->label('Masukkan ke Gudang')
+                        ->icon('heroicon-o-arrow-down-tray')
+                        ->color('success')
+                        ->requiresConfirmation()
+                        ->visible(fn () => auth()->user()?->canMoveRolls())
+                        ->action(fn (\Illuminate\Database\Eloquent\Collection $records) => static::moveRolls($records, 'in'))
                         ->deselectRecordsAfterCompletion(),
 
                     // Backfill untuk kode lama (dibuat sebelum fitur
@@ -764,7 +705,7 @@ class ScrollCodeResource extends Resource
                         ->color('gray')
                         ->visible(fn () => auth()->user()?->isFullAccess())
                         ->requiresConfirmation()
-                        ->modalDescription('Isi Total Panjang otomatis (PPF 15 m, Window Film 30 m) untuk kode terpilih yang belum punya nilai dan belum dialokasikan. Kode yang sudah dialokasi atau dipakai dilewati.')
+                        ->modalDescription('Isi Total Panjang otomatis (PPF 15 m, Window Film 30 m) untuk kode terpilih yang belum punya nilai dan masih di gudang. Kode yang sudah keluar atau dipakai dilewati.')
                         ->action(function (\Illuminate\Database\Eloquent\Collection $records) {
                             $filled = 0;
                             $skipped = 0;
@@ -785,7 +726,7 @@ class ScrollCodeResource extends Resource
 
                             Notification::make()
                                 ->title('Selesai')
-                                ->body("{$filled} kode diisi. " . ($skipped > 0 ? "{$skipped} kode dilewati (sudah punya nilai, atau sudah dialokasi/dipakai)." : ''))
+                                ->body("{$filled} kode diisi. " . ($skipped > 0 ? "{$skipped} kode dilewati (sudah punya nilai, atau sudah keluar/dipakai)." : ''))
                                 ->success()
                                 ->send();
                         })
@@ -803,7 +744,7 @@ class ScrollCodeResource extends Resource
                         ->color('danger')
                         ->visible(fn () => auth()->user()?->isFullAccess())
                         ->requiresConfirmation()
-                        ->modalDescription('Hapus kode gulungan terpilih? Cuma yang masih "Belum dialokasikan" yang akan dihapus — kode yang sudah dialokasi/dipakai dilewati.')
+                        ->modalDescription('Hapus kode gulungan terpilih? Cuma yang masih "Di Gudang" yang akan dihapus — kode yang sudah keluar/dipakai dilewati.')
                         ->action(function (\Illuminate\Database\Eloquent\Collection $records) {
                             $deleted = 0;
                             $skipped = 0;
@@ -824,7 +765,7 @@ class ScrollCodeResource extends Resource
                             Notification::make()
                                 ->title('Selesai')
                                 ->body("{$deleted} kode dihapus. "
-                                    . ($skipped > 0 ? "{$skipped} kode dilewati (sudah dialokasi/dipakai). " : '')
+                                    . ($skipped > 0 ? "{$skipped} kode dilewati (sudah keluar/dipakai). " : '')
                                     . ($blocked !== [] ? count($blocked) . ' kode dilewati karena punya data terkait: ' . implode('; ', array_slice($blocked, 0, 10)) . (count($blocked) > 10 ? '; …' : '') . '.' : ''))
                                 ->color($blocked !== [] ? 'warning' : 'success')
                                 ->persistent($blocked !== [])
@@ -882,6 +823,54 @@ class ScrollCodeResource extends Resource
     }
 
     /** Skema form "Mutasi ke Toko Lain". */
+    /**
+     * Keluarkan atau masukkan beberapa roll sekaligus. Roll yang punya barang (kardus) lewat InventoryItem::recordMovement() supaya riwayat
+     * keluar/masuknya tercatat; yang tidak, hanya gulungannya. Status dicek ulang di bawah kunci: yang sudah habis atau sudah di posisi itu dilewati.
+     */
+    public static function moveRolls(\Illuminate\Database\Eloquent\Collection $records, string $type): void
+    {
+        $user = auth()->user();
+        $house = Store::forQuotations();
+
+        if ($type === 'out' && ! $house) {
+            Notification::make()->title('Toko Ginnva House belum ada.')->danger()->send();
+
+            return;
+        }
+
+        $moved = 0;
+
+        foreach ($records as $record) {
+            DB::transaction(function () use ($record, $type, $user, $house, &$moved) {
+                $roll = ScrollCode::whereKey($record->getKey())->lockForUpdate()->first();
+
+                if (! $roll || $roll->status !== ($type === 'out' ? 'unallocated' : 'allocated')) {
+                    return;
+                }
+
+                $item = $roll->inventoryItem()->first();
+
+                if ($item && $item->status === ($type === 'out' ? 'in_stock' : 'out')) {
+                    $item->recordMovement($type, $user?->id, null, $house?->id, $user?->store_id);
+                } else {
+                    $roll->update($type === 'out'
+                        ? ['status' => 'allocated', 'allocated_at' => now(), 'store_id' => $house->id]
+                        : ['status' => 'unallocated', 'allocated_at' => null, 'store_id' => null]);
+                }
+
+                $moved++;
+            });
+        }
+
+        $skipped = $records->count() - $moved;
+
+        Notification::make()
+            ->title($type === 'out' ? 'Dikeluarkan dari gudang' : 'Masuk gudang')
+            ->body("{$moved} roll dicatat." . ($skipped > 0 ? " {$skipped} dilewati (habis, terjual, atau sudah di posisi itu)." : ''))
+            ->success()
+            ->send();
+    }
+
     public static function transferSchema(): array
     {
         return [

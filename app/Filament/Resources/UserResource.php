@@ -98,7 +98,6 @@ class UserResource extends Resource
                 // tanggal yang sudah diberikan tetap berlaku dan tidak hilang saat form pengguna disimpan.
                 'BlockedDateResource' => 'Tutup/Buka Tanggal (Kalender Kapasitas & Libur)',
                 'BookingServiceTypeResource' => 'Layanan Booking',
-                'QcChecklistItemResource' => 'Checklist QC',
                 'FailurePartRuleResource' => 'Aturan Gagal Pasang',
                 'AppSettingResource' => 'Teks Aplikasi',
                 'WarrantyResource' => 'Garansi',
@@ -114,7 +113,7 @@ class UserResource extends Resource
                 // bisnis baru, cuma menutup celah checklist yang tertinggal.
                 'InvoiceResource' => 'Invoice',
                 'SpkResource' => 'SPK',
-                // Penjaga yang boleh memeriksa kode surat izin keluar kendaraan (2026-12-15); leader installer dan akses penuh otomatis boleh.
+                // Penjaga yang boleh memeriksa kode surat izin keluar kendaraan (2026-12-15); selain akses penuh, hanya yang dicentang.
                 'VehicleExitPermitVerify' => 'Verifikasi Surat Izin Keluar',
             ],
             // Halaman laporan yang dijaga menu_access tetapi dulu TIDAK punya kotak di sini, jadi staf yang dibatasi mustahil diberi

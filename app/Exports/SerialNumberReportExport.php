@@ -18,9 +18,10 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 class SerialNumberReportExport implements FromArray, WithStyles, WithColumnFormatting
 {
     private const STATUS_LABEL = [
-        'unallocated' => 'Belum Dialokasikan',
-        'allocated' => 'Dialokasikan',
+        'unallocated' => 'Di Gudang',
+        'allocated' => 'Sudah Keluar',
         'used' => 'Habis Dipakai',
+        'sold' => 'Terjual',
     ];
 
     public function __construct(private array $result) {}
@@ -29,7 +30,7 @@ class SerialNumberReportExport implements FromArray, WithStyles, WithColumnForma
     {
         $rows = [
             ['DAFTAR SERIAL NUMBER (ROLL)'],
-            ['Kode Serial', 'Produk', 'Toko', 'Panjang Total (m)', 'Sisa Panjang (m)', 'Tgl Alokasi', 'Tgl Habis Dipakai', 'Status'],
+            ['Kode Serial', 'Produk', 'Toko', 'Panjang Total (m)', 'Sisa Panjang (m)', 'Tgl Keluar', 'Tgl Habis Dipakai', 'Status'],
         ];
 
         foreach ($this->result['codes'] as $code) {

@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\InstallerCompetencyReport;
 use App\Models\Booking;
-use App\Models\BookingQcResult;
 use App\Models\Customer;
 use App\Models\Store;
 use App\Models\Technician;
@@ -22,7 +21,7 @@ use Tests\TestCase;
 
 /**
  * Karyawan Fase 4 (2026-11-01): matriks keterampilan installer per layanan, pelatihan/sertifikat, peringatan penugasan di Booking, dan
- * mutu pekerjaan (lulus QC pertama, pernah gagal QC) untuk pembinaan. Waktu dibekukan: Rabu 7 Okt 2026.
+ * mutu pekerjaan (pekerjaan selesai, pekerjaan ulang) untuk pembinaan. Waktu dibekukan: Rabu 7 Okt 2026.
  */
 class InstallerCompetencyTest extends TestCase
 {
@@ -79,11 +78,6 @@ class InstallerCompetencyTest extends TestCase
         return $booking;
     }
 
-    private function qc(Booking $booking, bool $passed): void
-    {
-        BookingQcResult::create(['booking_id' => $booking->id, 'inspector_user_id' => null, 'passed' => $passed]);
-    }
-
     // ------------------------------------------------------------- peringatan penugasan
 
     public function test_warns_when_no_assigned_installer_is_independent_for_a_service(): void
@@ -115,43 +109,21 @@ class InstallerCompetencyTest extends TestCase
 
     // ------------------------------------------------------------- mutu
 
-    public function test_quality_counts_first_pass_and_rework_per_installer_within_the_period(): void
+    public function test_quality_counts_jobs_and_recorded_rework_per_installer_within_the_period(): void
     {
         $rina = $this->installer('Rina');
         $dani = $this->installer('Dani');
 
-        $clean = $this->booking([], [$rina]);
-        $this->qc($clean, true);
-
-        $reworked = $this->booking([], [$rina, $dani]);
-        $this->qc($reworked, false);
-        $this->qc($reworked, true);
-
-        $unchecked = $this->booking([], [$rina]);
-
-        $outside = $this->booking(['preferred_date' => '2026-05-01'], [$rina]);
-        $this->qc($outside, false);
-
-        $cancelled = $this->booking(['status' => 'cancelled'], [$rina]);
+        $this->booking([], [$rina]);
+        $redone = $this->booking([], [$rina, $dani]);
+        \App\Models\BookingRework::create(['booking_id' => $redone->id, 'source' => 'temuan_internal', 'reason' => 'Tepi terangkat', 'reported_on' => '2026-09-21']);
+        $this->booking(['preferred_date' => '2026-05-01'], [$rina]);
+        $this->booking(['status' => 'cancelled'], [$rina]);
 
         $rows = (new InstallerQualityService())->forPeriod(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-07'))->keyBy('name');
 
-        $this->assertSame(['jobs' => 3, 'checked' => 2, 'first_pass' => 1, 'reworked' => 1, 'first_pass_rate' => 50.0],
-            collect($rows['Rina'])->only(['jobs', 'checked', 'first_pass', 'reworked', 'first_pass_rate'])->all());
-        $this->assertSame(1, $rows['Dani']['jobs']);
-        $this->assertSame(0.0, (float) $rows['Dani']['first_pass']);
-        $this->assertSame(1, $rows['Dani']['reworked']);
-    }
-
-    public function test_quality_rate_is_null_when_nothing_was_checked(): void
-    {
-        $rina = $this->installer('Rina');
-        $this->booking([], [$rina]);
-
-        $row = (new InstallerQualityService())->forPeriod(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-07'))->first();
-
-        $this->assertNull($row['first_pass_rate']);
-        $this->assertSame(1, $row['jobs']);
+        $this->assertSame(['jobs' => 2, 'rework_recorded' => 1], collect($rows['Rina'])->only(['jobs', 'rework_recorded'])->all());
+        $this->assertSame(['jobs' => 1, 'rework_recorded' => 1], collect($rows['Dani'])->only(['jobs', 'rework_recorded'])->all());
     }
 
     // ------------------------------------------------------------- pelatihan
@@ -181,7 +153,7 @@ class InstallerCompetencyTest extends TestCase
         $admin->assignRole('super_admin');
         $rina = $this->installer('Rina', ['ppf' => TechnicianSkill::EXPERT]);
         TechnicianTraining::create(['technician_id' => $rina->technician->id, 'title' => 'Sertifikasi Produsen', 'held_on' => '2025-01-01', 'valid_until' => '2026-09-01']);
-        $this->qc($this->booking([], [$rina]), true);
+        $this->booking([], [$rina]);
 
         $this->actingAs($admin, 'web');
 
@@ -190,7 +162,8 @@ class InstallerCompetencyTest extends TestCase
             ->assertSee('Mahir (bisa melatih)')
             ->assertSee('Belum dinilai')
             ->assertSee('Sertifikasi Produsen')
-            ->assertSee('Lulus QC pertama');
+            ->assertSee('Pekerjaan ulang dicatat')
+            ->assertDontSee('QC');
     }
 
     public function test_the_report_is_for_full_access_store_managers_and_explicitly_granted_staff(): void
@@ -264,44 +237,16 @@ class InstallerCompetencyTest extends TestCase
         return Livewire::test(InstallerCompetencyReport::class);
     }
 
-    public function test_a_percentage_from_fewer_than_five_checked_jobs_is_flagged_as_a_small_sample(): void
+    public function test_the_quality_table_can_be_sorted_by_name_or_most_rework(): void
     {
-        $few = $this->installer('Few');
-        $many = $this->installer('Many');
-        $none = $this->installer('None');
-        foreach (range(1, 2) as $i) {
-            $this->qc($this->booking([], [$few]), true);
-        }
-        foreach (range(1, 5) as $i) {
-            $this->qc($this->booking([], [$many]), true);
-        }
-        $this->booking([], [$none]);   // tidak pernah diperiksa QC
-
-        $rows = (new InstallerQualityService())->forPeriod(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-07'))->keyBy('name');
-
-        $this->assertTrue($rows['Few']['small_sample']);
-        $this->assertFalse($rows['Many']['small_sample']);
-        $this->assertFalse($rows['None']['small_sample'], 'Tanpa persentase tidak perlu label sampel kecil.');
-    }
-
-    public function test_the_quality_table_can_be_sorted_by_lowest_first_pass_rate_or_most_rework(): void
-    {
-        $good = $this->installer('Alfa');
-        $bad = $this->installer('Beta');
-        $unchecked = $this->installer('Gamma');
-        $this->qc($this->booking([], [$good]), true);
-        $this->qc($this->booking([], [$good]), true);
-        $this->qc($this->booking([], [$bad]), false);
-        $this->qc($this->booking([], [$bad]), true);
-        $this->booking([], [$unchecked]);
+        $this->booking([], [$this->installer('Alfa')]);
+        $redone = $this->booking([], [$this->installer('Beta')]);
+        \App\Models\BookingRework::create(['booking_id' => $redone->id, 'source' => 'temuan_internal', 'reason' => 'Tepi terangkat', 'reported_on' => '2026-09-21']);
 
         $page = $this->adminPage();
         $names = fn () => $page->instance()->getQuality()->pluck('name')->all();
 
-        $this->assertSame(['Alfa', 'Beta', 'Gamma'], $names(), 'Bawaan: urut nama.');
-
-        $page->call('sortQuality', 'rate');
-        $this->assertSame(['Beta', 'Alfa', 'Gamma'], $names(), 'Lulus terendah dulu, yang belum diperiksa di akhir.');
+        $this->assertSame(['Alfa', 'Beta'], $names(), 'Bawaan: urut nama.');
 
         $page->call('sortQuality', 'rework');
         $this->assertSame('Beta', $names()[0], 'Pekerjaan ulang terbanyak dulu.');
@@ -310,47 +255,33 @@ class InstallerCompetencyTest extends TestCase
         $this->assertSame('name', $page->instance()->qualitySort);
     }
 
-    public function test_the_job_breakdown_puts_failed_qc_and_rework_first_with_their_notes(): void
+    public function test_the_job_breakdown_puts_rework_first_with_its_notes(): void
     {
         $rina = $this->installer('Rina');
         $clean = $this->booking(['preferred_date' => '2026-09-25'], [$rina]);
-        $this->qc($clean, true);
-        $failedThenFixed = $this->booking(['preferred_date' => '2026-09-10'], [$rina]);
-        $this->qc($failedThenFixed, false);
-        $this->qc($failedThenFixed, true);
         $complaint = $this->booking(['preferred_date' => '2026-09-15'], [$rina]);
-        $this->qc($complaint, true);
         \App\Models\BookingRework::create(['booking_id' => $complaint->id, 'source' => 'keluhan_pelanggan', 'reason' => 'Gelembung di kaca depan', 'reported_on' => '2026-09-18']);
-        $unchecked = $this->booking(['preferred_date' => '2026-09-28'], [$rina]);
         $this->booking([], [$this->installer('Lain')]);
 
         $jobs = (new InstallerQualityService())->jobsFor($rina->id, Carbon::parse('2026-09-01'), Carbon::parse('2026-10-07'));
 
-        $this->assertCount(4, $jobs, 'Hanya booking milik Rina.');
-        $this->assertSame([$complaint->id, $failedThenFixed->id], $jobs->take(2)->pluck('booking_id')->all(), 'Yang perlu perhatian di atas, terbaru dulu.');
-        $this->assertSame('Lulus (pernah gagal)', $jobs->firstWhere('booking_id', $failedThenFixed->id)['qc']);
-        $this->assertSame(['Keluhan pelanggan: Gelembung di kaca depan'], $jobs->firstWhere('booking_id', $complaint->id)['reworks']);
-        $this->assertSame('Belum diperiksa', $jobs->firstWhere('booking_id', $unchecked->id)['qc']);
-        $this->assertSame('Lulus pertama', $jobs->firstWhere('booking_id', $clean->id)['qc']);
-        $this->assertFalse($jobs->firstWhere('booking_id', $clean->id)['attention']);
+        $this->assertSame([$complaint->id, $clean->id], $jobs->pluck('booking_id')->all(), 'Hanya milik Rina; yang perlu perhatian di atas.');
+        $this->assertSame(['Keluhan pelanggan: Gelembung di kaca depan'], $jobs->first()['reworks']);
+        $this->assertFalse($jobs->last()['attention']);
     }
 
     public function test_the_page_opens_an_installers_breakdown_and_refuses_one_that_is_not_in_the_table(): void
     {
         $rina = $this->installer('Rina');
         $booking = $this->booking(['preferred_date' => '2026-09-10'], [$rina]);
-        $this->qc($booking, false);
-        $this->qc($booking, true);
         $outsider = $this->installer('Luar');
 
         $page = $this->adminPage();
         $page->set('data.from', '2026-09-01')->set('data.to', '2026-10-07');
 
-        $page->assertSee('Sampel kecil')
-            ->assertDontSee($booking->booking_number)
+        $page->assertDontSee($booking->booking_number)
             ->call('toggleQualityJobs', $rina->id)
             ->assertSee($booking->booking_number)
-            ->assertSee('Lulus (pernah gagal)')
             ->call('toggleQualityJobs', $rina->id)
             ->assertDontSee($booking->booking_number);
 
@@ -365,7 +296,7 @@ class InstallerCompetencyTest extends TestCase
         $leaver->technician->update(['status' => 'inactive']);
         $manager = User::create(['name' => 'Manajer Toko', 'email' => 'mgr@test.local', 'password' => 'x', 'store_id' => $this->store->id]);   // bukan installer terdaftar
 
-        $this->qc($this->booking([], [$rina, $leaver, $manager]), true);
+        $this->booking([], [$rina, $leaver, $manager]);
         $this->booking(['preferred_date' => '2026-05-01'], [$leaver]);   // di luar periode
 
         $rows = (new InstallerQualityService())->forPeriod(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-07'))->keyBy('name');

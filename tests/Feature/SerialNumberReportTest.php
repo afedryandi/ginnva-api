@@ -221,7 +221,7 @@ class SerialNumberReportTest extends TestCase
             ->assertSee('ROLL-A1')
             ->assertSee('PPF-01 — Film Premium')
             ->assertSee('Toko B')
-            ->assertSee('Dialokasikan')
+            ->assertSee('Sudah Keluar')
             ->assertSee('Habis Dipakai')
             ->assertSee('Installer Rina')
             ->assertSee('Mobil Avanza')
@@ -235,7 +235,7 @@ class SerialNumberReportTest extends TestCase
             ->assertSee('Tidak ada serial number pada rentang/filter ini.')
             ->assertSee('Tidak ada pemakaian roll pada rentang ini.');
 
-        $this->page(['status' => 'unallocated'])->assertSee('ROLL-NEW')->assertSee('Belum Dialokasikan');
+        $this->page(['status' => 'unallocated'])->assertSee('ROLL-NEW')->assertSee('Di Gudang');
     }
 
     public function test_excel_rows_are_aligned_with_both_sections(): void
@@ -246,8 +246,8 @@ class SerialNumberReportTest extends TestCase
         $rows = $export->array();
 
         $this->assertSame(['DAFTAR SERIAL NUMBER (ROLL)'], $rows[0]);
-        $this->assertSame(['Kode Serial', 'Produk', 'Toko', 'Panjang Total (m)', 'Sisa Panjang (m)', 'Tgl Alokasi', 'Tgl Habis Dipakai', 'Status'], $rows[1]);
-        $this->assertSame(['ROLL-B1', 'PPF-01 - Film Premium', 'Toko B', 25.0, 25.0, '2026-10-05', '-', 'Dialokasikan'], $rows[2]);
+        $this->assertSame(['Kode Serial', 'Produk', 'Toko', 'Panjang Total (m)', 'Sisa Panjang (m)', 'Tgl Keluar', 'Tgl Habis Dipakai', 'Status'], $rows[1]);
+        $this->assertSame(['ROLL-B1', 'PPF-01 - Film Premium', 'Toko B', 25.0, 25.0, '2026-10-05', '-', 'Sudah Keluar'], $rows[2]);
         $this->assertSame(['ROLL-A2', 'PPF-01 - Film Premium', 'Toko A', 20.0, 0.0, '2026-10-03', '2026-10-06', 'Habis Dipakai'], $rows[3]);
         $this->assertSame([], $rows[6]);
         $this->assertSame(['RIWAYAT PEMAKAIAN'], $rows[7]);

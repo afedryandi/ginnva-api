@@ -8,7 +8,7 @@
          di kanan, kolom Ditagihkan kepada / Dikirimkan ke, tabel barang, total di kanan, lalu Keterangan dan Syarat dan Ketentuan.
          Tidak ada kolom Pajak karena modul Invoice belum menyimpan pajak per barang (lihat catatan di model Invoice). --}}
     @php
-        $invoice->loadMissing(['items.filmProduct', 'booking', 'store']);
+        $invoice->loadMissing(['items.filmProduct', 'items.scrollCode', 'booking', 'store']);
         $company = \App\Models\FinanceSetting::companyProfile();
         $money = fn ($value) => 'Rp ' . number_format((float) $value, 0, ',', '.');
         $remaining = max(0, $invoice->remainingAmount());
@@ -138,7 +138,7 @@
                 <tr>
                     <td>{{ $loop->iteration }}</td>
                     <td>{{ $item->filmProduct?->sku ?? '' }}</td>
-                    <td>{{ $item->name }}@if ($item->note)<br><span style="color: #777;">{{ $item->note }}</span>@endif</td>
+                    <td>{{ $item->name }}@if ($item->scrollCode)<br><span style="color: #777;">Kode roll: {{ $item->scrollCode->code }}</span>@endif @if ($item->note)<br><span style="color: #777;">{{ $item->note }}</span>@endif</td>
                     <td class="right">{{ rtrim(rtrim(number_format($item->quantity, 2, ',', '.'), '0'), ',') }}</td>
                     <td>{{ $item->unit }}</td>
                     <td class="right">{{ $money($item->price) }}</td>

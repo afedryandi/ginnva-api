@@ -37,7 +37,7 @@ final class DeskAdminPolicy
 
     /** Menu yang boleh dilihat dan dipakai, tetapi tidak boleh ditambah atau diubah (harga dan master data). */
     public const READ_ONLY = [
-        'FilmProductResource', 'MasterResepResource', 'BookingServiceTypeResource', 'FailurePartRuleResource', 'QcChecklistItemResource',
+        'FilmProductResource', 'MasterResepResource', 'BookingServiceTypeResource', 'FailurePartRuleResource', 
         'VehicleResource', 'StoreResource', 'VehicleGlassAreaResource', 'MasterDataCenter', 'ScrollCodeResource',
     ];
 

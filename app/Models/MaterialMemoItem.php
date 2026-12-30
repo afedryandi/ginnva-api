@@ -41,6 +41,53 @@ class MaterialMemoItem extends Model
         'meters_used'  => 'decimal:2',
     ];
 
+    protected $appends = ['mix_ratio'];
+
+    /**
+     * Perbandingan campuran air terhadap bahan murni (1 botol 50 ml murni = 150 ml campuran berarti 3). 1 untuk barang yang tidak dicampur.
+     * Stok dan memo tetap mencatat ml murni; hanya isian dan tampilan pengembalian yang memakai ml campuran.
+     */
+    public function getMixRatioAttribute(): float
+    {
+        if ($this->item_type !== 'raw_material') {
+            return 1.0;
+        }
+
+        $material = RawMaterial::find($this->item_id);
+        $pure = (float) $material?->withdrawal_multiple;
+        $mixed = (float) $material?->diluted_volume;
+
+        return $pure > 0 && $mixed > 0 ? $mixed / $pure : 1.0;
+    }
+
+    public function toMixed(float|string|null $pure): float
+    {
+        return round((float) $pure * $this->mix_ratio, 1);
+    }
+
+    /**
+     * Mengubah jumlah sisa yang diketik menjadi ml murni untuk stok. Hanya isian bertanda 'mixed' (ml campur air) yang dikonversi: aplikasi
+     * versi lama tidak mengirim tanda itu dan masih meminta ml murni.
+     *
+     * @throws \InvalidArgumentException
+     */
+    public function returnedFromInput(float $input, ?string $unit = null): float
+    {
+        $ratio = $unit === 'mixed' ? $this->mix_ratio : 1.0;
+
+        if ($ratio === 1.0) {
+            return $input;
+        }
+
+        $max = $this->toMixed($this->qty_taken);
+
+        if ($input < 0 || $input > $max + 0.001) {
+            throw new \InvalidArgumentException('Jumlah dikembalikan harus antara 0 dan ' . \App\Support\LineReplacementLog::number($max) . " {$this->unit} campur air.");
+        }
+
+        return min((float) $this->qty_taken, round($input / $ratio, 2));
+    }
+
     protected static function booted(): void
     {
         // Memo buatan gudang sendiri: store manager diberi tahu saat barang pertamanya dicatat (lihat MaterialMemoRequestService).

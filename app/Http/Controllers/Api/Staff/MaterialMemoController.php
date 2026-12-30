@@ -781,7 +781,7 @@ class MaterialMemoController extends Controller
         try {
             MaterialMemoStockService::returnMaterial(
                 $memoItem,
-                (float) $request->qty_returned,
+                $memoItem->returnedFromInput((float) $request->qty_returned, $request->input('input_unit')),
                 $request->user('api')->id,
                 $memo,
                 null,
@@ -860,7 +860,7 @@ class MaterialMemoController extends Controller
         try {
             MaterialMemoStockService::correctReturn(
                 $memoItem,
-                (float) $request->qty_returned,
+                $memoItem->returnedFromInput((float) $request->qty_returned, $request->input('input_unit')),
                 $request->user('api')->id,
                 $memo,
                 (string) $request->note,

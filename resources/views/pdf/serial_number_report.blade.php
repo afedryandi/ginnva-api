@@ -16,9 +16,10 @@
 <body>
     @php
         $statusLabel = fn (string $status) => match ($status) {
-            'unallocated' => 'Belum Dialokasikan',
-            'allocated' => 'Dialokasikan',
+            'unallocated' => 'Di Gudang',
+            'allocated' => 'Sudah Keluar',
             'used' => 'Habis Dipakai',
+            'sold' => 'Terjual',
             default => $status,
         };
     @endphp
@@ -30,7 +31,7 @@
     <table>
         <tr>
             <th>Kode Serial</th><th>Produk</th><th>Toko</th><th class="value">Panjang Total</th>
-            <th class="value">Sisa Panjang</th><th>Tgl Alokasi</th><th>Tgl Habis Dipakai</th><th>Status</th>
+            <th class="value">Sisa Panjang</th><th>Tgl Keluar</th><th>Tgl Habis Dipakai</th><th>Status</th>
         </tr>
         @forelse ($result['codes'] as $code)
             <tr>

@@ -235,7 +235,7 @@
     @endif
 
     {{-- ============ SPESIFIKASI TEKNIS (Window Film) ============ --}}
-    @if($warranty->product_category === 'window_film' && ($warranty->roll_number_front || $warranty->roll_number_side_rear))
+    @if($warranty->product_category === 'window_film' && ($warranty->roll_number_front || $warranty->roll_number_side_rear || $warranty->roll_number_sunroof))
         <div class="section">Spesifikasi Teknis <span class="tag">WINDOW FILM</span></div>
         <table class="grid" cellspacing="0" cellpadding="0" style="margin-top: 0;">
             <tr>
@@ -262,6 +262,20 @@
                     @endif
                 </td>
             </tr>
+            @if($warranty->roll_number_sunroof)
+                <tr>
+                    <td>
+                        <div class="cell">
+                            <div class="label">Roll Number &mdash; Sunroof</div>
+                            <div class="value">{{ $warranty->roll_number_sunroof }}</div>
+                            @if($warranty->film_model_sunroof)
+                                <div class="sub">Tipe Film: {{ $warranty->film_model_sunroof }}</div>
+                            @endif
+                        </div>
+                    </td>
+                    <td></td>
+                </tr>
+            @endif
         </table>
     @endif
 

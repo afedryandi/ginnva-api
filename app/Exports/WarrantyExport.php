@@ -67,6 +67,8 @@ class WarrantyExport implements FromQuery, WithHeadings, WithMapping, WithStyles
             'Status Review QA',
             'Status Garansi',
             'Tanggal Diajukan',
+            'Roll Number Sunroof (Window Film)',
+            'Tipe Film Sunroof (Window Film)',
         ];
     }
 
@@ -113,6 +115,8 @@ class WarrantyExport implements FromQuery, WithHeadings, WithMapping, WithStyles
             // rejected yang khusus dipakai untuk tampilan internal admin.
             $warranty->getRawOriginal('status'),
             optional($warranty->created_at)->format('Y-m-d H:i'),
+            $warranty->roll_number_sunroof ?? '-',
+            $warranty->film_model_sunroof ?? '-',
         ];
     }
 

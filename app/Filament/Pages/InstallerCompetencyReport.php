@@ -19,7 +19,7 @@ use Illuminate\Support\Collection;
 
 /**
  * "Kompetensi Installer" (Karyawan Fase 4, 2026-10-31): matriks keterampilan teknisi per layanan, sertifikat yang kedaluwarsa atau hampir
- * kedaluwarsa, dan mutu pekerjaan (lulus QC pertama, pekerjaan ulang) per installer pada rentang tanggal. Untuk PEMBINAAN, bukan
+ * kedaluwarsa, dan mutu pekerjaan (pekerjaan selesai, pekerjaan ulang) per installer pada rentang tanggal. Untuk PEMBINAAN, bukan
  * dasar potongan gaji atau komisi.
  */
 class InstallerCompetencyReport extends Page implements HasForms
@@ -43,7 +43,7 @@ class InstallerCompetencyReport extends Page implements HasForms
 
     public ?array $data = [];
 
-    /** Urutan tabel mutu: name | rate (lulus QC pertama terendah dulu) | rework (pekerjaan ulang terbanyak dulu). */
+    /** Urutan tabel mutu: name | rework (pekerjaan ulang terbanyak dulu). */
     public string $qualitySort = 'name';
 
     /** Installer (user id) yang rincian pekerjaannya sedang dibuka di tabel mutu. */
@@ -135,16 +135,14 @@ class InstallerCompetencyReport extends Page implements HasForms
                 ],
                 [
                     'title' => 'Mutu pekerjaan',
-                    'headings' => ['Installer', 'Toko', 'Pekerjaan selesai', 'Diperiksa QC', 'Lulus QC pertama', '% Lulus', 'Pernah gagal QC', 'Pekerjaan ulang dicatat'],
+                    'headings' => ['Installer', 'Toko', 'Pekerjaan selesai', 'Pekerjaan ulang dicatat'],
                     'rows' => $this->getQuality()->map(fn (array $row) => [
-                        $row['name'] . ($row['is_active'] ? '' : ' (nonaktif)'), $row['store'] ?? '—', $row['jobs'], $row['checked'], $row['first_pass'],
-                        $row['first_pass_rate'] !== null ? number_format($row['first_pass_rate'], 0) . '%' : null,
-                        $row['reworked'], $row['rework_recorded'],
+                        $row['name'] . ($row['is_active'] ? '' : ' (nonaktif)'), $row['store'] ?? '—', $row['jobs'], $row['rework_recorded'],
                     ])->all(),
-                    'right' => [2, 3, 4, 5, 6, 7],
+                    'right' => [2, 3],
                 ],
             ],
-            'note' => 'Mutu untuk pembinaan, bukan dasar potongan. Pada booking tim, semua installer bertugas dihitung sama. Persentase baru berarti kalau jumlah pekerjaan yang diperiksa cukup banyak.',
+            'note' => 'Mutu untuk pembinaan, bukan dasar potongan. Pada booking tim, semua installer bertugas dihitung sama.',
         ];
     }
 
@@ -186,9 +184,7 @@ class InstallerCompetencyReport extends Page implements HasForms
         $rows = app(InstallerQualityService::class)->forPeriod($this->qualityFrom(), $this->qualityTo(), $this->storeId());
 
         return match ($this->qualitySort) {
-            // Yang paling perlu perhatian di atas; yang belum pernah diperiksa QC (tanpa persentase) di akhir.
-            'rate' => $rows->sortBy(fn (array $r) => [$r['first_pass_rate'] === null ? 1 : 0, $r['first_pass_rate'] ?? 0, $r['name']])->values(),
-            'rework' => $rows->sortBy(fn (array $r) => [-($r['reworked'] + $r['rework_recorded']), $r['name']])->values(),
+            'rework' => $rows->sortBy(fn (array $r) => [-$r['rework_recorded'], $r['name']])->values(),
             default => $rows,
         };
     }
@@ -205,7 +201,7 @@ class InstallerCompetencyReport extends Page implements HasForms
 
     public function sortQuality(string $by): void
     {
-        $this->qualitySort = in_array($by, ['name', 'rate', 'rework'], true) ? $by : 'name';
+        $this->qualitySort = in_array($by, ['name', 'rework'], true) ? $by : 'name';
     }
 
     /** Buka atau tutup rincian pekerjaan seorang installer; hanya yang tampil di tabel mutu yang bisa dibuka. */

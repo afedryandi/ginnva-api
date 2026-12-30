@@ -43,13 +43,31 @@ class BookingController extends Controller
         return $user->primaryRoleName() === 'installer';
     }
 
+    /**
+     * Pelanggan yang ditampilkan: akunnya, atau kalau booking dibuat manual (tanpa akun) nama dan No. HP yang diisi di booking.
+     * Akun yang sudah dihapus tidak digantikan data lama.
+     *
+     * @return ?array{id: ?int, name: string, phone_number: ?string}
+     */
+    private function customerContact(Booking $booking): ?array
+    {
+        if ($booking->customer) {
+            return ['id' => $booking->customer->id, 'name' => $booking->customer->name, 'phone_number' => $booking->customer->phone_number];
+        }
+
+        return $booking->customer_id === null && filled($booking->customer_name)
+            ? ['id' => null, 'name' => $booking->customer_name, 'phone_number' => $booking->phone_number]
+            : null;
+    }
+
     /** Bentuk ringkas satu booking untuk installer; $detail menambah produk, tim, dan SPK. */
     private function installerPayload(Booking $booking, bool $detail): array
     {
         $data = Arr::only($booking->toArray(), $detail ? self::INSTALLER_DETAIL_FIELDS : self::INSTALLER_LIST_FIELDS);
 
         // Nama pelanggan tanpa kontak; toko hanya nama.
-        $data['customer'] = $booking->customer ? ['id' => $booking->customer->id, 'name' => $booking->customer->name] : null;
+        $customer = $this->customerContact($booking);
+        $data['customer'] = $customer ? ['id' => $customer['id'], 'name' => $customer['name']] : null;
         $data['store'] = $booking->store ? ['id' => $booking->store->id, 'name' => $booking->store->name] : null;
 
         if (! $detail) {
@@ -226,7 +244,10 @@ class BookingController extends Controller
         // Izin chat per installer (dipakai sheet Assignment di aplikasi).
         $booking->installers->each(fn ($i) => $i->setAttribute('can_chat', (bool) $i->pivot?->can_chat));
 
-        return response()->json(['success' => true, 'data' => $booking->makeVisible('cancelled_by_type')->append('booking_category_label')]);
+        $data = $booking->makeVisible('cancelled_by_type')->append('booking_category_label')->toArray();
+        $data['customer'] = $this->customerContact($booking);
+
+        return response()->json(['success' => true, 'data' => $data]);
     }
 
     /**
@@ -443,6 +464,24 @@ class BookingController extends Controller
     private function assertCanCreateBooking(User $user): void
     {
         abort_unless($user->canAccessStaffArea() && $user->hasBookingMenu() && ! $user->hasRole('partner') && ! $this->isInstallerOnly($user), 403, 'Akun ini tidak bisa membuat booking.');
+    }
+
+    /**
+     * GET /api/staff/bookings/returning-customers?q=
+     * Pelanggan lama untuk mengisi form Buat Booking: pencarian dan isinya sama dengan "Pelanggan lama" di panel (ReturningCustomerLookup).
+     */
+    public function returningCustomers(Request $request)
+    {
+        $user = $request->user('api');
+
+        $this->assertCanCreateBooking($user);
+
+        $rows = \App\Support\ReturningCustomerLookup::search((string) $request->query('q', ''), $user->isFullAccess() ? null : (int) $user->store_id);
+
+        return response()->json([
+            'success' => true,
+            'data' => array_map(fn (array $row) => ['label' => \App\Support\ReturningCustomerLookup::label($row)] + \Illuminate\Support\Arr::except($row, ['last_at']), $rows),
+        ]);
     }
 
     /**

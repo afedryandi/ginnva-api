@@ -168,6 +168,8 @@ class InventoryController extends Controller
         return response()->json([
             'success' => true,
             'data' => $item,
+            // Tombol Keluarkan/Masukkan di aplikasi: 'out', 'in', atau null (tanpa hak ubah, toko lain, habis, atau terjual).
+            'can_move' => $this->denyUnlessWrite($request) === null && $user->canMoveRollAt($item->scrollCode?->store_id) ? $item->movementDirection() : null,
             // Cuma dipakai app kalau user full-access DAN barangnya punya
             // kode gulungan — untuk pilih toko tujuan manual saat scan
             // keluar. Staff biasa tidak butuh ini (toko-nya otomatis dari
@@ -304,16 +306,49 @@ class InventoryController extends Controller
     }
 
     /**
-     * DITUTUP (2026-11-23): pencatatan masuk/keluar produk PPF/WF dan alokasi gulungan hanya lewat panel admin (Produk PPF/WF), bukan
-     * aplikasi. Rutenya sengaja dipertahankan supaya aplikasi lama yang belum diperbarui menerima pesan yang jelas, bukan error 404 generik.
-     * Logika pergerakannya tetap ada di InventoryItem::recordMovement() dan dipakai panel.
+     * POST /api/staff/inventory/{code}/movement: Keluarkan dari Gudang (out) atau Masukkan ke Gudang (in), untuk staff gudang dan akses penuh
+     * (keputusan pemilik 2026-12-29, membuka lagi jalur yang ditutup 2026-11-23). Toko tidak dipilih: roll yang keluar tercatat di Ginnva House.
      */
     public function storeMovement(Request $request, string $code)
     {
+        if ($denied = $this->denyUnlessWrite($request)) {
+            return $denied;
+        }
+
+        $data = $request->validate(['type' => 'required|in:in,out', 'note' => 'nullable|string|max:255']);
+        $item = InventoryItem::where('code', $code)->first();
+
+        if (! $item) {
+            return response()->json(['success' => false, 'message' => 'Barang dengan kode ini tidak ditemukan.'], 404);
+        }
+
+        $user = $request->user('api');
+
+        if (! $user->canMoveRollAt($item->scrollCode?->store_id)) {
+            return response()->json(['success' => false, 'message' => 'Kode gulungan ini tercatat di toko lain.'], 403);
+        }
+
+        if ($item->movementDirection() === null) {
+            return response()->json(['success' => false, 'message' => 'Gulungan ini sudah habis atau terjual.'], 422);
+        }
+
+        $house = Store::forQuotations();
+
+        if ($data['type'] === 'out' && ! $house) {
+            return response()->json(['success' => false, 'message' => 'Toko Ginnva House belum ada. Hubungi admin.'], 422);
+        }
+
+        try {
+            $item->recordMovement($data['type'], $user->id, $data['note'] ?? null, $house?->id, $user->store_id);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
         return response()->json([
-            'success' => false,
-            'message' => 'Pencatatan masuk dan keluar produk PPF/WF sekarang hanya lewat panel admin.',
-        ], 403);
+            'success' => true,
+            'message' => $data['type'] === 'out' ? 'Roll sudah dikeluarkan dari gudang.' : 'Roll sudah masuk gudang lagi.',
+            'can_move' => $item->fresh()->movementDirection(),
+        ]);
     }
 
     /**
@@ -370,7 +405,7 @@ class InventoryController extends Controller
         }
 
         if (! $this->canActOnScrollCode($scrollCode, $request->user('api'))) {
-            return response()->json(['success' => false, 'message' => 'Kode gulungan ini teralokasi ke toko lain.'], 403);
+            return response()->json(['success' => false, 'message' => 'Kode gulungan ini tercatat di toko lain.'], 403);
         }
 
         return response()->json(['success' => true, 'data' => $this->storedOffcuts($scrollCode)]);
@@ -407,7 +442,7 @@ class InventoryController extends Controller
         }
 
         if (! $this->canActOnScrollCode($scrollCode, $request->user('api'))) {
-            return [null, null, response()->json(['success' => false, 'message' => 'Kode gulungan ini teralokasi ke toko lain.'], 403)];
+            return [null, null, response()->json(['success' => false, 'message' => 'Kode gulungan ini tercatat di toko lain.'], 403)];
         }
 
         $offcut = $scrollCode->offcuts()->where('id', $id)->first();
@@ -472,7 +507,7 @@ class InventoryController extends Controller
         }
 
         if (! $this->canActOnScrollCode($scrollCode, $request->user('api'))) {
-            return response()->json(['success' => false, 'message' => 'Kode gulungan ini teralokasi ke toko lain.'], 403);
+            return response()->json(['success' => false, 'message' => 'Kode gulungan ini tercatat di toko lain.'], 403);
         }
 
         $offcut = $request->filled('offcut_id') ? $scrollCode->offcuts()->stored()->where('id', $request->integer('offcut_id'))->first() : null;
@@ -616,7 +651,7 @@ class InventoryController extends Controller
         if (! $this->canActOnScrollCode($scrollCode, $user)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Kode gulungan ini teralokasi ke toko lain.',
+                'message' => 'Kode gulungan ini tercatat di toko lain.',
             ], 403);
         }
 
@@ -733,7 +768,7 @@ class InventoryController extends Controller
         if (! $this->canActOnScrollCode($item->scrollCode, $request->user('api'))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Kode gulungan ini teralokasi ke toko lain.',
+                'message' => 'Kode gulungan ini tercatat di toko lain.',
             ], 403);
         }
 
