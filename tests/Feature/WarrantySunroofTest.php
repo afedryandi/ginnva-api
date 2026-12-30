@@ -85,7 +85,7 @@ class WarrantySunroofTest extends TestCase
         $this->assertSame([1, 0], [$this->used('SR-2'), $this->used('SR-3')]);
     }
 
-    public function test_the_form_offers_side_and_rear_rolls_for_the_sunroof_and_the_outputs_show_it(): void
+    public function test_the_form_offers_every_window_film_roll_for_the_sunroof_and_the_outputs_show_it(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->roll('SR-4');
@@ -96,7 +96,7 @@ class WarrantySunroofTest extends TestCase
 
         Livewire::test(CreateWarranty::class)
             ->fillForm(['store_id' => $this->store->id, 'product_category' => 'window_film'])
-            ->assertFormFieldExists('roll_number_sunroof', fn ($field) => array_keys(collect($field->getOptions())->all()) === ['SR-4']);
+            ->assertFormFieldExists('roll_number_sunroof', fn ($field) => collect($field->getOptions())->keys()->sort()->values()->all() === ['FR-4', 'SR-4']); // kaca depan (mis. H70) juga bisa dipakai di sunroof
 
         $warranty = $this->warranty(['roll_number_sunroof' => 'SR-4']);
         $export = new WarrantyExport();
