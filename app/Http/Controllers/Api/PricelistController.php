@@ -255,12 +255,18 @@ class PricelistController extends Controller
 
         $sizes = collect(PriceCalculator::VEHICLE_SIZE_LABELS)->map(fn (string $label, string $key) => ['key' => $key, 'label' => $label])->values();
 
-        return response()->json(['success' => true, 'data' => ['sizes' => $sizes, 'products' => $products]]);
+        return response()->json(['success' => true, 'data' => [
+            'sizes' => $sizes,
+            'products' => $products,
+            'parts' => config('ppf.parts'),
+            'part_multiplier' => config('ppf.part_multiplier'),
+        ]]);
     }
 
     /**
      * POST /api/pricelist/invoice-ppf
-     * Body: { film_product_id, vehicle_size, diskon?, booking_number?, brand?, tipe? }. Harga dihitung di sini dari Produk, bukan dari browser.
+     * Body: { film_product_id, vehicle_size, parts?, diskon?, booking_number?, brand?, tipe? }. Harga dihitung di sini dari Produk, bukan dari browser.
+     * parts kosong = Full Body; diisi = satu baris per part (config/ppf.php).
      */
     public function createPpfInvoice(Request $request)
     {
@@ -271,6 +277,8 @@ class PricelistController extends Controller
             'tipe' => 'nullable|string|max:160',
             'diskon' => 'nullable|numeric|min:0|max:100',
             'booking_number' => 'nullable|string|max:40',
+            'parts' => 'nullable|array',
+            'parts.*' => ['string', 'distinct', 'in:' . implode(',', array_column(config('ppf.parts'), 'key'))],
         ]);
 
         $product = FilmProduct::query()->where('product_type', 'ppf')->where('is_active', true)->with(['prices', 'groupPrices'])->find($data['film_product_id']);
@@ -280,16 +288,25 @@ class PricelistController extends Controller
             return response()->json(['success' => false, 'message' => 'Harga PPF untuk produk dan ukuran ini belum diisi.'], 422);
         }
 
-        $items = [[
+        $line = fn (string $name, float $price) => [
             'film_product_id' => $product->id,
             'service_type' => 'ppf',
-            'name' => "PPF — {$product->name}",
+            'name' => $name,
             'quantity' => 1,
             'unit' => 'Unit',
             'price' => $price,
             'discount_percent' => 0,
             'note' => "Ukuran mobil {$data['vehicle_size']}",
-        ]];
+        ];
+
+        $chosen = $data['parts'] ?? [];
+
+        $items = $chosen === []
+            ? [$line("PPF — {$product->name}", $price)]
+            : collect(config('ppf.parts'))
+                ->filter(fn (array $part) => in_array($part['key'], $chosen, true))
+                ->map(fn (array $part) => $line("PPF — {$product->name} — {$part['name']}", round($price * config('ppf.part_multiplier') * $part['percent'] / 100)))
+                ->values()->all();
 
         $discount = (float) ($data['diskon'] ?? 0);
         $vehicleName = filled($data['brand'] ?? null) ? \App\Support\VehicleFormat::name($data['brand'], (string) ($data['tipe'] ?? '')) : null;
