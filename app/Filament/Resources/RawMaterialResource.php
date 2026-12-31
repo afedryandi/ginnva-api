@@ -231,7 +231,8 @@ class RawMaterialResource extends Resource
                         ->numeric()
                         ->minValue(0.01)
                         ->suffix(fn (Forms\Get $get) => $get('unit'))
-                        ->helperText('Opsional — kalau diisi, pengambilan (memo dan Catat Stok Keluar) harus kelipatan angka ini, mis. 250. Kosongkan kalau bebas.'),
+                        ->required(fn (Forms\Get $get) => (bool) $get('is_shared_pack') && (new RawMaterial(['unit' => $get('unit')]))->isMeasureUnit())
+                        ->helperText('Kalau diisi, pengambilan (memo dan Catat Stok Keluar) harus kelipatan angka ini, mis. 250. Kosongkan kalau bebas. Bahan Pakai Bersama bersatuan ml atau gram wajib diisi dengan isi satu kemasan, mis. 400.'),
 
                     Forms\Components\TextInput::make('package_label')
                         ->label('Nama Kemasan')

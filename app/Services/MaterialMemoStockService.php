@@ -32,11 +32,16 @@ class MaterialMemoStockService
     /**
      * @param  RawMaterial|ConsumableItem  $material
      */
-    public static function addMaterial($material, string $itemType, MaterialMemo $memo, float $qtyTaken, int $userId, ?string $conditionNotes): MaterialMemoItem
+    public static function addMaterial($material, string $itemType, MaterialMemo $memo, float $qtyTaken, int $userId, ?string $conditionNotes, bool $useOpened = false): MaterialMemoItem
     {
         // Barang yang sudah dinonaktifkan tidak diambil lagi (pemilih di app/panel sudah menyaringnya; ini penjaga di server).
         if ($material->getAttribute('is_active') === false) {
             throw new \InvalidArgumentException("{$material->name} sudah dinonaktifkan dan tidak bisa ditambahkan ke memo.");
+        }
+
+        // Kemasan yang sudah dipakai: tercatat di memo, tanpa mengurangi stok.
+        if ($useOpened) {
+            return self::addOpened($material, $memo, $userId, $conditionNotes);
         }
 
         // Pengambilan bahan baku harus kelipatan yang ditetapkan di Daftar Bahan Baku (akses penuh boleh dengan catatan alasan).
@@ -81,6 +86,33 @@ class MaterialMemoStockService
                 'unit' => $material->unit,
                 'qty_taken' => $qtyTaken,
                 'condition_notes' => $conditionNotes,
+            ]);
+        });
+    }
+
+    private static function addOpened($material, MaterialMemo $memo, int $userId, ?string $conditionNotes): MaterialMemoItem
+    {
+        return DB::transaction(function () use ($material, $memo, $userId, $conditionNotes) {
+            $cycle = $material instanceof RawMaterial && $material->is_shared_pack && $memo->store_id
+                ? app(\App\Services\SharedMaterialCycleService::class)->openCycle((int) $material->id, (int) $memo->store_id)
+                : null;
+
+            if (! $cycle) {
+                throw new \InvalidArgumentException("Tidak ada {$material->name} yang sudah dipakai di toko ini. Pilih barang baru.");
+            }
+
+            app(\App\Services\RawMaterialPackService::class)->takeOpenedForMemo($material, $memo, $userId);
+
+            return MaterialMemoItem::create([
+                'material_memo_id' => $memo->id,
+                'item_type' => 'raw_material',
+                'item_id' => $material->id,
+                'item_name' => $material->name,
+                'unit' => $material->unit,
+                'qty_taken' => $material->packSize() ?? 1,
+                'condition_notes' => $conditionNotes,
+                'use_opened' => true,
+                'shared_cycle_id' => $cycle->id,
             ]);
         });
     }
@@ -184,7 +216,7 @@ class MaterialMemoStockService
      *
      * @throws \InvalidArgumentException
      */
-    public static function returnMaterial(MaterialMemoItem $memoItem, float $qtyReturned, int $userId, MaterialMemo $memo, ?float $unitCost = null, ?string $expiryDate = null): void
+    public static function returnMaterial(MaterialMemoItem $memoItem, float $qtyReturned, int $userId, MaterialMemo $memo, ?float $unitCost = null, ?string $expiryDate = null, ?string $condition = null): void
     {
         if (! in_array($memoItem->item_type, ['raw_material', 'consumable_item'], true)) {
             throw new \InvalidArgumentException('Jenis barang ini tidak punya alur pengembalian.');
@@ -208,6 +240,14 @@ class MaterialMemoStockService
             throw new \InvalidArgumentException('Barang aslinya sudah tidak ada di sistem.');
         }
 
+        if ($material instanceof RawMaterial && $material->is_shared_pack) {
+            // Kemasan yang sudah diambil tidak kembali ke stok (salah ambil: barisnya dihapus). Aplikasi lama tidak mengirim kondisi: ada yang
+            // kembali berarti masih ada isinya, tidak ada berarti habis.
+            self::returnOpened($material, $memoItem, $condition ?? ($qtyReturned > 0 ? 'used' : 'spent'), $qtyReturned, $userId, $memo);
+
+            return;
+        }
+
         DB::transaction(function () use ($material, $memoItem, $qtyReturned, $userId, $memo, $unitCost, $expiryDate) {
             // Lock baris memo item supaya 2 aksi "kembalikan" yang nyaris
             // bersamaan pada baris yang sama tidak bisa dobel-dobel lolos
@@ -228,7 +268,6 @@ class MaterialMemoStockService
                 if ($material instanceof RawMaterial) {
                     // Bahan baku kembali ke batch asalnya, tidak membuka Batch Penerimaan baru.
                     $material->returnToOriginalBatches($qtyReturned, $userId, self::buildNote($memo, 'pengembalian'), $memo->store_id, $memo->id);
-                    app(\App\Services\RawMaterialPackService::class)->returnForMemo($material, $qtyReturned, $memo, $userId, (float) $memoItem->qty_taken);
                 } else {
                     $material->recordMovement('in', $qtyReturned, $userId, self::buildNote($memo, 'pengembalian'), unitCost: $unitCost, storeId: $memo->store_id, sourceType: 'memo', sourceId: $memo->id);
                 }
@@ -238,6 +277,29 @@ class MaterialMemoStockService
                 'qty_returned' => $qtyReturned,
                 'qty_used' => $locked->qty_taken - $qtyReturned,
             ]);
+        });
+    }
+
+    /** Kemasan sudah dipakai atau sudah habis: stok tidak bertambah. */
+    private static function returnOpened(RawMaterial $material, MaterialMemoItem $memoItem, string $condition, float $qtyReturned, int $userId, MaterialMemo $memo): void
+    {
+        DB::transaction(function () use ($material, $memoItem, $condition, $qtyReturned, $userId, $memo) {
+            $locked = MaterialMemoItem::where('id', $memoItem->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->qty_returned !== null) {
+                throw new \InvalidArgumentException('Pengembalian untuk baris ini sudah pernah dicatat.');
+            }
+
+            $count = $locked->use_opened ? 1 : $material->packCount((float) $locked->qty_taken);
+            // Jumlah yang diketik (bila ada) = kemasan yang kembali; sisanya habis. Tanpa jumlah, semuanya kembali.
+            $returned = $qtyReturned > 0 ? max(1, $material->packCount($qtyReturned)) : $count;
+            app(\App\Services\RawMaterialPackService::class)->returnForMemo($material, $returned, max(1, $count), $condition, $memo, $userId);
+
+            $locked->update(['qty_returned' => 0, 'qty_used' => $locked->qty_taken, 'return_condition' => $condition]);
+
+            if ($condition === 'spent') {
+                app(\App\Services\SharedMaterialCycleService::class)->closeForItem($locked);
+            }
         });
     }
 
@@ -262,6 +324,10 @@ class MaterialMemoStockService
 
         if (trim($note) === '') {
             throw new \InvalidArgumentException('Alasan koreksi wajib diisi.');
+        }
+
+        if (in_array($memoItem->return_condition, ['used', 'spent'], true)) {
+            throw new \InvalidArgumentException('Kemasan yang sudah dipakai tidak menambah stok, jadi jumlahnya tidak bisa dikoreksi.');
         }
 
         if ($newReturned < 0 || $newReturned > (float) $memoItem->qty_taken) {
@@ -331,6 +397,10 @@ class MaterialMemoStockService
         // Koreksi jumlah hanya oleh akses penuh; boleh di luar kelipatan (tercatat di riwayat aktivitas).
         if ($material instanceof \App\Models\RawMaterial) {
             $material->assertWithdrawalMultiple($newQty, $userId, null, allowFullAccessWithoutNote: true);
+        }
+
+        if ($memoItem->use_opened) {
+            throw new \InvalidArgumentException('Barang yang sudah dipakai tidak punya jumlah untuk diubah.');
         }
 
         DB::transaction(function () use ($material, $memoItem, $newQty, $userId, $memo, $unitCost) {
@@ -519,6 +589,13 @@ class MaterialMemoStockService
 
         // Non Stok tidak pernah memotong stok, jadi tidak ada yang dikembalikan.
         if (! $material || $memoItem->is_non_stock) {
+            return;
+        }
+
+        // Baris "yang sudah dipakai" juga tidak memotong stok: hanya kemasannya yang kembali ke gudang.
+        if ($memoItem->use_opened) {
+            app(\App\Services\RawMaterialPackService::class)->releaseForMemo($material, $memo, $userId, true);
+
             return;
         }
 

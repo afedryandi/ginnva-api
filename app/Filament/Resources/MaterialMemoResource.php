@@ -278,8 +278,12 @@ class MaterialMemoResource extends Resource
                                 default => null,
                             })
                             ->searchable()
+                            ->live()
                             ->required(),
-                        Forms\Components\TextInput::make('qty')->label('Jumlah')->numeric()->minValue(0.001)->required()->live(onBlur: true)->helperText(function (\Filament\Forms\Get $get) {
+                        \App\Filament\Support\OpenPackHint::choice('item_id', fn (Forms\Get $get) => $get('../../store_id') ?: auth()->user()?->store_id),
+                        Forms\Components\TextInput::make('qty')->label('Jumlah')->numeric()->minValue(0.001)->required()->live(onBlur: true)
+                            ->visible(fn (Forms\Get $get) => ! ($get('use_opened') && \App\Filament\Support\OpenPackHint::available($get('item_id'), $get('../../store_id') ?: auth()->user()?->store_id)))
+                           ->helperText(function (\Filament\Forms\Get $get) {
                             $m = $get('item_type') === 'raw_material' && filled($get('item_id')) ? \App\Models\RawMaterial::find($get('item_id')) : null;
 
                             return $m?->amountHelp($get('qty'));

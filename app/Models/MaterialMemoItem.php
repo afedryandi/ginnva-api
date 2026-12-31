@@ -31,17 +31,37 @@ class MaterialMemoItem extends Model
         'scroll_code_usage_id',
         'condition_notes',
         'car_part',
+        'use_opened',
+        'return_condition',
+        'shared_cycle_id',
     ];
 
     protected $casts = [
         'is_non_stock' => 'boolean',
+        'use_opened'   => 'boolean',
         'qty_taken'    => 'decimal:2',
         'qty_returned' => 'decimal:2',
         'qty_used'     => 'decimal:2',
         'meters_used'  => 'decimal:2',
     ];
 
-    protected $appends = ['mix_ratio'];
+    protected $appends = ['mix_ratio', 'is_shared_pack', 'pack_count'];
+
+    /** Jumlah kemasan pada baris bahan pakai bersama (0 untuk barang lain). */
+    public function getPackCountAttribute(): int
+    {
+        if (! $this->is_shared_pack) {
+            return 0;
+        }
+
+        return $this->use_opened ? 1 : (int) RawMaterial::find($this->item_id)?->packCount((float) $this->qty_taken);
+    }
+
+    /** Bahan pakai bersama: pengembaliannya perlu kondisi kemasan (lihat MaterialMemoStockService::returnMaterial). */
+    public function getIsSharedPackAttribute(): bool
+    {
+        return $this->item_type === 'raw_material' && (bool) RawMaterial::find($this->item_id)?->is_shared_pack;
+    }
 
     /**
      * Perbandingan campuran air terhadap bahan murni (1 botol 50 ml murni = 150 ml campuran berarti 3). 1 untuk barang yang tidak dicampur.

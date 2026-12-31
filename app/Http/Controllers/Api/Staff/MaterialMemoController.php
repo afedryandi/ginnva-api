@@ -374,6 +374,7 @@ class MaterialMemoController extends Controller
             'lines.*.item_id' => 'required|integer',
             'lines.*.qty' => 'required|numeric|gt:0|max:1000000',
             'lines.*.note' => 'nullable|string|max:255',
+            'lines.*.use_opened' => 'nullable|boolean',
             'taken_by_user_id' => [$user->canRequestMemo() ? 'required' : 'nullable', 'integer', \Illuminate\Validation\Rule::exists('users', 'id')->where('is_active', true)],
             // Full-access wajib kirim store_id manual (tidak terikat
             // toko manapun) — staff biasa selalu pakai toko akunnya
@@ -678,6 +679,7 @@ class MaterialMemoController extends Controller
             'qty_taken' => 'required_if:item_type,raw_material,consumable_item|nullable|numeric|min:0.01|max:1000000',
             'meters_used' => 'required_if:item_type,inventory_item|nullable|numeric|min:0.01|max:100000',
             'condition_notes' => 'nullable|string|max:500',
+            'use_opened' => 'nullable|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -697,7 +699,7 @@ class MaterialMemoController extends Controller
         try {
             match ($request->item_type) {
                 'raw_material' => $this->requireMaterial(RawMaterial::find($request->item_id), fn ($material) => MaterialMemoStockService::addMaterial(
-                    $material, 'raw_material', $memo, (float) $request->qty_taken, $userId, $request->condition_notes
+                    $material, 'raw_material', $memo, (float) $request->qty_taken, $userId, $request->condition_notes, $request->boolean('use_opened')
                 )),
                 'consumable_item' => $this->requireMaterial(ConsumableItem::find($request->item_id), fn ($material) => MaterialMemoStockService::addMaterial(
                     $material, 'consumable_item', $memo, (float) $request->qty_taken, $userId, $request->condition_notes
@@ -766,6 +768,7 @@ class MaterialMemoController extends Controller
 
         $validator = Validator::make($request->all(), [
             'qty_returned' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'condition' => ['nullable', 'in:used,spent'],
             // Hanya dipakai untuk bahan baku (batch baru hasil pengembalian); diabaikan untuk jenis lain.
             'expiry_date' => ['nullable', 'date'],
         ]);
@@ -786,6 +789,7 @@ class MaterialMemoController extends Controller
                 $memo,
                 null,
                 $request->filled('expiry_date') ? (string) $request->expiry_date : null,
+                $request->input('condition'),
             );
         } catch (\InvalidArgumentException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);

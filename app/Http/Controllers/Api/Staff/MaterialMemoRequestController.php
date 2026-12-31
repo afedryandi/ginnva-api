@@ -52,7 +52,7 @@ class MaterialMemoRequestController extends Controller
         $rows = [];
 
         if ($memo->request_status === MaterialMemo::REQ_APPROVED) {
-            foreach ($memo->requestLines->where('item_type', 'raw_material') as $line) {
+            foreach ($memo->requestLines->where('item_type', 'raw_material')->where('use_opened', false) as $line) {
                 $material = \App\Models\RawMaterial::find($line->item_id);
                 $codes = $material ? $packService->suggestForMemo($material, (float) $line->qty, $memo->store_id) : [];
 
@@ -168,6 +168,7 @@ class MaterialMemoRequestController extends Controller
             'lines.*.item_id' => 'required|integer',
             'lines.*.qty' => 'required|numeric|gt:0|max:1000000',
             'lines.*.note' => 'nullable|string|max:255',
+            'lines.*.use_opened' => 'nullable|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -298,6 +299,7 @@ class MaterialMemoRequestController extends Controller
             'item_id' => 'required|integer',
             'qty' => 'nullable|numeric|min:0.01|max:1000000',
             'note' => 'nullable|string|max:500',
+            'use_opened' => 'nullable|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -305,7 +307,7 @@ class MaterialMemoRequestController extends Controller
         }
 
         try {
-            $this->service->addItem($memo, $request->user('api'), $request->item_type, (int) $request->item_id, $request->filled('qty') ? (float) $request->qty : null, $request->note);
+            $this->service->addItem($memo, $request->user('api'), $request->item_type, (int) $request->item_id, $request->filled('qty') ? (float) $request->qty : null, $request->note, $request->boolean('use_opened'));
         } catch (InvalidArgumentException $e) {
             return $this->fail($e);
         }
@@ -380,14 +382,14 @@ class MaterialMemoRequestController extends Controller
             return response()->json(['success' => false, 'message' => 'Baris tidak ditemukan.'], 404);
         }
 
-        $validator = Validator::make($request->all(), ['qty_returned' => ['required', 'numeric', 'min:0', 'max:1000000']]);
+        $validator = Validator::make($request->all(), ['qty_returned' => ['required', 'numeric', 'min:0', 'max:1000000'], 'condition' => ['nullable', 'in:used,spent']]);
 
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => 'Isi jumlah yang dikembalikan.', 'errors' => $validator->errors()], 422);
         }
 
         try {
-            $this->service->recordReturn($memo, $item, $request->user('api'), $item->returnedFromInput((float) $request->qty_returned, $request->input('input_unit')));
+            $this->service->recordReturn($memo, $item, $request->user('api'), $item->returnedFromInput((float) $request->qty_returned, $request->input('input_unit')), $request->input('condition'));
         } catch (InvalidArgumentException $e) {
             return $this->fail($e);
         }

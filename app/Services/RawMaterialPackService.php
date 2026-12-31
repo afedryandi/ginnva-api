@@ -25,24 +25,25 @@ class RawMaterialPackService
             return 0;
         }
 
-        return $this->create($material, (int) floor($quantity), $batchId, $storeId, $userId, $receivedDate);
+        return $this->create($material, $material->packCount($quantity), $batchId, $storeId, $userId, $receivedDate);
     }
 
     /**
-     * Menyamakan jumlah kemasan di gudang (baru + dibuka) dengan stok: yang kurang dibuatkan, yang berlebih (stok berkurang lewat opname atau
-     * barang terbuang) ditandai habis, kemasan baru dan terbaru lebih dulu. Kemasan yang sedang dibawa memo tidak dihitung (stoknya sudah keluar).
+     * Menyamakan jumlah kemasan di gudang yang masih terhitung stok dengan stok: yang kurang dibuatkan, yang berlebih (stok berkurang lewat opname atau barang
+     * terbuang) ditandai habis, yang terbaru lebih dulu. Kemasan yang sedang dibawa dan bekas pakai memo tidak dihitung.
      *
      * @return array{created: int, ended: int}
      */
     public function reconcile(RawMaterial $material, ?int $userId): array
     {
-        if (! $material->is_shared_pack) {
+        // Tanpa isi per kemasan jumlahnya tidak diketahui: label yang ada tidak disentuh.
+        if (! $material->is_shared_pack || $material->packSize() === null) {
             return ['created' => 0, 'ended' => 0];
         }
 
         return DB::transaction(function () use ($material, $userId) {
-            $target = (int) floor((float) RawMaterial::whereKey($material->id)->value('current_stock'));
-            $inWarehouse = RawMaterialPack::where('raw_material_id', $material->id)->whereIn('status', [RawMaterialPack::STATUS_BARU, RawMaterialPack::STATUS_DIBUKA])->lockForUpdate()->get();
+            $target = $material->packCount((float) RawMaterial::whereKey($material->id)->value('current_stock'));
+            $inWarehouse = RawMaterialPack::where('raw_material_id', $material->id)->whereIn('status', [RawMaterialPack::STATUS_BARU, RawMaterialPack::STATUS_DIBUKA])->where('outside_stock', false)->lockForUpdate()->get();
             $diff = $target - $inWarehouse->count();
 
             if ($diff > 0) {
@@ -99,11 +100,15 @@ class RawMaterialPackService
         });
     }
 
-    /** Kemasan yang akan diserahkan memo: yang sudah dibuka lebih dulu, lalu yang paling lama diterima (toko memo atau tanpa toko). */
-    private function pick(RawMaterial $material, int $count, ?int $storeId, bool $lock)
+    /**
+     * Kemasan toko itu (atau tanpa toko). $used = bekas pakai memo (di luar stok); selain itu kemasan yang masih terhitung stok,
+     * yang sudah dibuka lebih dulu lalu yang paling lama diterima.
+     */
+    private function pick(RawMaterial $material, int $count, ?int $storeId, bool $lock, bool $used = false)
     {
         $query = RawMaterialPack::where('raw_material_id', $material->id)
-            ->whereIn('status', [RawMaterialPack::STATUS_DIBUKA, RawMaterialPack::STATUS_BARU])
+            ->whereIn('status', $used ? [RawMaterialPack::STATUS_DIBUKA] : [RawMaterialPack::STATUS_DIBUKA, RawMaterialPack::STATUS_BARU])
+            ->where('outside_stock', $used)
             ->where(fn ($q) => $q->whereNull('store_id')->orWhere('store_id', $storeId))
             ->orderByRaw("FIELD(status, 'dibuka', 'baru')")->orderBy('received_date')->orderBy('id')
             ->limit($count);
@@ -118,7 +123,7 @@ class RawMaterialPackService
      */
     public function suggestForMemo(RawMaterial $material, float $qty, ?int $storeId): array
     {
-        $count = (int) floor($qty);
+        $count = $material->packCount($qty);
 
         return $material->is_shared_pack && $count > 0 ? $this->pick($material, $count, $storeId, false)->pluck('code')->all() : [];
     }
@@ -131,7 +136,7 @@ class RawMaterialPackService
      */
     public function takeForMemo(RawMaterial $material, float $qty, MaterialMemo $memo, ?int $userId): array
     {
-        $count = (int) floor($qty);
+        $count = $material->packCount($qty);
 
         if (! $material->is_shared_pack || $count < 1) {
             return [];
@@ -147,6 +152,7 @@ class RawMaterialPackService
                     'taken_at' => now(),
                     'taken_by_user_id' => $memo->taken_by_user_id ?? $userId,
                     'material_memo_id' => $memo->id,
+                    'outside_stock' => true,
                 ]);
                 $pack->events()->create(['event' => 'diambil', 'user_id' => $userId, 'note' => 'Memo #' . $memo->id]);
             }
@@ -155,34 +161,41 @@ class RawMaterialPackService
         });
     }
 
-    /**
-     * Pengembalian sisa lewat memo: sebanyak jumlah yang kembali dari kemasan yang dibawa memo itu menjadi "dibuka" di gudang; sisanya
-     * (diambil dikurangi dikembalikan) pasti habis terpakai, jadi ditandai habis. Siklus biayanya TIDAK ditutup di sini: tetap terbuka sampai
-     * kemasan berikutnya diambil atau ditandai habis, supaya admin masih bisa mencentang booking yang memakainya.
-     */
-    public function returnForMemo(RawMaterial $material, float $returned, MaterialMemo $memo, ?int $userId, float $taken = 0): int
+    /** Baris memo "yang sudah dipakai": kemasan dibuka yang ada di gudang ikut tercatat dibawa memo itu. */
+    public function takeOpenedForMemo(RawMaterial $material, MaterialMemo $memo, ?int $userId): void
     {
-        if (! $material->is_shared_pack) {
-            return 0;
+        DB::transaction(function () use ($material, $memo, $userId) {
+            foreach ($this->pick($material, 1, $memo->store_id, true, true) as $pack) {
+                $pack->update(['status' => RawMaterialPack::STATUS_DIAMBIL, 'taken_at' => now(), 'taken_by_user_id' => $memo->taken_by_user_id ?? $userId, 'material_memo_id' => $memo->id]);
+                $pack->events()->create(['event' => 'diambil', 'user_id' => $userId, 'note' => 'Memo #' . $memo->id]);
+            }
+        });
+    }
+
+    /**
+     * Pengembalian lewat memo. Dari $total kemasan baris itu, $returned kembali jadi "dibuka" di gudang (tetap di luar stok); selebihnya,
+     * atau semuanya bila 'spent', habis terpakai.
+     */
+    public function returnForMemo(RawMaterial $material, int $returned, int $total, string $condition, MaterialMemo $memo, ?int $userId): void
+    {
+        if (! $material->is_shared_pack || $total < 1) {
+            return;
         }
 
-        $returnCount = (int) floor($returned);
-        $usedCount = max(0, (int) floor($taken) - $returnCount);
-
-        return DB::transaction(function () use ($material, $returnCount, $usedCount, $memo, $userId) {
+        DB::transaction(function () use ($material, $returned, $total, $condition, $memo, $userId) {
             $carried = RawMaterialPack::where('raw_material_id', $material->id)->where('material_memo_id', $memo->id)
-                ->where('status', RawMaterialPack::STATUS_DIAMBIL)->orderBy('taken_at')->orderBy('id')->lockForUpdate()->get();
+                ->where('status', RawMaterialPack::STATUS_DIAMBIL)->orderBy('taken_at')->orderBy('id')->lockForUpdate()->get()->take($total)->values();
 
-            foreach ($carried->take($returnCount) as $pack) {
-                $pack->update(['status' => RawMaterialPack::STATUS_DIBUKA, 'taken_at' => null, 'taken_by_user_id' => null, 'material_memo_id' => null]);
-                $pack->events()->create(['event' => 'dikembalikan', 'user_id' => $userId, 'note' => 'Memo #' . $memo->id]);
+            foreach ($carried as $index => $pack) {
+                if ($condition === 'spent' || $index >= $returned) {
+                    $this->markSpent($pack, $userId, 'Memo #' . $memo->id . ': habis terpakai');
+
+                    continue;
+                }
+
+                $pack->update(['status' => RawMaterialPack::STATUS_DIBUKA, 'outside_stock' => true, 'taken_at' => null, 'taken_by_user_id' => null, 'material_memo_id' => null]);
+                $pack->events()->create(['event' => 'dikembalikan', 'user_id' => $userId, 'note' => 'Memo #' . $memo->id . ': masih ada isinya']);
             }
-
-            foreach ($carried->slice($returnCount)->take($usedCount) as $pack) {
-                $this->markSpent($pack, $userId, 'Memo #' . $memo->id . ': tidak dikembalikan, habis terpakai');
-            }
-
-            return min($returnCount, $carried->count());
         });
     }
 
@@ -209,19 +222,24 @@ class RawMaterialPackService
     }
 
     /** Baris memo dibatalkan: kemasan yang masih dibawa memo itu kembali ke gudang sebagaimana sebelum diambil (belum pernah dibuka = baru). */
-    public function releaseForMemo(RawMaterial $material, MaterialMemo $memo, ?int $userId): int
+    public function releaseForMemo(RawMaterial $material, MaterialMemo $memo, ?int $userId, bool $usedLine = false): int
     {
         if (! $material->is_shared_pack) {
             return 0;
         }
 
-        return DB::transaction(function () use ($material, $memo, $userId) {
+        return DB::transaction(function () use ($material, $memo, $userId, $usedLine) {
             $packs = RawMaterialPack::where('raw_material_id', $material->id)->where('material_memo_id', $memo->id)
                 ->where('status', RawMaterialPack::STATUS_DIAMBIL)->lockForUpdate()->get();
 
+            // Baris "yang sudah dipakai": cukup satu kemasan bekas yang kembali ke gudang, tetap di luar stok.
+            if ($usedLine) {
+                $packs = $packs->filter(fn ($p) => $p->events()->where('event', 'dikembalikan')->exists())->take(1);
+            }
+
             foreach ($packs as $pack) {
                 $wasOpened = $pack->events()->where('event', 'dikembalikan')->exists();
-                $pack->update(['status' => $wasOpened ? RawMaterialPack::STATUS_DIBUKA : RawMaterialPack::STATUS_BARU, 'opened_at' => $wasOpened ? $pack->opened_at : null, 'taken_at' => null, 'taken_by_user_id' => null, 'material_memo_id' => null]);
+                $pack->update(['status' => $wasOpened ? RawMaterialPack::STATUS_DIBUKA : RawMaterialPack::STATUS_BARU, 'opened_at' => $wasOpened ? $pack->opened_at : null, 'outside_stock' => $usedLine, 'taken_at' => null, 'taken_by_user_id' => null, 'material_memo_id' => null]);
                 $pack->events()->create(['event' => 'dikembalikan', 'user_id' => $userId, 'note' => 'Memo #' . $memo->id . ' dibatalkan']);
             }
 

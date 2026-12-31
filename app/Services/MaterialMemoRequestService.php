@@ -175,19 +175,28 @@ class MaterialMemoRequestService
                 throw new InvalidArgumentException('Jenis barang ini tidak bisa diminta lewat memo.');
             }
 
-            if (! is_numeric($qty) || (float) $qty <= 0) {
+            $useOpened = filter_var($line['use_opened'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+            if (! $useOpened && (! is_numeric($qty) || (float) $qty <= 0)) {
                 throw new InvalidArgumentException('Jumlah yang diminta harus lebih besar dari 0.');
             }
 
             $material = $this->material($type, (int) ($line['item_id'] ?? 0));
+            if ($useOpened) {
+                if (! ($material instanceof RawMaterial && $material->is_shared_pack && $memo->store_id && app(SharedMaterialCycleService::class)->openCycle((int) $material->id, (int) $memo->store_id))) {
+                    throw new InvalidArgumentException('Tidak ada ' . $material->name . ' yang sudah dipakai di toko ini. Pilih barang baru.');
+                }
+
+                $qty = $material->packSize() ?? 1;
+            }
 
             // Bahan berkelipatan (mis. botol 30 ml): dicek sejak pengajuan supaya salah hitung tidak baru ketahuan saat gudang menekan Serahkan.
-            if ($material instanceof RawMaterial && ($problem = $material->withdrawalMultipleProblem((float) $qty))) {
+            if (! $useOpened && $material instanceof RawMaterial && ($problem = $material->withdrawalMultipleProblem((float) $qty))) {
                 throw new InvalidArgumentException($problem);
             }
 
             // Permintaan tidak boleh melebihi stok sekarang (baris barang yang sama dijumlahkan). Non Stok tidak punya stok untuk dibatasi.
-            if (! ($material instanceof RawMaterial && $material->is_non_stock)) {
+            if (! $useOpened && ! ($material instanceof RawMaterial && $material->is_non_stock)) {
                 $key = $type . ':' . $material->id;
                 $asked[$key] = ($asked[$key] ?? 0) + (float) $qty;
 
@@ -206,6 +215,7 @@ class MaterialMemoRequestService
                 'unit' => $material->unit,
                 'qty' => (float) $qty,
                 'note' => $note !== '' ? $note : null,
+                'use_opened' => $useOpened,
             ];
         }
 
@@ -402,7 +412,7 @@ class MaterialMemoRequestService
      *
      * @throws InvalidArgumentException
      */
-    public function addItem(MaterialMemo $memo, User $by, string $type, int $itemId, ?float $qty, ?string $note): MaterialMemoItem
+    public function addItem(MaterialMemo $memo, User $by, string $type, int $itemId, ?float $qty, ?string $note, bool $useOpened = false): MaterialMemoItem
     {
         if (! in_array($type, \App\Support\HiddenInventoryTypes::allowed(self::ITEM_TYPES), true)) {
             throw new InvalidArgumentException('Jenis barang ini tidak bisa dicatat.');
@@ -416,12 +426,12 @@ class MaterialMemoRequestService
             throw new InvalidArgumentException('Jumlah yang diambil harus lebih besar dari 0.');
         }
 
-        return DB::transaction(function () use ($memo, $by, $type, $itemId, $qty, $note) {
+        return DB::transaction(function () use ($memo, $by, $type, $itemId, $qty, $note, $useOpened) {
             $locked = $this->lockForHandover($memo, $by);
 
             return match ($type) {
                 'raw_material', 'consumable_item' => MaterialMemoStockService::addMaterial(
-                    $this->material($type, $itemId), $type, $locked, (float) $qty, $by->id, $note
+                    $this->material($type, $itemId), $type, $locked, (float) $qty, $by->id, $note, $useOpened
                 ),
                 'inventory_item' => MaterialMemoStockService::addInventory(
                     InventoryItem::find($itemId) ?? throw new InvalidArgumentException('Barang tidak ditemukan.'), $locked, null, $by->id, $note
@@ -471,7 +481,7 @@ class MaterialMemoRequestService
      *
      * @throws InvalidArgumentException
      */
-    public function recordReturn(MaterialMemo $memo, MaterialMemoItem $item, User $by, float $qtyReturned): void
+    public function recordReturn(MaterialMemo $memo, MaterialMemoItem $item, User $by, float $qtyReturned, ?string $condition = null): void
     {
         // Pengembalian menyangkut barang yang sudah diambil, jadi tidak tergantung status maupun putaran: tetap bisa dicatat saat Minta
         // Tambahan sedang menunggu persetujuan (2026-11-24). Barangnya sendiri sudah ada di memo, hanya booking Selesai yang menahan.
@@ -491,7 +501,7 @@ class MaterialMemoRequestService
             throw new InvalidArgumentException('Baris ini bukan milik memo ini.');
         }
 
-        MaterialMemoStockService::returnMaterial($item, $qtyReturned, $by->id, $memo);
+        MaterialMemoStockService::returnMaterial($item, $qtyReturned, $by->id, $memo, condition: $condition);
     }
 
     /**
@@ -513,7 +523,7 @@ class MaterialMemoRequestService
 
             foreach ($lines as $line) {
                 try {
-                    MaterialMemoStockService::addMaterial($this->material($line->item_type, (int) $line->item_id), $line->item_type, $locked, (float) $line->qty, $by->id, $line->note);
+                    MaterialMemoStockService::addMaterial($this->material($line->item_type, (int) $line->item_id), $line->item_type, $locked, (float) $line->qty, $by->id, $line->note, (bool) $line->use_opened);
                 } catch (InvalidArgumentException $e) {
                     throw new InvalidArgumentException("{$line->item_name}: {$e->getMessage()}", 0, $e);
                 }

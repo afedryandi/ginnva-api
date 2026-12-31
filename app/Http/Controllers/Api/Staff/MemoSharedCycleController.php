@@ -33,6 +33,55 @@ class MemoSharedCycleController extends Controller
         return $allowed ? $memo : null;
     }
 
+    /** Booking tujuan isian memo, bila akun ini boleh mencatat memo di tokonya. Null = tidak boleh. */
+    private function bookingForMemo(Request $request): ?Booking
+    {
+        $user = $request->user('api');
+        // Memo dari SPK mengirim spk_id: bookingnya diambil dari SPK.
+        $bookingId = (int) $request->input('booking_id') ?: (int) \App\Models\Spk::withoutGlobalScopes()->whereKey((int) $request->input('spk_id'))->value('booking_id');
+        $booking = $bookingId ? Booking::withoutGlobalScopes()->find($bookingId) : null;
+
+        if (! $user || ! $booking || $booking->status === 'cancelled') {
+            return null;
+        }
+
+        $allowed = $user->isFullAccess()
+            || (($user->canRequestMemo() || $user->hasMaterialAccess()) && ($user->store_id === null || (int) $user->store_id === (int) $booking->store_id));
+
+        return $allowed ? $booking : null;
+    }
+
+    /** Toko memo yang belum punya booking. Akun bertoko selalu tokonya sendiri. */
+    private function storeForMemo(Request $request): ?int
+    {
+        $user = $request->user('api');
+
+        if (! $user || $request->filled('booking_id') || $request->filled('spk_id') || ! ($user->isFullAccess() || $user->canRequestMemo() || $user->hasMaterialAccess())) {
+            return null;
+        }
+
+        return (int) ($user->isFullAccess() || $user->store_id === null ? $request->input('store_id') : $user->store_id) ?: null;
+    }
+
+    private function openPackShape(?SharedMaterialCycle $cycle): ?array
+    {
+        return $cycle ? ['opened_at' => $cycle->opened_at?->toIso8601String(), 'booking_count' => $cycle->bookingCount()] : null;
+    }
+
+    /** GET /api/staff/shared-materials/{materialId}/open-pack?booking_id=|spk_id=|store_id= : kemasan yang masih terbuka di toko tujuan memo. */
+    public function openPack(Request $request, int $materialId, SharedMaterialCycleService $service)
+    {
+        $booking = $this->bookingForMemo($request);
+
+        $storeId = $booking ? (int) $booking->store_id : $this->storeForMemo($request);
+
+        if (! $storeId) {
+            return response()->json(['success' => false, 'message' => 'Booking tidak bisa dipakai akun ini.'], 403);
+        }
+
+        return response()->json(['success' => true, 'data' => ['open_pack' => $this->openPackShape($service->openCycle($materialId, $storeId))]]);
+    }
+
     private function cycles(MaterialMemo $memo)
     {
         return SharedMaterialCycle::with('material:id,name,unit')->whereIn('material_memo_item_id', $memo->items()->select('id'))->orderBy('id')->get();

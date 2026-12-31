@@ -25,10 +25,10 @@ class RawMaterialPack extends Model
 
     protected $fillable = [
         'raw_material_id', 'raw_material_batch_id', 'store_id', 'code', 'status', 'received_date', 'opened_at', 'taken_at',
-        'taken_by_user_id', 'material_memo_id', 'finished_at',
+        'taken_by_user_id', 'material_memo_id', 'finished_at', 'outside_stock',
     ];
 
-    protected $casts = ['received_date' => 'date', 'opened_at' => 'datetime', 'taken_at' => 'datetime', 'finished_at' => 'datetime'];
+    protected $casts = ['received_date' => 'date', 'opened_at' => 'datetime', 'taken_at' => 'datetime', 'finished_at' => 'datetime', 'outside_stock' => 'boolean'];
 
     public function material(): BelongsTo
     {

@@ -40,10 +40,25 @@ class PacksRelationManager extends RelationManager
         return $user && ($user->isFullAccess() || $user->hasModuleAction(\App\Filament\Resources\RawMaterialResource::class, 'update', false));
     }
 
+    /** Peringatan kalau jumlah label tidak bisa dihitung atau stoknya tidak genap per kemasan. */
+    public static function stockNote(RawMaterial $material): ?string
+    {
+        $size = $material->packSize();
+
+        if ($size === null) {
+            return 'Isi Kelipatan Pengambilan dengan isi satu kemasan supaya label bisa dibuat.';
+        }
+
+        $rest = round((float) $material->current_stock - $material->packCount((float) $material->current_stock) * $size, 2);
+
+        return $rest > 0.001 ? 'Sisa ' . rtrim(rtrim(number_format($rest, 2, ',', '.'), '0'), ',') . " {$material->unit} tidak genap satu kemasan. Koreksi lewat stok opname." : null;
+    }
+
     public function table(Table $table): Table
     {
         return $table
             ->recordTitleAttribute('code')
+            ->description(fn () => self::stockNote($this->getOwnerRecord()->fresh()))
             ->defaultSort('id', 'desc')
             ->modifyQueryUsing(fn ($query) => $query->with('takenBy:id,name'))
             ->columns([

@@ -14,8 +14,9 @@ use Illuminate\Support\Facades\DB;
  * Siklus kemasan bahan pakai bersama (permintaan pemilik 2026-11-30): tabung semprot dan clay tidak bisa diambil sedikit-sedikit dan pemakaiannya per mobil
  * tidak pasti, jadi yang dicatat adalah berapa booking yang dilayani satu kemasan sampai habis.
  *
- * - Satu pengambilan di memo untuk bahan bertanda "pakai bersama" membuka satu siklus; siklus sebelumnya (bahan dan toko sama) ditutup. Hanya satu terbuka.
- * - Installer mencentang bahan bersama yang dipakai di tiap SPK; booking itu tertaut ke siklus yang sedang terbuka.
+ * - Tiap pengambilan kemasan baru di memo membuka satu siklus. Bisa lebih dari satu yang terbuka (tiap installer membawa kemasannya).
+ * - Baris memo "yang sudah dipakai" menautkan booking memo itu ke siklus yang terbuka, tanpa membuka siklus baru.
+ * - Siklus ditutup kalau kemasannya ditandai habis, atau dikembalikan dengan kondisi "sudah habis".
  * - Biaya per booking = biaya siklus dibagi jumlah booking yang dilayani, baru setelah siklus ditutup. Barang memo bahan ini tidak dinilai per booking.
  */
 class SharedMaterialCycleService
@@ -36,6 +37,12 @@ class SharedMaterialCycleService
         $storeId = $item->memo?->store_id;
 
         if (! $storeId) {
+            return;
+        }
+
+        if ($item->use_opened) {
+            $this->linkBooking($item);
+
             return;
         }
 
@@ -60,8 +67,6 @@ class SharedMaterialCycleService
 
                 return;
             }
-
-            SharedMaterialCycle::where('store_id', $storeId)->where('raw_material_id', $material->id)->whereNull('closed_at')->lockForUpdate()->update(['closed_at' => now()]);
 
             $cycle = SharedMaterialCycle::create($payload + [
                 'store_id' => $storeId,
@@ -124,7 +129,9 @@ class SharedMaterialCycleService
 
         return DB::transaction(function () use ($materialId, $memoId, $userId) {
             $cycle = SharedMaterialCycle::where('raw_material_id', $materialId)->whereNull('closed_at')
-                ->whereIn('material_memo_item_id', MaterialMemoItem::where('material_memo_id', $memoId)->select('id'))->lockForUpdate()->first();
+                ->where(fn ($q) => $q->whereIn('material_memo_item_id', MaterialMemoItem::where('material_memo_id', $memoId)->select('id'))
+                    ->orWhereIn('id', MaterialMemoItem::where('material_memo_id', $memoId)->whereNotNull('shared_cycle_id')->select('shared_cycle_id')))
+                ->lockForUpdate()->first();
 
             if (! $cycle) {
                 return false;
@@ -138,6 +145,32 @@ class SharedMaterialCycleService
 
             return true;
         });
+    }
+
+    /** Kemasan terbuka yang ditawarkan lebih dulu: yang sudah kembali ke gudang, lalu yang paling lama dibuka. */
+    public function openCycle(int $materialId, int $storeId): ?SharedMaterialCycle
+    {
+        return SharedMaterialCycle::where('raw_material_id', $materialId)->where('store_id', $storeId)->whereNull('closed_at')
+            ->orderByRaw('EXISTS (SELECT 1 FROM material_memo_items i WHERE i.id = shared_material_cycles.material_memo_item_id AND i.return_condition = ?) DESC', ['used'])
+            ->orderBy('opened_at')->orderBy('id')->first();
+    }
+
+    /** Baris "yang sudah dipakai": booking memonya ikut menanggung biaya kemasan itu. */
+    private function linkBooking(MaterialMemoItem $item): void
+    {
+        $bookingId = $item->memo?->booking_id;
+
+        if ($bookingId && $item->shared_cycle_id) {
+            DB::table('shared_material_cycle_bookings')->insertOrIgnore(['shared_material_cycle_id' => $item->shared_cycle_id, 'booking_id' => $bookingId, 'marked_by' => $item->memo->created_by, 'created_at' => now(), 'updated_at' => now()]);
+        }
+    }
+
+    /** Kemasan baris ini dinyatakan habis: siklusnya ditutup. */
+    public function closeForItem(MaterialMemoItem $item): void
+    {
+        SharedMaterialCycle::whereNull('closed_at')
+            ->where(fn ($q) => $item->shared_cycle_id ? $q->whereKey($item->shared_cycle_id) : $q->where('material_memo_item_id', $item->id))
+            ->update(['closed_at' => now()]);
     }
 
     /**
@@ -178,6 +211,19 @@ class SharedMaterialCycleService
     /** Barang memo dihapus: siklusnya ikut hilang, dan siklus sebelumnya dibuka lagi bila yang dihapus sedang terbuka. */
     public function forgetMemoItem(MaterialMemoItem $item): void
     {
+        // Baris "yang sudah dipakai" dihapus: tautan bookingnya dilepas kalau tidak ada baris atau memo asal lain yang memakainya.
+        $bookingId = $item->use_opened ? $item->memo?->booking_id : null;
+
+        if ($bookingId && $item->shared_cycle_id) {
+            $stillUsed = MaterialMemoItem::whereKeyNot($item->id)
+                ->where(fn ($q) => $q->where('shared_cycle_id', $item->shared_cycle_id)->orWhereIn('id', SharedMaterialCycle::whereKey($item->shared_cycle_id)->select('material_memo_item_id')))
+                ->whereHas('memo', fn ($q) => $q->where('booking_id', $bookingId))->exists();
+
+            if (! $stillUsed) {
+                DB::table('shared_material_cycle_bookings')->where('shared_material_cycle_id', $item->shared_cycle_id)->where('booking_id', $bookingId)->delete();
+            }
+        }
+
         $cycle = SharedMaterialCycle::where('material_memo_item_id', $item->id)->first();
 
         if ($cycle) {
@@ -187,14 +233,7 @@ class SharedMaterialCycleService
 
     private function remove(SharedMaterialCycle $cycle): void
     {
-        $wasOpen = $cycle->isOpen();
-        $storeId = $cycle->store_id;
-        $materialId = $cycle->raw_material_id;
         $cycle->delete();
-
-        if ($wasOpen) {
-            SharedMaterialCycle::where('store_id', $storeId)->where('raw_material_id', $materialId)->orderByDesc('opened_at')->orderByDesc('id')->first()?->update(['closed_at' => null]);
-        }
     }
 
     /**

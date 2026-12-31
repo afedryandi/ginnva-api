@@ -11,10 +11,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class MaterialMemoRequestLine extends Model
 {
-    protected $fillable = ['material_memo_id', 'round', 'item_type', 'item_id', 'item_name', 'unit', 'qty', 'note', 'handed_over_at'];
+    protected $fillable = ['material_memo_id', 'round', 'item_type', 'item_id', 'item_name', 'unit', 'qty', 'note', 'handed_over_at', 'use_opened'];
 
     protected $casts = [
         'round' => 'integer',
+        'use_opened' => 'boolean',
         'qty' => 'decimal:3',
         'handed_over_at' => 'datetime',
     ];

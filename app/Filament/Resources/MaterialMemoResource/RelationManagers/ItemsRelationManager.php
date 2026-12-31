@@ -68,6 +68,12 @@ class ItemsRelationManager extends RelationManager
         return $scrollCodeId ? ScrollCode::find($scrollCodeId) : null;
     }
 
+    private function usesOpened(Forms\Get $get): bool
+    {
+        return $get('item_type') === 'raw_material' && $get('use_opened')
+            && \App\Filament\Support\OpenPackHint::available($get('raw_material_id'), $this->getOwnerRecord()->store_id);
+    }
+
     public function table(Table $table): Table
     {
         return $table
@@ -149,7 +155,10 @@ class ItemsRelationManager extends RelationManager
                                 ->orWhere('code', 'like', "%{$search}%")
                                 ->limit(20)
                                 ->pluck('name', 'id'))
-                            ->getOptionLabelUsing(fn ($value) => RawMaterial::find($value)?->name),
+                            ->getOptionLabelUsing(fn ($value) => RawMaterial::find($value)?->name)
+                            ->live(),
+
+                        \App\Filament\Support\OpenPackHint::choice('raw_material_id', fn (Forms\Get $get, $livewire) => $livewire->getOwnerRecord()->store_id),
 
                         Forms\Components\Select::make('consumable_item_id')
                             ->label('Barang Habis Pakai')
@@ -213,8 +222,8 @@ class ItemsRelationManager extends RelationManager
 
                         Forms\Components\TextInput::make('qty_taken')
                             ->label('Jumlah Diambil')
-                            ->visible(fn (Forms\Get $get) => in_array($get('item_type'), ['raw_material', 'consumable_item'], true))
-                            ->required(fn (Forms\Get $get) => in_array($get('item_type'), ['raw_material', 'consumable_item'], true))
+                            ->visible(fn (Forms\Get $get) => in_array($get('item_type'), ['raw_material', 'consumable_item'], true) && ! $this->usesOpened($get))
+                            ->required(fn (Forms\Get $get) => in_array($get('item_type'), ['raw_material', 'consumable_item'], true) && ! $this->usesOpened($get))
                             ->numeric()
                             ->minValue(0.01),
 
@@ -235,6 +244,7 @@ class ItemsRelationManager extends RelationManager
                         $memo = $this->getOwnerRecord();
                         $userId = auth()->id();
                         $conditionNotes = $data['condition_notes'] ?? null;
+                        $useOpened = $data['item_type'] === 'raw_material' && ! empty($data['use_opened']);
 
                         // Memo pengajuan: dicatat lewat layanan yang sama dengan aplikasi (hanya gudang, setelah disetujui, belum terkunci).
                         if ($memo->isRequestFlow()) {
@@ -247,7 +257,7 @@ class ItemsRelationManager extends RelationManager
                                 }
 
                                 app(\App\Services\MaterialMemoRequestService::class)->addItem(
-                                    $memo, auth()->user(), $type, $itemId, isset($data['qty_taken']) ? (float) $data['qty_taken'] : null, $conditionNotes
+                                    $memo, auth()->user(), $type, $itemId, isset($data['qty_taken']) ? (float) $data['qty_taken'] : ($useOpened ? 1.0 : null), $conditionNotes, $useOpened
                                 );
                             } catch (\InvalidArgumentException $e) {
                                 Notification::make()->title('Tidak bisa menambah barang')->body($e->getMessage())->danger()->send();
@@ -262,9 +272,10 @@ class ItemsRelationManager extends RelationManager
                                     RawMaterial::findOrFail($data['raw_material_id']),
                                     'raw_material',
                                     $memo,
-                                    (float) $data['qty_taken'],
+                                    (float) ($data['qty_taken'] ?? 1),
                                     $userId,
                                     $conditionNotes,
+                                    $useOpened,
                                 ),
                                 'consumable_item' => MaterialMemoStockService::addMaterial(
                                     ConsumableItem::findOrFail($data['consumable_item_id']),
@@ -478,7 +489,22 @@ class ItemsRelationManager extends RelationManager
                         && ! $record->is_non_stock
                         && $record->qty_returned === null)
                     ->form(fn (MaterialMemoItem $record) => [
+                        Forms\Components\Radio::make('condition')
+                            ->label('Kondisi Kemasan')
+                            ->options(['used' => 'Masih ada isinya', 'spent' => 'Sudah habis'])
+                            ->helperText('Stok tidak bertambah. Kalau salah ambil, hapus barisnya.')
+                            ->visible($record->is_shared_pack)
+                            ->required($record->is_shared_pack)
+                            ->live(),
+
+                        Forms\Components\TextInput::make('returned_packs')
+                            ->label('Berapa Kemasan yang Kembali')
+                            ->helperText("Diambil {$record->pack_count} kemasan. Yang tidak kembali dianggap habis.")
+                            ->numeric()->integer()->minValue(1)->maxValue($record->pack_count)->default($record->pack_count)
+                            ->visible(fn (Forms\Get $get) => $record->pack_count > 1 && $get('condition') === 'used'),
+
                         Forms\Components\TextInput::make('qty_returned')
+                            ->visible(! $record->is_shared_pack)
                             ->label($record->mix_ratio === 1.0 ? 'Jumlah Dikembalikan' : "Jumlah Dikembalikan ({$record->unit} campur air)")
                             ->helperText($record->mix_ratio === 1.0
                                 ? "Diambil: {$record->qty_taken} {$record->unit}. Isi 0 kalau semua terpakai habis."
@@ -499,17 +525,21 @@ class ItemsRelationManager extends RelationManager
                             ->numeric()
                             ->minValue(0)
                             ->prefix('Rp')
+                            ->visible(! $record->is_shared_pack)
                             ->helperText('Kosongkan untuk pakai harga terakhir tersimpan.'),
                     ])
                     ->action(function (MaterialMemoItem $record, array $data) {
                         try {
                             MaterialMemoStockService::returnMaterial(
                                 $record,
-                                $record->returnedFromInput((float) $data['qty_returned'], 'mixed'),
+                                ! empty($data['returned_packs'])
+                                    ? (int) $data['returned_packs'] * (float) $record->qty_taken / max(1, $record->pack_count)
+                                    : $record->returnedFromInput((float) ($data['qty_returned'] ?? 0), 'mixed'),
                                 auth()->id(),
                                 $this->getOwnerRecord(),
                                 isset($data['unit_cost']) && $data['unit_cost'] !== '' ? (float) $data['unit_cost'] : null,
                                 null,
+                                $data['condition'] ?? null,
                             );
                         } catch (\InvalidArgumentException $e) {
                             Notification::make()->title('Tidak bisa mencatat pengembalian')->body($e->getMessage())->danger()->send();
@@ -523,7 +553,8 @@ class ItemsRelationManager extends RelationManager
                     ->icon('heroicon-o-arrow-path')
                     ->color('warning')
                     ->visible(fn (MaterialMemoItem $record) => in_array($record->item_type, ['raw_material', 'consumable_item'], true)
-                        && $record->qty_returned !== null)
+                        && $record->qty_returned !== null
+                        && ! in_array($record->return_condition, ['used', 'spent'], true))
                     ->form(fn (MaterialMemoItem $record) => [
                         Forms\Components\TextInput::make('qty_returned')
                             ->label($record->mix_ratio === 1.0 ? 'Jumlah Dikembalikan yang Benar' : "Jumlah Dikembalikan yang Benar ({$record->unit} campur air)")

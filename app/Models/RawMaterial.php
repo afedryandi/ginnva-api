@@ -356,6 +356,37 @@ class RawMaterial extends Model
      * Pesan bila jumlah pengambilan bukan kelipatan yang ditetapkan untuk bahan ini; null bila boleh. Kelipatan kosong = bebas.
      * Hanya berlaku untuk pengambilan (memo dan Catat Stok Keluar); pengembalian, opname, dan stok terbuang tidak dicek.
      */
+    /** Satuan takaran: angkanya bukan jumlah kemasan. */
+    public const MEASURE_UNITS = ['ml', 'l', 'liter', 'gram', 'gr', 'g', 'kg', 'cc', 'meter', 'm'];
+
+    public function isMeasureUnit(): bool
+    {
+        return in_array(strtolower(trim((string) $this->unit)), self::MEASURE_UNITS, true);
+    }
+
+    /**
+     * Isi satu kemasan bahan pakai bersama dalam satuan dasar: Kelipatan Pengambilan, atau 1 untuk satuan hitungan (pcs, tabung).
+     * Null = satuan takaran tanpa isi per kemasan: jumlah kemasan tidak bisa dihitung, jadi tidak ditebak (keputusan 2026-12-31).
+     */
+    public function packSize(): ?float
+    {
+        $multiple = (float) ($this->withdrawal_multiple ?? 0);
+
+        if ($multiple > 0) {
+            return $multiple;
+        }
+
+        return $this->isMeasureUnit() ? null : 1.0;
+    }
+
+    /** Jumlah kemasan utuh dalam sekian satuan dasar. */
+    public function packCount(float $quantity): int
+    {
+        $size = $this->packSize();
+
+        return $size === null ? 0 : max(0, (int) floor($quantity / $size + 1e-9));
+    }
+
     public function withdrawalMultipleProblem(float $quantity): ?string
     {
         $multiple = (float) ($this->withdrawal_multiple ?? 0);

@@ -114,7 +114,7 @@ class SharedMaterialCycleTest extends TestCase
         return $problems;
     }
 
-    public function test_taking_a_tube_opens_a_cycle_and_taking_the_next_one_closes_the_previous_so_only_one_stays_open(): void
+    public function test_taking_a_tube_opens_a_cycle_and_taking_the_next_one_leaves_the_previous_open(): void
     {
         $first = $this->takeTube();
         $cycle = SharedMaterialCycle::firstOrFail();
@@ -127,8 +127,7 @@ class SharedMaterialCycleTest extends TestCase
         $this->takeTube();
 
         $this->assertSame(2, SharedMaterialCycle::count());
-        $this->assertSame(1, SharedMaterialCycle::whereNull('closed_at')->count());
-        $this->assertNotNull($cycle->fresh()->closed_at, 'Tabung lama ditutup saat tabung baru diambil.');
+        $this->assertSame(2, SharedMaterialCycle::whereNull('closed_at')->count(), 'Tabung lama baru ditutup saat ditandai habis.');
     }
 
     public function test_a_material_that_is_not_shared_never_opens_a_cycle(): void
@@ -168,7 +167,7 @@ class SharedMaterialCycleTest extends TestCase
         $this->assertEquals(0.0, $this->service->sharesForBookings([$bookings[0]->id])[$bookings[0]->id]['share']);
         $this->assertTrue($this->service->sharesForBookings([$bookings[0]->id])[$bookings[0]->id]['open']);
 
-        $this->takeTube(); // tabung berikutnya diambil: tabung pertama habis
+        $this->service->closeManually(SharedMaterialCycle::firstOrFail()); // tabung pertama habis
 
         $this->assertEquals(12500.0, $open->fresh()->costPerBooking(), 'Rp50.000 dibagi 4 booking.');
         $this->assertEquals(12500.0, $this->service->sharesForBookings([$bookings[0]->id])[$bookings[0]->id]['share']);
@@ -181,7 +180,7 @@ class SharedMaterialCycleTest extends TestCase
         $memoItem->memo->update(['booking_id' => $booking->id]);
         $this->mark($booking, [$this->spray->id]);
         $this->mark($this->booking('completed'), [$this->spray->id]);
-        $this->takeTube();
+        $this->service->closeManually(SharedMaterialCycle::firstOrFail());
 
         $cost = app(BookingCogsService::class)->forBookings([$booking->id])[$booking->id];
 
@@ -250,7 +249,7 @@ class SharedMaterialCycleTest extends TestCase
         $this->assertStringContainsString('belum habis', (string) $row['Keterangan']);
         $this->assertSame('Masih dipakai', $report['bahan_bersama'][0]['Status']);
 
-        $this->takeTube();
+        $this->service->closeManually(SharedMaterialCycle::firstOrFail());
         $report = app(MonthlyJobReportService::class)->build(Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30'));
         $row = $report['pekerjaan'][0];
         $this->assertEquals(50000.0, $row['Alokasi Bahan Bersama']);

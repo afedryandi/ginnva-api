@@ -642,6 +642,7 @@ Route::prefix('staff')->group(function () {
         Route::get('/memos/pickup-staff', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'pickupStaff']);
         Route::get('/memos/inbox', [\App\Http\Controllers\Api\Staff\MaterialMemoRequestController::class, 'inbox']);
         // Booking yang dilayani kemasan bahan pakai bersama diatur dari memo (bukan dicentang di SPK).
+        Route::get('/shared-materials/{materialId}/open-pack', [\App\Http\Controllers\Api\Staff\MemoSharedCycleController::class, 'openPack']);
         Route::get('/memos/{id}/shared-cycles', [\App\Http\Controllers\Api\Staff\MemoSharedCycleController::class, 'show']);
         Route::get('/memos/{id}/shared-cycles/booking-options', [\App\Http\Controllers\Api\Staff\MemoSharedCycleController::class, 'options']);
         Route::put('/memos/{id}/shared-cycles/{cycleId}/bookings', [\App\Http\Controllers\Api\Staff\MemoSharedCycleController::class, 'update'])->middleware('throttle:30,1');
