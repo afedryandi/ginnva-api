@@ -120,6 +120,21 @@ class FixSharedPackHistoryTest extends TestCase
         $this->assertNotNull(app(SharedMaterialCycleService::class)->openCycle($this->clay->id, $this->store->id));
     }
 
+    public function test_a_first_take_recorded_before_the_material_was_shared_gets_its_pack(): void
+    {
+        $this->clay->forceFill(['is_shared_pack' => false])->saveQuietly();
+        $first = $this->take('M1');
+        $this->clay->forceFill(['is_shared_pack' => true])->saveQuietly();
+        $this->take('M2');
+
+        $this->artisan('stok:koreksi-kemasan', ['--bahan' => ['CLAY'], '--apply' => true])->assertSuccessful();
+
+        $this->assertSame(600.0, $this->stock());
+        $this->assertSame(1, SharedMaterialCycle::count());
+        $this->assertSame($first->id, SharedMaterialCycle::first()->material_memo_item_id);
+        $this->assertSame(2, SharedMaterialCycle::first()->bookingCount());
+    }
+
     public function test_an_unknown_code_or_memo_is_refused(): void
     {
         $this->history();

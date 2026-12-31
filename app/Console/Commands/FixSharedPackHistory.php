@@ -144,24 +144,36 @@ class FixSharedPackHistory extends Command
 
     private function keepAsNew(RawMaterial $material, MaterialMemoItem $item, string $code): string
     {
-        $number = $item->memo->memo_number;
+        $opened = in_array($item->memo->memo_number, $this->marked('dibuka', $code), true) && (float) $item->qty_returned > 0;
 
-        if (! in_array($number, $this->marked('dibuka', $code), true) || (float) $item->qty_returned <= 0) {
+        if (! $opened) {
+            // Diambil sebelum barang ini ditandai pakai bersama: kemasannya belum tercatat.
+            if ((float) $item->qty_taken - (float) $item->qty_returned > 0 && ! SharedMaterialCycle::where('material_memo_item_id', $item->id)->exists()) {
+                $this->openCycleFor($material, $item);
+
+                return 'barang baru (catatan kemasannya dibuat)';
+            }
+
             return 'barang baru (tidak diubah)';
         }
 
         // Dikembalikan dalam keadaan sudah dibuka: stoknya keluar lagi dan siklusnya dibuat ulang.
         $material->fresh()->recordMovement('out', (float) $item->qty_returned, $item->memo->created_by, self::NOTE, storeId: $item->memo->store_id, sourceType: 'memo', sourceId: $item->material_memo_id);
         $item->forceFill(['qty_returned' => 0, 'qty_used' => $item->qty_taken, 'return_condition' => 'used'])->saveQuietly();
-
-        $unitCost = $material->unit_cost === null ? null : (float) $material->unit_cost;
-        $cycle = SharedMaterialCycle::updateOrCreate(['material_memo_item_id' => $item->id], [
-            'store_id' => $item->memo->store_id, 'raw_material_id' => $material->id, 'quantity' => $item->qty_taken, 'unit_cost' => $unitCost,
-            'total_cost' => $unitCost === null ? null : round((float) $item->qty_taken * $unitCost, 2), 'opened_at' => $item->created_at, 'closed_at' => null,
-        ]);
-        $this->link($cycle, $item->memo->booking_id, $item->memo->created_by);
+        $this->openCycleFor($material, $item);
 
         return 'barang baru, sudah dibuka (stok dikurangi)';
+    }
+
+    private function openCycleFor(RawMaterial $material, MaterialMemoItem $item): void
+    {
+        $quantity = (float) $item->qty_taken - (float) $item->qty_returned;
+        $unitCost = $material->unit_cost === null ? null : (float) $material->unit_cost;
+        $cycle = SharedMaterialCycle::updateOrCreate(['material_memo_item_id' => $item->id], [
+            'store_id' => $item->memo->store_id, 'raw_material_id' => $material->id, 'quantity' => $quantity, 'unit_cost' => $unitCost,
+            'total_cost' => $unitCost === null ? null : round($quantity * $unitCost, 2), 'opened_at' => $item->created_at, 'closed_at' => null,
+        ]);
+        $this->link($cycle, $item->memo->booking_id, $item->memo->created_by);
     }
 
     private function turnIntoUsed(RawMaterial $material, MaterialMemoItem $item, SharedMaterialCycle $root, float $size): string
